@@ -1,0 +1,17 @@
+{
+  "__version__": "1.0.12",
+  "modules": {
+    "includeModules": [
+      "2d",
+      "ui",
+      "audio",
+      "tween",
+      "gfx-webgl",
+      "gfx-webgl2",
+      "base",
+      "particle-2d",
+      "tiled-map",
+      "spine"
+    ]
+  }
+}

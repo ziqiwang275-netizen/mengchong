@@ -1,0 +1,16 @@
+# Cocos Creator 3.8.8 generated caches & build outputs
+CozyCatTidy/library/
+CozyCatTidy/local/
+CozyCatTidy/temp/
+CozyCatTidy/build/
+CozyCatTidy/profiles/
+CozyCatTidy/.creator/
+node_modules/
+
+# Python caches & logs
+**/__pycache__/
+*.pyc
+*.log
+*.zip
+.DS_Store
+Thumbs.db

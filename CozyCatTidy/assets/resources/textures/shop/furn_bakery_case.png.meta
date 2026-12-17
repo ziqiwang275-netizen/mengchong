@@ -1,0 +1,134 @@
+{
+  "ver": "1.0.27",
+  "importer": "image",
+  "imported": true,
+  "uuid": "05ca6c2e-e32a-4f17-a1a0-0aabfed56c11",
+  "files": [
+    ".json",
+    ".png"
+  ],
+  "subMetas": {
+    "6c48a": {
+      "importer": "texture",
+      "uuid": "05ca6c2e-e32a-4f17-a1a0-0aabfed56c11@6c48a",
+      "displayName": "furn_bakery_case",
+      "id": "6c48a",
+      "name": "texture",
+      "userData": {
+        "wrapModeS": "clamp-to-edge",
+        "wrapModeT": "clamp-to-edge",
+        "imageUuidOrDatabaseUri": "05ca6c2e-e32a-4f17-a1a0-0aabfed56c11",
+        "isUuid": true,
+        "visible": false,
+        "minfilter": "linear",
+        "magfilter": "linear",
+        "mipfilter": "none",
+        "anisotropy": 0
+      },
+      "ver": "1.0.22",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "f9941": {
+      "importer": "sprite-frame",
+      "uuid": "05ca6c2e-e32a-4f17-a1a0-0aabfed56c11@f9941",
+      "displayName": "furn_bakery_case",
+      "id": "f9941",
+      "name": "spriteFrame",
+      "userData": {
+        "trimThreshold": 1,
+        "rotated": false,
+        "offsetX": 1,
+        "offsetY": -9,
+        "trimX": 17,
+        "trimY": 21,
+        "width": 208,
+        "height": 156,
+        "rawWidth": 240,
+        "rawHeight": 180,
+        "borderTop": 0,
+        "borderBottom": 0,
+        "borderLeft": 0,
+        "borderRight": 0,
+        "packable": true,
+        "pixelsToUnit": 100,
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "meshType": 0,
+        "vertices": {
+          "rawPosition": [
+            -104,
+            -78,
+            0,
+            104,
+            -78,
+            0,
+            -104,
+            78,
+            0,
+            104,
+            78,
+            0
+          ],
+          "indexes": [
+            0,
+            1,
+            2,
+            2,
+            1,
+            3
+          ],
+          "uv": [
+            17,
+            159,
+            225,
+            159,
+            17,
+            3,
+            225,
+            3
+          ],
+          "nuv": [
+            0.07083333333333333,
+            0.016666666666666666,
+            0.9375,
+            0.016666666666666666,
+            0.07083333333333333,
+            0.8833333333333333,
+            0.9375,
+            0.8833333333333333
+          ],
+          "minPos": [
+            -104,
+            -78,
+            0
+          ],
+          "maxPos": [
+            104,
+            78,
+            0
+          ]
+        },
+        "isUuid": true,
+        "imageUuidOrDatabaseUri": "05ca6c2e-e32a-4f17-a1a0-0aabfed56c11@6c48a",
+        "atlasUuid": "",
+        "trimType": "auto"
+      },
+      "ver": "1.0.12",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    }
+  },
+  "userData": {
+    "type": "sprite-frame",
+    "fixAlphaTransparencyArtifacts": false,
+    "hasAlpha": true,
+    "redirect": "05ca6c2e-e32a-4f17-a1a0-0aabfed56c11@6c48a"
+  }
+}

@@ -1,0 +1,1018 @@
+import {
+    CatDef,
+    CatHatDef,
+    ChapterThemeDef,
+    DailyTaskDef,
+    FurnitureDef,
+    FurnitureStyle,
+    GardenCropDef,
+    ItemDef,
+    LevelBuffDef,
+    LevelDef,
+    ManorZoneDef,
+    MilestoneChestDef,
+    ProsperityTierDef,
+    RoomFinishStyleDef,
+    RoomThemeDef,
+    SevenDayRewardDef,
+    WallDecorDef,
+    ZoneStoryDef,
+} from './Types';
+
+// v7.0: 4 columns x 3 rows = 12 seamless themed manor rooms (720 x 920 each)
+export const MANOR_WIDTH = 2880;
+export const MANOR_HEIGHT = 2760;
+
+export const MANOR_ZONES: ManorZoneDef[] = [
+    // ===== 1F (centerY = -920) =====
+    {
+        id: 'shop',
+        name: '杂货铺',
+        icon: '🏪',
+        subtitle: '街角奶油杂货铺 · 梦想开始的地方',
+        centerX: -360,
+        centerY: -920,
+        unlockFurnitureCount: 0,
+    },
+    {
+        id: 'bakery',
+        name: '烘焙坊',
+        icon: '🍰',
+        subtitle: '焦糖猫咪烘焙坊 · 香甜刚出炉',
+        centerX: -1080,
+        centerY: -920,
+        unlockFurnitureCount: 4,
+    },
+    // ===== 2F (centerY = 0) =====
+    {
+        id: 'cafe',
+        name: '猫咖馆',
+        icon: '☕',
+        subtitle: '午后阳光猫咖馆 · 慵懒黑胶时光',
+        centerX: -360,
+        centerY: 0,
+        unlockFurnitureCount: 9,
+    },
+    {
+        id: 'terrace',
+        name: '星空露台',
+        icon: '🌙',
+        subtitle: '星空花园大露台 · 晚风与喵星',
+        centerX: -1080,
+        centerY: 0,
+        unlockFurnitureCount: 14,
+    },
+    {
+        id: 'onsen',
+        name: '温泉屋',
+        icon: '♨️',
+        subtitle: '和风猫咪温泉屋 · 樱花热汤治愈',
+        centerX: 360,
+        centerY: 0,
+        unlockFurnitureCount: 19,
+    },
+    {
+        id: 'playground',
+        name: '游乐花园',
+        icon: '🎡',
+        subtitle: '梦幻猫咪游乐花园 · 彩虹乐园',
+        centerX: 360,
+        centerY: -920,
+        unlockFurnitureCount: 24,
+    },
+    // ===== v7.0 NEW ZONES 7 ~ 12 =====
+    {
+        id: 'flower_shop',
+        name: '鲜花暖房',
+        icon: '💐',
+        subtitle: '玻璃玫瑰鲜花暖房 · 四季花香满屋',
+        centerX: 1080,
+        centerY: -920,
+        unlockFurnitureCount: 29,
+    },
+    {
+        id: 'library',
+        name: '魔法书屋',
+        icon: '📚',
+        subtitle: '二楼暖炉魔法书屋 · 书香与呼噜声',
+        centerX: 1080,
+        centerY: 0,
+        unlockFurnitureCount: 34,
+    },
+    // ===== 3F (centerY = +920) =====
+    {
+        id: 'music_room',
+        name: '音乐琴房',
+        icon: '🎵',
+        subtitle: '三楼奶油音乐琴房 · 优雅钢琴独奏',
+        centerX: -1080,
+        centerY: 920,
+        unlockFurnitureCount: 39,
+    },
+    {
+        id: 'art_studio',
+        name: '奶油画室',
+        icon: '🎨',
+        subtitle: '天窗阳光奶油画室 · 描绘猫咪童话',
+        centerX: -360,
+        centerY: 920,
+        unlockFurnitureCount: 44,
+    },
+    {
+        id: 'cinema',
+        name: '星空影院',
+        icon: '🎬',
+        subtitle: '丝绒私享星空影院 · 焦糖爆米花夜场',
+        centerX: 360,
+        centerY: 920,
+        unlockFurnitureCount: 49,
+    },
+    {
+        id: 'observatory',
+        name: '观星阁楼',
+        icon: '🔭',
+        subtitle: '穹顶银河观星阁楼 · 摘一颗星送给你',
+        centerX: 1080,
+        centerY: 920,
+        unlockFurnitureCount: 54,
+    },
+];
+
+export const ITEMS: ItemDef[] = [
+    { id: 'tuna_can', name: '金枪鱼罐头', texture: 'textures/items/item_tuna_can', tintHex: '#8AC6E8' },
+    { id: 'pink_can', name: '草莓猫罐头', texture: 'textures/items/item_pink_can', tintHex: '#FFA8B8' },
+    { id: 'yarn_ball', name: '暖橙毛线球', texture: 'textures/items/item_yarn_ball', tintHex: '#FF947A' },
+    { id: 'milk', name: '鲜奶小瓶', texture: 'textures/items/item_milk', tintHex: '#BAE4FC' },
+    { id: 'paw_cup', name: '猫爪马克杯', texture: 'textures/items/item_paw_cup', tintHex: '#FFECC6' },
+    { id: 'fish_bag', name: '小鱼干零食', texture: 'textures/items/item_fish_bag', tintHex: '#FFD470' },
+    { id: 'matcha_cake', name: '抹茶猫蛋糕', texture: 'textures/items/item_matcha_cake', tintHex: '#94CE86' },
+    { id: 'plant', name: '多肉小盆栽', texture: 'textures/items/item_plant', tintHex: '#90D692' },
+    { id: 'bell', name: '薄荷铃铛', texture: 'textures/items/item_bell', tintHex: '#92DECE' },
+    { id: 'cushion', name: '香芋猫抱枕', texture: 'textures/items/item_cushion', tintHex: '#D0BAF2' },
+    { id: 'jam_jar', name: '蜂蜜果酱', texture: 'textures/items/item_jam_jar', tintHex: '#FFC252' },
+    { id: 'coffee_pot', name: '手冲咖啡壶', texture: 'textures/items/item_coffee_pot', tintHex: '#B68468' },
+    { id: 'candle', name: '奶油香薰烛', texture: 'textures/items/item_candle', tintHex: '#FFE8D6' },
+    { id: 'book', name: '猫咪绘本', texture: 'textures/items/item_book', tintHex: '#7AAEA8' },
+    { id: 'pudding', name: '焦糖布丁', texture: 'textures/items/item_pudding', tintHex: '#FFE48A' },
+    { id: 'gift_box', name: '蝴蝶结礼盒', texture: 'textures/items/item_gift_box', tintHex: '#FFD6E0' },
+];
+
+export const ITEM_MAP: Record<string, ItemDef> = {};
+ITEMS.forEach(item => { ITEM_MAP[item.id] = item; });
+
+// 20 Collectible Cats across all 12 Manor Zones!
+export const CATS: CatDef[] = [
+    // Zones 1~6 (shifted cleanly by dx=-360, dy=-460 to align with 4x3 manor)
+    { id: 'cat_orange', name: '奶糖', breed: '奶油大橘', zone: 'shop', texture: 'textures/cats/cat_orange', diary: '“今天帮忙看店，偷偷闻了三下鱼干罐头，绝对没偷吃喵！”', unlockDesc: '初始店长猫咪', fishPerMin: 2, defaultX: -475, defaultY: -1115 },
+    { id: 'cat_ragdoll', name: '云朵', breed: '甜心布偶', zone: 'shop', texture: 'textures/cats/cat_ragdoll', diary: '“最喜欢软绵绵的猫爪地毯，阳光照在毛上暖烘烘的~”', unlockDesc: '杂货铺建造【猫爪地毯】吸引入住', fishPerMin: 3, defaultX: -245, defaultY: -1135 },
+    { id: 'cat_calico', name: '花卷', breed: '招财三花', zone: 'shop', texture: 'textures/cats/cat_calico', diary: '“洗完香香泡泡澡，站在猫爬架顶层最威风啦！”', unlockDesc: '通关第7关【流浪猫洗护SPA】收养', fishPerMin: 4, defaultX: -560, defaultY: -975 },
+    { id: 'cat_blue', name: '蓝莓', breed: '英短蓝猫', zone: 'shop', texture: 'textures/cats/cat_blue', diary: '“展示架上的绘本很适合当枕头，呼噜呼噜……”', unlockDesc: '杂货铺建造【原木展示架】吸引入住', fishPerMin: 4, defaultX: -165, defaultY: -995 },
+    { id: 'cat_caramel', name: '布丁', breed: '焦糖虎斑', zone: 'bakery', texture: 'textures/cats/cat_caramel', diary: '“叮！猫咪烤箱刚烤出焦糖司康，香味飘满整栋庄园！”', unlockDesc: '烘焙坊建造【甜品玻璃柜】吸引入住', fishPerMin: 5, defaultX: -1180, defaultY: -1120 },
+    { id: 'cat_matcha', name: '团子', breed: '抹茶短腿', zone: 'bakery', texture: 'textures/cats/cat_matcha', diary: '“下午茶桌上一定要配一壶猫薄荷花茶才够惬意喵~”', unlockDesc: '烘焙坊建造【马卡龙茶桌】吸引入住', fishPerMin: 6, defaultX: -960, defaultY: -1145 },
+    { id: 'cat_latte', name: '拿铁', breed: '暹罗咖啡师', zone: 'cafe', texture: 'textures/cats/cat_latte', diary: '“给店长拉了一杯猫爪拿铁，配着黑胶音乐慢慢喝吧！”', unlockDesc: '猫咖馆建造【手冲咖啡吧台】吸引入住', fishPerMin: 7, defaultX: -470, defaultY: -240 },
+    { id: 'cat_tuxedo', name: '奥利奥', breed: '绅士奶牛猫', zone: 'cafe', texture: 'textures/cats/cat_tuxedo', diary: '“听着黑胶唱片在懒人沙发上打盹，简直是猫生巅峰。”', unlockDesc: '猫咖馆建造【复古懒人沙发】吸引入住', fishPerMin: 7, defaultX: -225, defaultY: -255 },
+    { id: 'cat_tabby', name: '栗子', breed: '治愈狸花', zone: 'terrace', texture: 'textures/cats/cat_tabby', diary: '“在锦鲤小喷泉旁边数泡泡，吹着晚风太舒服啦！”', unlockDesc: '星空露台建造【锦鲤小喷泉】或通关第15关解锁', fishPerMin: 8, defaultX: -1200, defaultY: -245 },
+    { id: 'cat_starlight', name: '星愿', breed: '星空紫罗兰波斯', zone: 'terrace', texture: 'textures/cats/cat_starlight', diary: '“露营帐篷里装满了整片星空，谢谢店长给我们这么美的家！”', unlockDesc: '星空露台建造【星空露营帐篷】吸引入住', fishPerMin: 9, defaultX: -945, defaultY: -260 },
+    { id: 'cat_sakura', name: '樱桃', breed: '樱花粉布偶', zone: 'onsen', texture: 'textures/cats/cat_sakura', diary: '“泡着暖呼呼的樱花温泉，耳朵尖都变成粉红色啦~”', unlockDesc: '温泉屋建造【樱花温泉汤池】吸引入住', fishPerMin: 10, defaultX: 230, defaultY: -235 },
+    { id: 'cat_shiba_cat', name: '柚子', breed: '和风招财橘白', zone: 'onsen', texture: 'textures/cats/cat_shiba_cat', diary: '“泡完汤坐在榻榻米上喝冰牛奶，超级解压！”', unlockDesc: '温泉屋建造【和风榻榻米茶席】或通关第21关解锁', fishPerMin: 11, defaultX: 495, defaultY: -255 },
+    { id: 'cat_golden', name: '小金', breed: '黄金渐层', zone: 'playground', texture: 'textures/cats/cat_golden', diary: '“摩天轮猫塔最高处能看见彩虹！快来陪我滑滑梯喵~”', unlockDesc: '游乐花园建造【摩天轮猫爬塔】吸引入住', fishPerMin: 12, defaultX: 235, defaultY: -1115 },
+    { id: 'cat_mint', name: '薄荷糖', breed: '清凉薄荷猫', zone: 'playground', texture: 'textures/cats/cat_mint', diary: '“旋转木马猫窝转呀转，整座庄园每天都充满笑声！”', unlockDesc: '游乐花园建造【旋转木马猫窝】或通关第30关解锁', fishPerMin: 14, defaultX: 495, defaultY: -1135 },
+    // v7.0 NEW Zones 7~12 Cats!
+    { id: 'cat_rose', name: '蔷薇', breed: '玫瑰粉波斯', zone: 'flower_shop', texture: 'textures/cats/cat_rose', diary: '“清晨给每朵玫瑰喷上露水，连胡须都香喷喷的喵~”', unlockDesc: '鲜花暖房建造【玫瑰花架拱门】或通关第35关解锁', fishPerMin: 15, defaultX: 960, defaultY: -1125 },
+    { id: 'cat_owl', name: '墨宝', breed: '书卷玳瑁猫', zone: 'library', texture: 'textures/cats/cat_owl', diary: '“烤着暖冬壁炉翻看《一千零一鱼干》，太治愈了~”', unlockDesc: '魔法书屋建造【暖冬猫耳壁炉】或通关第40关解锁', fishPerMin: 16, defaultX: 965, defaultY: -245 },
+    { id: 'cat_melody', name: '音符', breed: '银渐层音乐家', zone: 'music_room', texture: 'textures/cats/cat_melody', diary: '“踩在三角钢琴的白键上即兴一首《喵呜圆舞曲》！”', unlockDesc: '音乐琴房建造【奶油三角钢琴】或通关第45关解锁', fishPerMin: 17, defaultX: -1180, defaultY: 675 },
+    { id: 'cat_palette', name: '颜料', breed: '彩虹三花画家', zone: 'art_studio', texture: 'textures/cats/cat_palette', diary: '“爪爪不小心沾了点樱花粉，印在画布上刚好变成梅花喵~”', unlockDesc: '奶油画室建造【实木猫咪画架】或通关第50关解锁', fishPerMin: 18, defaultX: -460, defaultY: 670 },
+    { id: 'cat_popcorn', name: '爆米花', breed: '奶油卷耳影迷', zone: 'cinema', texture: 'textures/cats/cat_popcorn', diary: '“抱着焦糖爆米花窝在影院卡座看《猫和鱼干》最棒啦！”', unlockDesc: '星空影院建造【双人影院卡座】或通关第55关解锁', fishPerMin: 19, defaultX: 250, defaultY: 675 },
+    { id: 'cat_cosmos', name: '星河', breed: '星空紫罗兰神猫', zone: 'observatory', texture: 'textures/cats/cat_cosmos', diary: '“透过天文望远镜，我看见了一颗长着猫耳朵的许愿星✨”', unlockDesc: '观星阁楼建造【黄铜天文望远镜】或通关第60关解锁', fishPerMin: 20, defaultX: 970, defaultY: 675 },
+];
+
+function make3Styles(id: string): FurnitureStyle[] {
+    return [
+        { name: '奶油原木', desc: '温润木质与经典圆角造型', texture: `textures/furniture/${id}_s0` },
+        { name: '甜心公主', desc: '粉金皇冠与波浪蕾丝雕花', texture: `textures/furniture/${id}_s1` },
+        { name: '森系星夜', desc: '绿意藤蔓与星月童话造型', texture: `textures/furniture/${id}_s2` },
+    ];
+}
+
+/**
+ * v7.0 Calibrated 60 Furniture pieces across 12 zones (~60,885 total fish).
+ * Paired with 1.00x -> 3.20x 12-zone prosperity multiplier (+20%/zone) & 42 -> 136 base level rewards,
+ * pure active play progresses smoothly from 1.19 levels/piece (Z1) to 4.97 levels/piece (Z12)
+ * with zero early blowout and zero late-game cliff!
+ */
+export const FURNITURE_LIST: FurnitureDef[] = [
+    // ===== ZONE 1: 街角杂货铺 (Center: -360, -920) — 6 pieces (0, 80 ~ 200 fish) =====
+    { id: 'furn_counter', name: '奶油收银台', zone: 'shop', width: 320, height: 170, cost: 0, defaultX: -360, defaultY: -965, scale: 0.85, draggable: false, styles: make3Styles('furn_counter') },
+    { id: 'furn_rug', name: '猫爪地毯', zone: 'shop', width: 320, height: 120, cost: 80, defaultX: -360, defaultY: -1150, scale: 0.92, draggable: true, attractCatId: 'cat_ragdoll', styles: make3Styles('furn_rug') },
+    { id: 'furn_plant', name: '森系大盆栽', zone: 'shop', width: 150, height: 190, cost: 105, defaultX: -590, defaultY: -1180, scale: 0.8, draggable: true, styles: make3Styles('furn_plant') },
+    { id: 'furn_cat_tree', name: '梦幻猫爬架', zone: 'shop', width: 210, height: 270, cost: 135, defaultX: -570, defaultY: -980, scale: 0.82, draggable: true, styles: make3Styles('furn_cat_tree') },
+    { id: 'furn_lamp', name: '暖光吊灯', zone: 'shop', width: 140, height: 150, cost: 165, defaultX: -360, defaultY: -655, scale: 0.88, draggable: false, styles: make3Styles('furn_lamp') },
+    { id: 'furn_shelf', name: '原木展示架', zone: 'shop', width: 190, height: 240, cost: 200, defaultX: -145, defaultY: -975, scale: 0.84, draggable: true, attractCatId: 'cat_blue', styles: make3Styles('furn_shelf') },
+
+    // ===== ZONE 2: 焦糖烘焙坊 (Center: -1080, -920) — 5 pieces (210 ~ 330 fish) =====
+    { id: 'furn_bakery_case', name: '甜品玻璃柜', zone: 'bakery', width: 240, height: 175, cost: 210, defaultX: -1080, defaultY: -970, scale: 0.92, draggable: true, attractCatId: 'cat_caramel', styles: make3Styles('furn_bakery_case') },
+    { id: 'furn_oven', name: '猫咪烘焙烤箱', zone: 'bakery', width: 190, height: 210, cost: 235, defaultX: -1295, defaultY: -975, scale: 0.86, draggable: true, styles: make3Styles('furn_oven') },
+    { id: 'furn_bakery_sign', name: '甜甜圈招牌灯', zone: 'bakery', width: 170, height: 120, cost: 265, defaultX: -1080, defaultY: -665, scale: 0.9, draggable: false, styles: make3Styles('furn_bakery_sign') },
+    { id: 'furn_tea_table', name: '马卡龙茶桌', zone: 'bakery', width: 220, height: 155, cost: 295, defaultX: -1030, defaultY: -1170, scale: 0.94, draggable: true, attractCatId: 'cat_matcha', styles: make3Styles('furn_tea_table') },
+    { id: 'furn_cake_stand', name: '三层甜品塔', zone: 'bakery', width: 160, height: 185, cost: 330, defaultX: -865, defaultY: -1005, scale: 0.85, draggable: true, styles: make3Styles('furn_cake_stand') },
+
+    // ===== ZONE 3: 午后猫咖馆 (Center: -360, 0) — 5 pieces (350 ~ 485 fish) =====
+    { id: 'furn_coffee_bar', name: '手冲咖啡吧台', zone: 'cafe', width: 280, height: 165, cost: 350, defaultX: -370, defaultY: -95, scale: 0.92, draggable: true, attractCatId: 'cat_latte', styles: make3Styles('furn_coffee_bar') },
+    { id: 'furn_cafe_rug', name: '复古猫咖地毯', zone: 'cafe', width: 280, height: 115, cost: 380, defaultX: -350, defaultY: -295, scale: 0.92, draggable: true, styles: make3Styles('furn_cafe_rug') },
+    { id: 'furn_vinyl', name: '黑胶唱片机', zone: 'cafe', width: 160, height: 180, cost: 415, defaultX: -565, defaultY: -255, scale: 0.86, draggable: true, styles: make3Styles('furn_vinyl') },
+    { id: 'furn_sofa', name: '复古懒人沙发', zone: 'cafe', width: 240, height: 155, cost: 450, defaultX: -250, defaultY: -265, scale: 0.92, draggable: true, attractCatId: 'cat_tuxedo', styles: make3Styles('furn_sofa') },
+    { id: 'furn_bookwall', name: '落地猫咪书墙', zone: 'cafe', width: 200, height: 235, cost: 485, defaultX: -135, defaultY: -70, scale: 0.85, draggable: true, styles: make3Styles('furn_bookwall') },
+
+    // ===== ZONE 4: 星空花园露台 (Center: -1080, 0) — 5 pieces (490 ~ 640 fish) =====
+    { id: 'furn_fairy_lantern', name: '星月暖光挂灯', zone: 'terrace', width: 150, height: 160, cost: 490, defaultX: -1080, defaultY: 215, scale: 0.88, draggable: false, styles: make3Styles('furn_fairy_lantern') },
+    { id: 'furn_swing', name: '猫咪吊篮秋千', zone: 'terrace', width: 210, height: 220, cost: 525, defaultX: -1270, defaultY: -110, scale: 0.86, draggable: true, styles: make3Styles('furn_swing') },
+    { id: 'furn_fountain', name: '锦鲤小喷泉', zone: 'terrace', width: 220, height: 175, cost: 560, defaultX: -1120, defaultY: -295, scale: 0.9, draggable: true, attractCatId: 'cat_tabby', styles: make3Styles('furn_fountain') },
+    { id: 'furn_greenhouse', name: '阳光迷你花房', zone: 'terrace', width: 210, height: 215, cost: 600, defaultX: -880, defaultY: -95, scale: 0.84, draggable: true, styles: make3Styles('furn_greenhouse') },
+    { id: 'furn_tent', name: '星空露营帐篷', zone: 'terrace', width: 230, height: 200, cost: 640, defaultX: -905, defaultY: -295, scale: 0.88, draggable: true, attractCatId: 'cat_starlight', styles: make3Styles('furn_tent') },
+
+    // ===== ZONE 5: 和风猫咪温泉屋 (Center: +360, 0) — 5 pieces (650 ~ 825 fish) =====
+    { id: 'furn_onsen_pool', name: '樱花温泉汤池', zone: 'onsen', width: 270, height: 185, cost: 650, defaultX: 330, defaultY: -105, scale: 0.94, draggable: true, attractCatId: 'cat_sakura', styles: make3Styles('furn_onsen_pool') },
+    { id: 'furn_sakura_lantern', name: '和风樱花灯笼', zone: 'onsen', width: 150, height: 175, cost: 690, defaultX: 360, defaultY: 215, scale: 0.88, draggable: false, styles: make3Styles('furn_sakura_lantern') },
+    { id: 'furn_wooden_tub', name: '桧木泡澡桶', zone: 'onsen', width: 190, height: 165, cost: 735, defaultX: 160, defaultY: -275, scale: 0.88, draggable: true, styles: make3Styles('furn_wooden_tub') },
+    { id: 'furn_tatami', name: '和风榻榻米茶席', zone: 'onsen', width: 240, height: 150, cost: 780, defaultX: 470, defaultY: -275, scale: 0.92, draggable: true, attractCatId: 'cat_shiba_cat', styles: make3Styles('furn_tatami') },
+    { id: 'furn_bonsai', name: '招财松竹盆景', zone: 'onsen', width: 160, height: 195, cost: 825, defaultX: 575, defaultY: -80, scale: 0.85, draggable: true, styles: make3Styles('furn_bonsai') },
+
+    // ===== ZONE 6: 梦幻猫咪游乐花园 (Center: +360, -920) — 4 pieces (840 ~ 990 fish) =====
+    { id: 'furn_ferris_tower', name: '摩天轮猫爬塔', zone: 'playground', width: 220, height: 260, cost: 840, defaultX: 165, defaultY: -970, scale: 0.86, draggable: true, attractCatId: 'cat_golden', styles: make3Styles('furn_ferris_tower') },
+    { id: 'furn_splash_pool', name: '小鱼干喷水池', zone: 'playground', width: 240, height: 165, cost: 890, defaultX: 360, defaultY: -1165, scale: 0.92, draggable: true, styles: make3Styles('furn_splash_pool') },
+    { id: 'furn_rainbow_slide', name: '彩虹猫咪滑梯', zone: 'playground', width: 240, height: 190, cost: 940, defaultX: 360, defaultY: -965, scale: 0.88, draggable: true, styles: make3Styles('furn_rainbow_slide') },
+    { id: 'furn_carousel_bed', name: '旋转木马猫窝', zone: 'playground', width: 230, height: 200, cost: 990, defaultX: 560, defaultY: -1005, scale: 0.88, draggable: true, attractCatId: 'cat_mint', styles: make3Styles('furn_carousel_bed') },
+
+    // ===== ZONE 7: 💐 鲜花暖房 (Center: +1080, -920) — 5 pieces (980 ~ 1200 fish) =====
+    { id: 'furn_flower_counter', name: '花艺工作台', zone: 'flower_shop', width: 260, height: 170, cost: 980, defaultX: 1080, defaultY: -985, scale: 0.92, draggable: true, styles: make3Styles('furn_flower_counter') },
+    { id: 'furn_rose_arch', name: '玫瑰花架拱门', zone: 'flower_shop', width: 220, height: 230, cost: 1030, defaultX: 870, defaultY: -960, scale: 0.88, draggable: true, attractCatId: 'cat_rose', styles: make3Styles('furn_rose_arch') },
+    { id: 'furn_flower_cart', name: '复古鲜花推车', zone: 'flower_shop', width: 240, height: 180, cost: 1080, defaultX: 1265, defaultY: -1125, scale: 0.9, draggable: true, styles: make3Styles('furn_flower_cart') },
+    { id: 'furn_wreath_lamp', name: '花环吊灯', zone: 'flower_shop', width: 160, height: 160, cost: 1140, defaultX: 1080, defaultY: -660, scale: 0.88, draggable: false, styles: make3Styles('furn_wreath_lamp') },
+    { id: 'furn_birdbath', name: '花园沐浴喷泉', zone: 'flower_shop', width: 200, height: 175, cost: 1200, defaultX: 935, defaultY: -1155, scale: 0.9, draggable: true, styles: make3Styles('furn_birdbath') },
+
+    // ===== ZONE 8: 📚 魔法书屋 (Center: +1080, 0) — 5 pieces (1160 ~ 1400 fish) =====
+    { id: 'furn_arch_bookcase', name: '拱形魔法书柜', zone: 'library', width: 200, height: 240, cost: 1160, defaultX: 865, defaultY: -75, scale: 0.86, draggable: true, styles: make3Styles('furn_arch_bookcase') },
+    { id: 'furn_fireplace', name: '暖冬猫耳壁炉', zone: 'library', width: 220, height: 200, cost: 1220, defaultX: 1080, defaultY: -85, scale: 0.92, draggable: true, attractCatId: 'cat_owl', styles: make3Styles('furn_fireplace') },
+    { id: 'furn_reading_desk', name: '橡木阅读书桌', zone: 'library', width: 250, height: 170, cost: 1280, defaultX: 1065, defaultY: -275, scale: 0.92, draggable: true, styles: make3Styles('furn_reading_desk') },
+    { id: 'furn_globe_stand', name: '复古地球仪架', zone: 'library', width: 160, height: 185, cost: 1340, defaultX: 1295, defaultY: -110, scale: 0.88, draggable: true, styles: make3Styles('furn_globe_stand') },
+    { id: 'furn_stained_lamp', name: '彩绘玻璃吊灯', zone: 'library', width: 150, height: 150, cost: 1400, defaultX: 1080, defaultY: 220, scale: 0.9, draggable: false, styles: make3Styles('furn_stained_lamp') },
+
+    // ===== ZONE 9: 🎵 音乐琴房 (Center: -1080, +920) — 5 pieces (1380 ~ 1650 fish) =====
+    { id: 'furn_grand_piano', name: '奶油三角钢琴', zone: 'music_room', width: 270, height: 200, cost: 1380, defaultX: -1080, defaultY: 820, scale: 0.94, draggable: true, attractCatId: 'cat_melody', styles: make3Styles('furn_grand_piano') },
+    { id: 'furn_cello_stand', name: '古典大提琴架', zone: 'music_room', width: 160, height: 205, cost: 1440, defaultX: -1290, defaultY: 830, scale: 0.88, draggable: true, styles: make3Styles('furn_cello_stand') },
+    { id: 'furn_velvet_chair', name: '天鹅绒听音椅', zone: 'music_room', width: 190, height: 165, cost: 1510, defaultX: -1150, defaultY: 635, scale: 0.92, draggable: true, styles: make3Styles('furn_velvet_chair') },
+    { id: 'furn_music_lamp', name: '音符霓虹灯饰', zone: 'music_room', width: 180, height: 125, cost: 1580, defaultX: -1080, defaultY: 1145, scale: 0.9, draggable: false, styles: make3Styles('furn_music_lamp') },
+    { id: 'furn_phonograph', name: '留声机八音盒', zone: 'music_room', width: 180, height: 180, cost: 1650, defaultX: -875, defaultY: 690, scale: 0.88, draggable: true, styles: make3Styles('furn_phonograph') },
+
+    // ===== ZONE 10: 🎨 奶油画室 (Center: -360, +920) — 5 pieces (1600 ~ 1920 fish) =====
+    { id: 'furn_art_easel', name: '实木猫咪画架', zone: 'art_studio', width: 200, height: 228, cost: 1600, defaultX: -365, defaultY: 820, scale: 0.9, draggable: true, attractCatId: 'cat_palette', styles: make3Styles('furn_art_easel') },
+    { id: 'furn_paint_cart', name: '颜料彩虹推车', zone: 'art_studio', width: 200, height: 180, cost: 1680, defaultX: -545, defaultY: 660, scale: 0.9, draggable: true, styles: make3Styles('furn_paint_cart') },
+    { id: 'furn_cat_statue', name: '石膏猫雕塑台', zone: 'art_studio', width: 180, height: 212, cost: 1760, defaultX: -565, defaultY: 835, scale: 0.88, draggable: true, styles: make3Styles('furn_cat_statue') },
+    { id: 'furn_gallery_rack', name: '油画作品展示架', zone: 'art_studio', width: 230, height: 192, cost: 1840, defaultX: -165, defaultY: 790, scale: 0.9, draggable: true, styles: make3Styles('furn_gallery_rack') },
+    { id: 'furn_skylight_lamp', name: '画室轨道射灯', zone: 'art_studio', width: 180, height: 115, cost: 1920, defaultX: -360, defaultY: 1155, scale: 0.92, draggable: false, styles: make3Styles('furn_skylight_lamp') },
+
+    // ===== ZONE 11: 🎬 星空影院 (Center: +360, +920) — 5 pieces (1880 ~ 2240 fish) =====
+    { id: 'furn_cinema_screen', name: '巨幕放映银幕', zone: 'cinema', width: 280, height: 186, cost: 1880, defaultX: 360, defaultY: 1020, scale: 0.96, draggable: false, styles: make3Styles('furn_cinema_screen') },
+    { id: 'furn_popcorn_cart', name: '焦糖爆米花车', zone: 'cinema', width: 200, height: 196, cost: 1960, defaultX: 155, defaultY: 815, scale: 0.88, draggable: true, styles: make3Styles('furn_popcorn_cart') },
+    { id: 'furn_star_rug', name: '星光影院地毯', zone: 'cinema', width: 280, height: 120, cost: 2050, defaultX: 360, defaultY: 640, scale: 0.94, draggable: true, styles: make3Styles('furn_star_rug') },
+    { id: 'furn_cinema_sofa', name: '双人影院卡座', zone: 'cinema', width: 250, height: 160, cost: 2140, defaultX: 430, defaultY: 745, scale: 0.92, draggable: true, attractCatId: 'cat_popcorn', styles: make3Styles('furn_cinema_sofa') },
+    { id: 'furn_film_lamp', name: '胶片放映吊灯', zone: 'cinema', width: 150, height: 145, cost: 2240, defaultX: 565, defaultY: 1145, scale: 0.9, draggable: false, styles: make3Styles('furn_film_lamp') },
+
+    // ===== ZONE 12: 🔭 观星阁楼 (Center: +1080, +920) — 5 pieces (2180 ~ 2620 fish) =====
+    { id: 'furn_telescope', name: '黄铜天文望远镜', zone: 'observatory', width: 220, height: 216, cost: 2180, defaultX: 890, defaultY: 820, scale: 0.92, draggable: true, attractCatId: 'cat_cosmos', styles: make3Styles('furn_telescope') },
+    { id: 'furn_orrery_lamp', name: '星象仪吊灯', zone: 'observatory', width: 160, height: 155, cost: 2280, defaultX: 1080, defaultY: 1145, scale: 0.92, draggable: false, styles: make3Styles('furn_orrery_lamp') },
+    { id: 'furn_star_table', name: '星盘占星茶桌', zone: 'observatory', width: 220, height: 160, cost: 2380, defaultX: 1255, defaultY: 810, scale: 0.9, draggable: true, styles: make3Styles('furn_star_table') },
+    { id: 'furn_cloud_bed', name: '星云月亮猫窝', zone: 'observatory', width: 240, height: 158, cost: 2490, defaultX: 935, defaultY: 635, scale: 0.92, draggable: true, styles: make3Styles('furn_cloud_bed') },
+    { id: 'furn_crystal_pool', name: '星辉水晶许愿池', zone: 'observatory', width: 250, height: 166, cost: 2620, defaultX: 1215, defaultY: 645, scale: 0.94, draggable: true, styles: make3Styles('furn_crystal_pool') },
+];
+
+// ==================== NON-FURNITURE EXPANSION CONTENT ====================
+export const CAT_HATS: CatHatDef[] = [
+    { id: 'hat_beret', name: '甜心贝雷帽', texture: 'textures/wardrobe/hat_beret', cost: 140, bonusDesc: '佩戴猫咪离线产鱼干 +20%', offsetY: 46 },
+    { id: 'hat_flower', name: '森系小花环', texture: 'textures/wardrobe/hat_flower', cost: 190, bonusDesc: '佩戴猫咪离线产鱼干 +20%', offsetY: 42 },
+    { id: 'hat_chef', name: '烘焙主厨帽', texture: 'textures/wardrobe/hat_chef', cost: 260, bonusDesc: '佩戴猫咪离线产鱼干 +20%', offsetY: 50 },
+    { id: 'hat_shades', name: '酷喵墨镜', texture: 'textures/wardrobe/hat_shades', cost: 320, bonusDesc: '佩戴猫咪离线产鱼干 +20%', offsetY: 16 },
+    { id: 'hat_crown', name: '黄金小皇冠', texture: 'textures/wardrobe/hat_crown', cost: 450, bonusDesc: '佩戴猫咪离线产鱼干 +20%', offsetY: 48 },
+    { id: 'hat_wizard', name: '星夜魔法帽', texture: 'textures/wardrobe/hat_wizard', cost: 580, bonusDesc: '佩戴猫咪离线产鱼干 +20%', offsetY: 52 },
+];
+
+export const ROOM_THEMES: RoomThemeDef[] = [
+    { id: 'theme_morning', name: '晨光奶油（默认）', desc: '柔和清晨暖阳光感', cost: 0, overlayHex: '#FFFFFF', overlayAlpha: 0, bgHex: '#F3E3CF' },
+    { id: 'theme_sakura', name: '樱花微醺滤镜', desc: '全庄园笼罩粉色花瓣浪漫氛围', cost: 280, overlayHex: '#FFB6C8', overlayAlpha: 38, bgHex: '#F7DFEA' },
+    { id: 'theme_sunset', name: '焦糖落日余晖', desc: '金色琥珀午后暖阳色调', cost: 460, overlayHex: '#FFB464', overlayAlpha: 42, bgHex: '#F2D8BA' },
+    { id: 'theme_starlight', name: '梦境星夜氛围', desc: '静谧紫罗兰治愈助眠夜色', cost: 680, overlayHex: '#7A68C8', overlayAlpha: 48, bgHex: '#DED7F0' },
+];
+
+export const GARDEN_CROPS: GardenCropDef[] = [
+    { id: 'crop_catnip', name: '新鲜猫薄荷', texture: 'textures/garden/crop_catnip', seedCost: 20, levelsToGrow: 1, rewardFish: 55 },
+    { id: 'crop_berry', name: '奶油大草莓', texture: 'textures/garden/crop_berry', seedCost: 45, levelsToGrow: 2, rewardFish: 115, rewardProp: 'undo' },
+    { id: 'crop_sunflower', name: '阳光向日葵', texture: 'textures/garden/crop_sunflower', seedCost: 80, levelsToGrow: 3, rewardFish: 195, rewardProp: 'shuffle' },
+    { id: 'crop_starflower', name: '奇迹星愿花', texture: 'textures/garden/crop_starflower', seedCost: 130, levelsToGrow: 4, rewardFish: 310, rewardProp: 'magnet' },
+];
+
+export const DAILY_TASKS: DailyTaskDef[] = [
+    { id: 'task_pet_5', title: '撸猫互动 5 次（点击庄园里的猫咪）', metric: 'pets', target: 5, rewardFish: 45 },
+    { id: 'task_match_10', title: '货架打包消除 10 组商品', metric: 'matches', target: 10, rewardFish: 65, rewardProp: 'undo' },
+    { id: 'task_wish_2', title: '满足猫咪金色心愿泡泡 2 次', metric: 'wishes', target: 2, rewardFish: 75, rewardProp: 'shuffle' },
+    { id: 'task_gacha_1', title: '在【星愿扭蛋机】抽取 1 次惊喜扭蛋', metric: 'gacha', target: 1, rewardFish: 85, rewardProp: 'magnet' },
+    { id: 'task_harvest_1', title: '在【魔法花圃】收获 1 株成熟植物', metric: 'harvests', target: 1, rewardFish: 65, rewardProp: 'shuffle' },
+    { id: 'task_furn_4', title: '翻新满 4 件家具解锁【焦糖烘焙坊】', metric: 'furniture', target: 4, rewardFish: 110, rewardProp: 'magnet' },
+    { id: 'task_hat_1', title: '在【猫咪衣橱】给猫咪买 1 顶头饰', metric: 'hats', target: 1, rewardFish: 80 },
+    { id: 'task_lvl_10', title: '金牌店长：累计通关 10 个营业关卡', metric: 'levels', target: 10, rewardFish: 180, rewardProp: 'extraSlot' },
+];
+
+// ==================== v4 TACTICAL LEVEL BUFFS (3-CHOOSE-1) ====================
+export const LEVEL_BUFFS: LevelBuffDef[] = [
+    { id: 'fever_master', icon: '🔥', name: '狂欢大师', desc: '打包充能 +50%，狂欢持续延长至 11 秒', colorHex: '#FFD2B4' },
+    { id: 'vip_gold', icon: '👑', name: '贵宾小费', desc: 'VIP 猫咪订单奖励翻倍 (+24🐟)，连单更丰厚', colorHex: '#FFE49C' },
+    { id: 'golden_feast', icon: '✨', name: '黄金特供', desc: '本关额外出现 2 组闪耀黄金商品，打包各+10🐟', colorHex: '#FFF0B4' },
+    { id: 'gentle_paw', icon: '🐾', name: '温柔安抚', desc: '猫爪捣乱冷却翻倍，摸头安抚额外 +5🐟', colorHex: '#FFD6E0' },
+    { id: 'extra_time', icon: '⏱️', name: '悠闲营业', desc: '本关营业时间 +35 秒，连击判定更宽松', colorHex: '#CDEEDB' },
+    { id: 'open_luck', icon: '🔓', name: '开门大吉', desc: '开局瞬清 1 组商品并自动解开 1 处胶带/封印', colorHex: '#D6E8FC' },
+];
+
+// ==================== v4 PER-ROOM WALLPAPER & FLOOR FINISHES ====================
+export const ROOM_WALL_STYLES: RoomFinishStyleDef[] = [
+    { id: 'default', name: '原装经典壁纸', cost: 0, primaryHex: '#FFFFFF', secondaryHex: '#FFFFFF', pattern: 'none' },
+    { id: 'sweet_pink', name: '甜心樱粉条纹', cost: 90, primaryHex: '#FFE0EA', secondaryHex: '#FFD0DF', pattern: 'stripe' },
+    { id: 'forest_mint', name: '森系薄荷格纹', cost: 110, primaryHex: '#D8EFE0', secondaryHex: '#C4E4D0', pattern: 'checker' },
+    { id: 'vintage_gold', name: '暖金奶油菱格', cost: 135, primaryHex: '#FBEBC8', secondaryHex: '#F3DCAC', pattern: 'diamond' },
+];
+
+export const ROOM_FLOOR_STYLES: RoomFinishStyleDef[] = [
+    { id: 'default', name: '原装经典地板', cost: 0, primaryHex: '#FFFFFF', secondaryHex: '#FFFFFF', pattern: 'none' },
+    { id: 'cream_tile', name: '奶油棋盘拼砖', cost: 95, primaryHex: '#FBF0DC', secondaryHex: '#ECD5B4', pattern: 'checker' },
+    { id: 'honey_wood', name: '焦糖暖木拼板', cost: 115, primaryHex: '#DFB384', secondaryHex: '#CC9A68', pattern: 'stripe' },
+    { id: 'rose_plush', name: '柔粉花韵地坪', cost: 140, primaryHex: '#F7D8DF', secondaryHex: '#ECC2CC', pattern: 'plush' },
+];
+
+// ==================== v4 COLLECTIBLE GACHA WALL HANGINGS (shifted dx=-360, dy=-460) ====================
+export const WALL_DECORS: WallDecorDef[] = [
+    { id: 'wall_bell', name: '招财金铃挂饰', zone: 'shop', texture: 'textures/walldecor/wall_bell', width: 78, height: 78, x: -605, y: -690, desc: '挂在【杂货铺】墙头，带来满满财运~' },
+    { id: 'wall_clock', name: '猫耳复古挂钟', zone: 'bakery', texture: 'textures/walldecor/wall_clock', width: 82, height: 82, x: -840, y: -685, desc: '挂在【烘焙坊】墙面，精准记录出炉时间！' },
+    { id: 'wall_frame', name: '猫咪全家福画框', zone: 'cafe', texture: 'textures/walldecor/wall_frame', width: 100, height: 84, x: -595, y: 230, desc: '挂在【猫咖馆】墙面，定格最温馨笑容~' },
+    { id: 'wall_dreamcatcher', name: '星月捕梦网', zone: 'terrace', texture: 'textures/walldecor/wall_dreamcatcher', width: 78, height: 94, x: -855, y: 235, desc: '挂在【星空露台】护栏上方，守护甜梦~' },
+    { id: 'wall_windchime', name: '樱花玻璃风铃', zone: 'onsen', texture: 'textures/walldecor/wall_windchime', width: 76, height: 92, x: 118, y: 230, desc: '挂在【温泉屋】窗边，晚风吹来叮咚作响~' },
+    { id: 'wall_bunting', name: '彩虹派对挂旗', zone: 'playground', texture: 'textures/walldecor/wall_bunting', width: 186, height: 72, x: 360, y: -580, desc: '挂在【游乐花园】彩虹下，天天都是派对日！' },
+];
+
+// 12 Milestone Chests across all 60 furniture pieces!
+export const MILESTONE_CHESTS: MilestoneChestDef[] = [
+    { id: 'chest_4', requiredFurniture: 4, title: '烘焙坊开业礼盒', rewardFish: 100, rewardMagnet: 1, rewardExtraSlot: 1 },
+    { id: 'chest_9', requiredFurniture: 9, title: '猫咖馆落成宝箱', rewardFish: 160, rewardMagnet: 1, rewardExtraSlot: 1 },
+    { id: 'chest_14', requiredFurniture: 14, title: '星空露台尊享礼盒', rewardFish: 220, rewardMagnet: 2, rewardExtraSlot: 1 },
+    { id: 'chest_19', requiredFurniture: 19, title: '和风温泉开业宝箱', rewardFish: 290, rewardMagnet: 2, rewardExtraSlot: 2 },
+    { id: 'chest_24', requiredFurniture: 24, title: '游乐花园盛典宝箱', rewardFish: 360, rewardMagnet: 2, rewardExtraSlot: 2 },
+    { id: 'chest_29', requiredFurniture: 29, title: '鲜花暖房花神礼盒', rewardFish: 440, rewardMagnet: 3, rewardExtraSlot: 2 },
+    { id: 'chest_34', requiredFurniture: 34, title: '魔法书屋典藏宝箱', rewardFish: 530, rewardMagnet: 3, rewardExtraSlot: 2 },
+    { id: 'chest_39', requiredFurniture: 39, title: '音乐琴房金曲宝箱', rewardFish: 640, rewardMagnet: 3, rewardExtraSlot: 3 },
+    { id: 'chest_44', requiredFurniture: 44, title: '奶油画室艺术宝箱', rewardFish: 760, rewardMagnet: 4, rewardExtraSlot: 3 },
+    { id: 'chest_49', requiredFurniture: 49, title: '星空影院首映宝箱', rewardFish: 900, rewardMagnet: 4, rewardExtraSlot: 3 },
+    { id: 'chest_54', requiredFurniture: 54, title: '观星阁楼银河宝箱', rewardFish: 1100, rewardMagnet: 5, rewardExtraSlot: 4 },
+    { id: 'chest_60', requiredFurniture: 60, title: '传奇12区满级庄园大宝箱', rewardFish: 1600, rewardMagnet: 6, rewardExtraSlot: 6 },
+];
+
+// ==================== v6.5 CHAPTER GAMEPLAY THEME SKINS (4 THEMES) ====================
+export const CHAPTER_THEMES: ChapterThemeDef[] = [
+    {
+        id: 'shop',
+        name: '🏪 奶油杂货铺',
+        bgTexture: 'textures/shop/bg_gameplay',
+        cabinetHex: '#E0B286',
+        cabinetInnerHex: '#BC8A5E',
+        slotBgHex: '#F8E8CE',
+        plankHex: '#E0B286',
+    },
+    {
+        id: 'bakery',
+        name: '🍰 焦糖烘焙坊',
+        bgTexture: 'textures/shop/bg_gameplay_bakery',
+        cabinetHex: '#F4B4C4',
+        cabinetInnerHex: '#D88EA2',
+        slotBgHex: '#FFF0F4',
+        plankHex: '#F6C2D0',
+    },
+    {
+        id: 'cafe',
+        name: '☕ 午后猫咖馆',
+        bgTexture: 'textures/shop/bg_gameplay_cafe',
+        cabinetHex: '#9EC4A6',
+        cabinetInnerHex: '#6F997B',
+        slotBgHex: '#EEF7F0',
+        plankHex: '#B2D4B8',
+    },
+    {
+        id: 'onsen',
+        name: '♨️ 樱花温泉屋',
+        bgTexture: 'textures/shop/bg_gameplay_onsen',
+        cabinetHex: '#E6BEA2',
+        cabinetInnerHex: '#BE8978',
+        slotBgHex: '#FFF4EE',
+        plankHex: '#F4B6C4',
+    },
+];
+
+export function getChapterTheme(levelId: number): ChapterThemeDef {
+    if (levelId >= 9000) {
+        const dayIdx = (new Date().getDate() % 3) + 1;
+        return CHAPTER_THEMES[dayIdx];
+    }
+    if (levelId <= 6) return CHAPTER_THEMES[0];
+    if (levelId <= 13) return CHAPTER_THEMES[1];
+    if (levelId <= 20) return CHAPTER_THEMES[2];
+    if (levelId <= 30) return CHAPTER_THEMES[3];
+    // L31~L60 & Endless rotate across all 4 lush chapter skins every 5 levels!
+    const idx = Math.floor((levelId - 31) / 5) % CHAPTER_THEMES.length;
+    return CHAPTER_THEMES[idx];
+}
+
+// ==================== v6/v7 SEVEN-DAY CHECK-IN & 10-LEVEL PROSPERITY TIERS ====================
+export const SEVEN_DAY_REWARDS: SevenDayRewardDef[] = [
+    { day: 1, title: '+90🐟 + 魔法打包x1', fish: 90, gems: 5, stars: 0, prop: 'magnet', propCount: 1 },
+    { day: 2, title: '+120🐟 + 樱粉壁纸 + 💎10', fish: 120, gems: 10, stars: 0, freeFinish: { zoneId: 'shop', kind: 'wall', styleId: 'sweet_pink' } },
+    { day: 3, title: '+150🐟 + 加收纳筐x2', fish: 150, gems: 10, stars: 0, prop: 'extraSlot', propCount: 2 },
+    { day: 4, title: '+3⭐ 扭蛋星 + 💎15', fish: 80, gems: 15, stars: 3 },
+    { day: 5, title: '+220🐟 + 洗牌x2 + 💎15', fish: 220, gems: 15, stars: 0, prop: 'shuffle', propCount: 2 },
+    { day: 6, title: '+6⭐ 扭蛋星 + 💎20', fish: 150, gems: 20, stars: 6 },
+    { day: 7, title: '传奇大礼 +480🐟 + 💎30 + 打包x3', fish: 480, gems: 30, stars: 3, prop: 'magnet', propCount: 3 },
+];
+
+export const PROSPERITY_TIERS: ProsperityTierDef[] = [
+    { level: 1, minScore: 0, title: '街角萌新店长', badgeIcon: '🌱' },
+    { level: 2, minScore: 100, title: '奶油收纳达人', badgeIcon: '🧺' },
+    { level: 3, minScore: 240, title: '焦糖甜品主理人', badgeIcon: '🍰' },
+    { level: 4, minScore: 420, title: '午后猫咖馆长', badgeIcon: '☕' },
+    { level: 5, minScore: 640, title: '星空花园造梦师', badgeIcon: '🌙' },
+    { level: 6, minScore: 880, title: '樱花温泉治愈师', badgeIcon: '♨️' },
+    { level: 7, minScore: 1140, title: '玫瑰花房守护者', badgeIcon: '💐' },
+    { level: 8, minScore: 1440, title: '琴韵画室艺术家', badgeIcon: '🎵' },
+    { level: 9, minScore: 1780, title: '星空影院大亨', badgeIcon: '🎬' },
+    { level: 10, minScore: 2150, title: '传奇12区庄园主', badgeIcon: '👑' },
+];
+
+export function getTodayDateKey(): string {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = d.getMonth() + 1;
+    const day = d.getDate();
+    return `${y}-${m < 10 ? '0' : ''}${m}-${day < 10 ? '0' : ''}${day}`;
+}
+
+export function getDailyChallengeLevel(dateKey: string = getTodayDateKey()): LevelDef {
+    let hash = 0;
+    for (let i = 0; i < dateKey.length; i++) {
+        hash = (hash * 31 + dateKey.charCodeAt(i)) % 997;
+    }
+    const isRush = hash % 2 === 1;
+    if (isRush) {
+        return {
+            id: 9001,
+            title: `⭐ 今日挑战 · 黄金急单甜品狂潮`,
+            mode: 'order_rush',
+            rewardFish: 180,
+            isDailyChallenge: true,
+            orderRush: {
+                targetOrders: 10,
+                timeLimit: 65,
+                maxIngredientsPerOrder: 3,
+                themeLabel: '⭐ 今日限定词条：黄金皇冠急单概率翻倍！首通 +180🐟 +3⭐ +💎10',
+                ingredientIds: ['coffee_pot', 'milk', 'matcha_cake', 'pudding', 'tuna_can', 'pink_can'],
+                goldenChance: 0.55,
+            },
+        };
+    }
+    return {
+        id: 9002,
+        title: `⭐ 今日挑战 · 全盲盒黄金货架`,
+        mode: 'shelf',
+        rewardFish: 180,
+        isDailyChallenge: true,
+        shelf: {
+            rows: 4,
+            cols: 3,
+            itemTypes: 10,
+            triplesPerType: 2,
+            layers: 3,
+            timeLimit: 180,
+            hasTape: true,
+            hasCatPaw: true,
+            hasOrders: true,
+            hasConveyor: false,
+            hasMystery: true,
+            hasLockedCabinet: true,
+            hasGoldenItems: true,
+        },
+    };
+}
+
+// ==================== 12 MANOR ZONE OPENING STORY CUTSCENES ====================
+export const ZONE_STORIES: ZoneStoryDef[] = [
+    {
+        zoneId: 'shop',
+        title: '🏪 街角杂货铺 · 梦想开业序章',
+        rewardFish: 30,
+        lines: [
+            { speakerCatId: 'cat_orange', speakerName: '奶糖店长', mood: '✨ 元气满满', text: '店长早安喵！阳光照进街角杂货铺啦，今天也要把货架整理得整整齐齐！' },
+            { speakerCatId: 'cat_ragdoll', speakerName: '云朵', mood: '🌸 软乎乎', text: '听说只要赚够小鱼干翻新家具，整栋十二大区域的猫咪大庄园都会慢慢苏醒呢~' },
+            { speakerCatId: 'cat_orange', speakerName: '奶糖店长', mood: '🐟 干劲十足', text: '没错！收下这份【开业幸运鱼干】，一起打造全城最治愈的 12 区猫咪大庄园吧！' },
+        ],
+    },
+    {
+        zoneId: 'bakery',
+        title: '🍰 焦糖烘焙坊 · 香甜出炉庆典',
+        rewardFish: 45,
+        lines: [
+            { speakerCatId: 'cat_caramel', speakerName: '布丁', mood: '🥐 闻香而来', text: '哇——隔着木拱门就闻到刚出炉的焦糖司康味！焦糖烘焙坊终于重新开业啦！' },
+            { speakerCatId: 'cat_matcha', speakerName: '团子', mood: '🍵 慢悠悠', text: '以后客人们整理累了，就能坐到马卡龙茶桌旁喝猫薄荷花茶、吃抹茶蛋糕咯~' },
+            { speakerCatId: 'cat_caramel', speakerName: '布丁', mood: '🎉 撒花庆祝', text: '谢谢店长把烘焙坊修得这么漂亮，这点私藏小鱼干送给你当开业红包喵！' },
+        ],
+    },
+    {
+        zoneId: 'cafe',
+        title: '☕ 午后猫咖馆 · 黑胶与拿铁时光',
+        rewardFish: 60,
+        lines: [
+            { speakerCatId: 'cat_latte', speakerName: '拿铁', mood: '☕ 专业拉花', text: '欢迎来到二楼午后猫咖馆！我已经把意式咖啡机擦得锃亮，随时给店长拉猫爪拿铁~' },
+            { speakerCatId: 'cat_tuxedo', speakerName: '奥利奥', mood: '🎵 优雅打盹', text: '把复古黑胶唱片机放上爵士乐，再铺好懒人沙发，这才是真正的喵生巅峰！' },
+            { speakerCatId: 'cat_latte', speakerName: '拿铁', mood: '💕 暖心致谢', text: '店长快收下猫咖分红小鱼干，期待你把二楼星空露台也一并点亮哦！' },
+        ],
+    },
+    {
+        zoneId: 'terrace',
+        title: '🌙 星空花园露台 · 晚风与星愿',
+        rewardFish: 75,
+        lines: [
+            { speakerCatId: 'cat_starlight', speakerName: '星愿', mood: '🌟 仰望星空', text: '推开露台门就是一整片弯月与串灯！微风吹过吊篮秋千的声音好治愈呀~' },
+            { speakerCatId: 'cat_tabby', speakerName: '栗子', mood: '🐟 偷看锦鲤', text: '要是再建好锦鲤小喷泉和露营帐篷，我能在这里吹着晚风发呆一整个夏天！' },
+            { speakerCatId: 'cat_starlight', speakerName: '星愿', mood: '✨ 星光祝福', text: '这份星光小鱼干送给最棒的店长，愿你的每一次整理都闪闪发光！' },
+        ],
+    },
+    {
+        zoneId: 'onsen',
+        title: '♨️ 和风温泉屋 · 樱花热汤解乏',
+        rewardFish: 90,
+        lines: [
+            { speakerCatId: 'cat_sakura', speakerName: '樱桃', mood: '🌸 粉红微醺', text: '呼~ 暖呼呼的樱花温泉水冒着白气，连毛茸茸的耳朵尖都泡得软绵绵啦！' },
+            { speakerCatId: 'cat_shiba_cat', speakerName: '柚子', mood: '🍊 顶着柚子', text: '泡完桧木桶再坐在榻榻米上喝一口冰牛奶，全庄园的猫咪都在排队预约呢！' },
+            { speakerCatId: 'cat_sakura', speakerName: '樱桃', mood: '🎁 温泉谢礼', text: '这是温泉屋开业礼金，店长忙完营业也要记得来泡汤放松哦~' },
+        ],
+    },
+    {
+        zoneId: 'playground',
+        title: '🎡 梦幻游乐花园 · 彩虹乐园盛典',
+        rewardFish: 110,
+        lines: [
+            { speakerCatId: 'cat_golden', speakerName: '小金', mood: '🌈 兴奋起跳', text: '快看天上的彩虹！一楼【梦幻游乐花园】终于在店长手里盛大开放啦！' },
+            { speakerCatId: 'cat_mint', speakerName: '薄荷糖', mood: '🎠 转圈圈', text: '听说花园隔壁还有玻璃鲜花暖房、二楼书屋和神秘三楼艺术区等着我们呢！' },
+            { speakerCatId: 'cat_golden', speakerName: '小金', mood: '🎁 盛典礼金', text: '收下乐园开业大红包，一起向庄园后半程的梦幻新区域进发吧~' },
+        ],
+    },
+    {
+        zoneId: 'flower_shop',
+        title: '💐 鲜花暖房 · 玫瑰与晨露序曲',
+        rewardFish: 130,
+        lines: [
+            { speakerCatId: 'cat_rose', speakerName: '蔷薇', mood: '🌹 花香四溢', text: '欢迎推开玻璃暖房的大门！清晨阳光穿过拱形花窗，满屋玫瑰都为你盛开啦~' },
+            { speakerCatId: 'cat_ragdoll', speakerName: '云朵', mood: '💐 采花篮', text: '我们可以把鲜花推车摆在门口，给庄园每个房间都插上最新鲜的鲜花！' },
+            { speakerCatId: 'cat_rose', speakerName: '蔷薇', mood: '🎁 花神馈赠', text: '这份玫瑰蜜语鱼干红包送给店长，祝你每天心情如花般明媚~' },
+        ],
+    },
+    {
+        zoneId: 'library',
+        title: '📚 魔法书屋 · 暖炉与绘本奇缘',
+        rewardFish: 155,
+        lines: [
+            { speakerCatId: 'cat_owl', speakerName: '墨宝', mood: '📖 博学多才', text: '嘘——二楼东翼的【魔法书屋】亮灯啦！高高的拱形书柜藏着猫族千年的美味食谱。' },
+            { speakerCatId: 'cat_blue', speakerName: '蓝莓', mood: '🔥 烤火呼噜', text: '在暖冬猫耳壁炉旁铺一块垫子，听柴火噼啪响，我能安静读完三本绘本呢！' },
+            { speakerCatId: 'cat_owl', speakerName: '墨宝', mood: '✨ 藏书谢礼', text: '收下这份书屋建馆礼金，楼上三层还有更令人惊叹的艺术天地等着你哦！' },
+        ],
+    },
+    {
+        zoneId: 'music_room',
+        title: '🎵 音乐琴房 · 三楼首演圆舞曲',
+        rewardFish: 185,
+        lines: [
+            { speakerCatId: 'cat_melody', speakerName: '音符', mood: '🎹 优雅行礼', text: '叮咚~ 欢迎登上庄园三楼！第一间房间正是优雅浪漫的【奶油音乐琴房】！' },
+            { speakerCatId: 'cat_tuxedo', speakerName: '奥利奥', mood: '🎻 陶醉摇摆', text: '三角钢琴配古典大提琴，再点亮音符霓虹灯，今晚全庄园一起开草坪音乐会！' },
+            { speakerCatId: 'cat_melody', speakerName: '音符', mood: '🎁 乐章礼金', text: '献给最懂生活美学的店长，这份音乐会门票分红请一定收好喵~' },
+        ],
+    },
+    {
+        zoneId: 'art_studio',
+        title: '🎨 奶油画室 · 阳光天窗灵感屋',
+        rewardFish: 215,
+        lines: [
+            { speakerCatId: 'cat_palette', speakerName: '颜料', mood: '🎨 灵感爆发', text: '快看头顶的大斜玻璃天窗！最纯净的午后阳光正洒在实木猫咪画架上！' },
+            { speakerCatId: 'cat_orange', speakerName: '奶糖店长', mood: '🖼️ 摆好姿势', text: '颜料大师，记得帮我和全庄园 20 只猫咪画一幅超大的《庄园全家福》油画哦！' },
+            { speakerCatId: 'cat_palette', speakerName: '颜料', mood: '✨ 艺术回礼', text: '没问题！先收下这份画室开张红包，一起把奶油画室装点成梦境美术馆~' },
+        ],
+    },
+    {
+        zoneId: 'cinema',
+        title: '🎬 星空影院 · 焦糖爆米花首映夜',
+        rewardFish: 250,
+        lines: [
+            { speakerCatId: 'cat_popcorn', speakerName: '爆米花', mood: '🍿 香脆满格', text: '灯光渐暗，银幕亮起！三楼【星空影院】首映夜正式开场，焦糖爆米花无限续桶！' },
+            { speakerCatId: 'cat_caramel', speakerName: '布丁', mood: '🎬 抢前排', text: '窝在双人影院卡座里看猫咪微电影，这排面整个猫咪王国都找不到第二家！' },
+            { speakerCatId: 'cat_popcorn', speakerName: '爆米花', mood: '🎁 票房分红', text: '首映票房大爆！店长快收下分红小鱼干，准备迎接最后一座奇迹阁楼吧~' },
+        ],
+    },
+    {
+        zoneId: 'observatory',
+        title: '🔭 观星阁楼 · 十二区银河终章盛典',
+        rewardFish: 320,
+        lines: [
+            { speakerCatId: 'cat_cosmos', speakerName: '星河', mood: '🌌 银河璀璨', text: '终于抵达庄园最高处——【穹顶观星阁楼】！整片银河与星座都在玻璃穹顶外闪烁！' },
+            { speakerCatId: 'cat_starlight', speakerName: '星愿', mood: '👑 荣耀时刻', text: '从街角杂货铺到十二大主题区域、二十只猫咪伙伴，店长真的创造了童话奇迹！' },
+            { speakerCatId: 'cat_cosmos', speakerName: '星河', mood: '🎉 银河大礼', text: '愿这颗永不熄灭的猫咪星永远守护你！收下终章盛典红包，继续享受无限治愈时光~' },
+        ],
+    },
+];
+
+// ==================== 60 HANDCRAFTED LEVELS (+ ENDLESS BEYOND 60) ====================
+// Calibrated v7 economy curve: base rewardFish rises smoothly from 42 (L1) -> 92 (L30) -> 136 (L60).
+export const LEVELS: LevelDef[] = [
+    // ===== CHAPTER 1: 街角杂货铺 (L1 ~ L10) =====
+    { id: 1, title: '第1关 · 开店首日整理', mode: 'shelf', rewardFish: 42, shelf: { rows: 2, cols: 2, itemTypes: 3, triplesPerType: 1, layers: 1, timeLimit: 0, hasTape: false, hasCatPaw: false, hasOrders: false, hasConveyor: false } },
+    { id: 2, title: '第2关 · 双层货架进货', mode: 'shelf', rewardFish: 44, shelf: { rows: 3, cols: 2, itemTypes: 5, triplesPerType: 1, layers: 2, timeLimit: 120, hasTape: false, hasCatPaw: false, hasOrders: false, hasConveyor: false, hasGoldenItems: true } },
+    { id: 3, title: '第3关 · ASMR拆快递组装', mode: 'asmr_unbox', rewardFish: 52, asmr: { subtitle: '撕开胶带，拆箱组装小店的治愈摆件吧~', rewardFurnitureId: 'furn_plant' } },
+    {
+        id: 4, title: '第4关 · 进货箱严丝合缝', mode: 'packing', rewardFish: 46,
+        packing: {
+            gridCols: 4, gridRows: 4, timeLimit: 0,
+            pieces: [
+                { id: 'p1', itemId: 'tuna_can', label: '罐头盒', colorHex: '#8AC6E8', shape: [[1, 1], [1, 1]] },
+                { id: 'p2', itemId: 'yarn_ball', label: '毛线组', colorHex: '#FF9E86', shape: [[1, 1, 1], [1, 0, 0]] },
+                { id: 'p3', itemId: 'milk', label: '鲜奶排', colorHex: '#A8DCFA', shape: [[1, 1], [0, 1]] },
+                { id: 'p4', itemId: 'matcha_cake', label: '抹茶条', colorHex: '#9AD48E', shape: [[1, 1, 1]] },
+                { id: 'p5', itemId: 'paw_cup', label: '马克杯', colorHex: '#FFD599', shape: [[1, 1]] },
+            ],
+        },
+    },
+    { id: 5, title: '第5关 · 撕开胶带与VIP订单', mode: 'shelf', rewardFish: 48, shelf: { rows: 3, cols: 3, itemTypes: 6, triplesPerType: 2, layers: 2, timeLimit: 155, hasTape: true, hasCatPaw: false, hasOrders: true, hasConveyor: false, hasGoldenItems: true } },
+    {
+        id: 6, title: '第6关 · 午后猫咖极速出餐', mode: 'order_rush', rewardFish: 52,
+        orderRush: {
+            targetOrders: 7, timeLimit: 55, maxIngredientsPerOrder: 2,
+            themeLabel: '☕ 午后猫咖甜品台 · 按猫咪点单闪电出餐！',
+            ingredientIds: ['coffee_pot', 'milk', 'matcha_cake', 'pudding', 'jam_jar', 'pink_can'],
+        },
+    },
+    { id: 7, title: '第7关 · ASMR流浪猫洗护SPA', mode: 'asmr_spa', rewardFish: 60, asmr: { subtitle: '帮雨夜捡来的小脏猫洗香香、吹干蓬松毛发~', rewardCatId: 'cat_calico' } },
+    {
+        id: 8, title: '第8关 · 旅行箱强迫症打包', mode: 'packing', rewardFish: 50,
+        packing: {
+            gridCols: 5, gridRows: 4, timeLimit: 120,
+            pieces: [
+                { id: 'p1', itemId: 'cushion', label: '猫抱枕', colorHex: '#D0BAF2', shape: [[1, 1], [1, 1]] },
+                { id: 'p2', itemId: 'book', label: '绘本套', colorHex: '#84BEB8', shape: [[1, 1, 1], [0, 1, 0]] },
+                { id: 'p3', itemId: 'fish_bag', label: '鱼干箱', colorHex: '#FFD470', shape: [[1, 1, 1], [1, 0, 0]] },
+                { id: 'p4', itemId: 'pink_can', label: '粉罐头', colorHex: '#FFA8B8', shape: [[1, 1, 0], [0, 1, 1]] },
+                { id: 'p5', itemId: 'jam_jar', label: '果酱组', colorHex: '#FFC252', shape: [[1, 1, 1]] },
+                { id: 'p6', itemId: 'candle', label: '香薰烛', colorHex: '#F7C6A3', shape: [[1]] },
+            ],
+        },
+    },
+    { id: 9, title: '第9关 · 神秘盲盒与玻璃锁柜', mode: 'shelf', rewardFish: 54, shelf: { rows: 3, cols: 3, itemTypes: 8, triplesPerType: 2, layers: 2, timeLimit: 165, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: false, hasMystery: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    { id: 10, title: '第10关 · 货架大整理挑战', mode: 'shelf', rewardFish: 58, shelf: { rows: 4, cols: 3, itemTypes: 9, triplesPerType: 2, layers: 3, timeLimit: 185, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: false, hasMystery: true, hasLockedCabinet: true, hasGoldenItems: true } },
+
+    // ===== CHAPTER 2: 焦糖烘焙坊 & 猫咖馆 (L11 ~ L20) =====
+    { id: 11, title: '第11关 · ASMR深度清洁橱窗', mode: 'asmr_clean', rewardFish: 60, asmr: { subtitle: '粘走猫毛、擦亮玻璃上的小爪印，焕然一新~' } },
+    {
+        id: 12, title: '第12关 · 焦糖烘焙早高峰出餐', mode: 'order_rush', rewardFish: 58,
+        orderRush: {
+            targetOrders: 9, timeLimit: 60, maxIngredientsPerOrder: 3,
+            themeLabel: '🍰 焦糖烘焙甜品出餐 · 连击触发狂欢冻结时间！',
+            ingredientIds: ['matcha_cake', 'pudding', 'jam_jar', 'milk', 'paw_cup', 'fish_bag'],
+        },
+    },
+    {
+        id: 13, title: '第13关 · 精致礼盒完美封箱', mode: 'packing', rewardFish: 58,
+        packing: {
+            gridCols: 5, gridRows: 5, timeLimit: 140,
+            pieces: [
+                { id: 'p1', itemId: 'gift_box', label: '大礼盒', colorHex: '#FFB6C8', shape: [[1, 1], [1, 1]] },
+                { id: 'p2', itemId: 'coffee_pot', label: '咖啡组', colorHex: '#C79678', shape: [[1, 1, 1], [1, 0, 0]] },
+                { id: 'p3', itemId: 'pudding', label: '布丁排', colorHex: '#FFE082', shape: [[1, 1, 1, 1]] },
+                { id: 'p4', itemId: 'matcha_cake', label: '抹茶卷', colorHex: '#9AD48E', shape: [[1, 1, 0], [0, 1, 1]] },
+                { id: 'p5', itemId: 'bell', label: '铃铛盒', colorHex: '#92DECE', shape: [[1, 1, 1], [0, 1, 0]] },
+                { id: 'p6', itemId: 'plant', label: '小盆栽', colorHex: '#A2DE96', shape: [[1, 1], [0, 1]] },
+                { id: 'p7', itemId: 'paw_cup', label: '猫爪杯', colorHex: '#FFD599', shape: [[1, 1]] },
+            ],
+        },
+    },
+    { id: 14, title: '第14关 · 传送带动态理货', mode: 'shelf', rewardFish: 62, shelf: { rows: 4, cols: 3, itemTypes: 10, triplesPerType: 2, layers: 3, timeLimit: 195, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    { id: 15, title: '第15关 · ASMR手作猫爪蛋糕', mode: 'asmr_cake', rewardFish: 72, asmr: { subtitle: '挤奶油、放草莓、系丝带，庆祝庄园升级！', rewardCatId: 'cat_tabby' } },
+    { id: 16, title: '第16关 · 烘焙坊早高峰', mode: 'shelf', rewardFish: 62, shelf: { rows: 4, cols: 3, itemTypes: 10, triplesPerType: 2, layers: 2, timeLimit: 180, hasTape: true, hasCatPaw: false, hasOrders: true, hasConveyor: false, hasMystery: true, hasGoldenItems: true } },
+    { id: 17, title: '第17关 · 午后咖啡豆分装', mode: 'shelf', rewardFish: 64, shelf: { rows: 4, cols: 3, itemTypes: 11, triplesPerType: 2, layers: 3, timeLimit: 190, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: false, hasLockedCabinet: true, hasGoldenItems: true } },
+    {
+        id: 18, title: '第18关 · 隔板冷链大木箱', mode: 'packing', rewardFish: 66,
+        packing: {
+            gridCols: 6, gridRows: 4, timeLimit: 155,
+            blockedCells: [[1, 2], [2, 3]],
+            insulatedCell: [0, 5],
+            pieces: [
+                { id: 'p1', itemId: 'matcha_cake', label: '大蛋糕', colorHex: '#9AD48E', shape: [[1, 1], [1, 1]] },
+                { id: 'p2', itemId: 'coffee_pot', label: '咖啡具', colorHex: '#C79678', shape: [[1, 1, 1], [1, 0, 0]] },
+                { id: 'p3', itemId: 'pudding', label: '布丁塔', colorHex: '#FFE082', shape: [[1, 1, 1], [0, 1, 0]] },
+                { id: 'p4', itemId: 'jam_jar', label: '蜂蜜排', colorHex: '#FFC252', shape: [[1, 1, 1]] },
+                { id: 'p5', itemId: 'pink_can', label: '草莓罐', colorHex: '#FFA8B8', shape: [[1, 1], [0, 1]] },
+                { id: 'p6', itemId: 'milk', label: '鲜奶对', colorHex: '#A8DCFA', shape: [[1, 1]] },
+                { id: 'p7', itemId: 'candle', label: '香薰对', colorHex: '#F7C6A3', shape: [[1, 1]] },
+            ],
+        },
+    },
+    {
+        id: 19, title: '第19关 · 温泉茶席极速点单', mode: 'order_rush', rewardFish: 68,
+        orderRush: {
+            targetOrders: 10, timeLimit: 62, maxIngredientsPerOrder: 3,
+            themeLabel: '♨️ 和风温泉茶席 · 给泡完汤的猫咪速送冰奶与点心！',
+            ingredientIds: ['milk', 'paw_cup', 'matcha_cake', 'pudding', 'tuna_can', 'coffee_pot'],
+        },
+    },
+    { id: 20, title: '第20关 · 庄园周末大促销', mode: 'shelf', rewardFish: 70, shelf: { rows: 4, cols: 3, itemTypes: 12, triplesPerType: 2, layers: 3, timeLimit: 190, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: false, hasGoldenItems: true } },
+
+    // ===== CHAPTER 3: 星空露台 & 温泉屋 & 游乐花园 (L21 ~ L30) =====
+    { id: 21, title: '第21关 · ASMR和风樱花温泉汤', mode: 'asmr_onsen', rewardFish: 76, asmr: { subtitle: '撒下樱花花瓣、调好暖呼呼温泉水，帮猫咪泡个治愈汤~', rewardCatId: 'cat_shiba_cat' } },
+    { id: 22, title: '第22关 · 温泉屋毛巾与浴球', mode: 'shelf', rewardFish: 70, shelf: { rows: 4, cols: 3, itemTypes: 12, triplesPerType: 2, layers: 3, timeLimit: 185, hasTape: true, hasCatPaw: false, hasOrders: true, hasConveyor: true, hasMystery: true } },
+    {
+        id: 23, title: '第23关 · 中心隔柱温泉礼盒', mode: 'packing', rewardFish: 72,
+        packing: {
+            gridCols: 5, gridRows: 5, timeLimit: 155,
+            blockedCells: [[2, 2]],
+            insulatedCell: [0, 2],
+            pieces: [
+                { id: 'p1', itemId: 'book', label: '温泉券', colorHex: '#84BEB8', shape: [[1, 1, 1], [1, 0, 0]] },
+                { id: 'p2', itemId: 'cushion', label: '浴衣卷', colorHex: '#D0BAF2', shape: [[1, 1, 1], [0, 1, 0]] },
+                { id: 'p3', itemId: 'bell', label: '风铃组', colorHex: '#92DECE', shape: [[1, 1, 0], [0, 1, 1]] },
+                { id: 'p4', itemId: 'gift_box', label: '木浴盒', colorHex: '#FFB6C8', shape: [[1, 1], [1, 1]] },
+                { id: 'p5', itemId: 'fish_bag', label: '鱼干排', colorHex: '#FFD470', shape: [[1, 1, 1]] },
+                { id: 'p6', itemId: 'plant', label: '小竹盆', colorHex: '#9AD48E', shape: [[1, 1], [0, 1]] },
+                { id: 'p7', itemId: 'paw_cup', label: '清茶杯', colorHex: '#FFD599', shape: [[1, 1]] },
+            ],
+        },
+    },
+    { id: 24, title: '第24关 · 星空露台野餐筹备', mode: 'shelf', rewardFish: 74, shelf: { rows: 4, cols: 3, itemTypes: 13, triplesPerType: 2, layers: 3, timeLimit: 190, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: false, hasMystery: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    { id: 25, title: '第25关 · ASMR魔法花房种植', mode: 'asmr_garden', rewardFish: 80, asmr: { subtitle: '松土、播种、浇水，听着水滴声看星愿花绽放吧~' } },
+    {
+        id: 26, title: '第26关 · 彩虹乐园派对出餐', mode: 'order_rush', rewardFish: 76,
+        orderRush: {
+            targetOrders: 11, timeLimit: 65, maxIngredientsPerOrder: 3,
+            themeLabel: '🎡 游乐花园派对餐车 · 疯狂连击拿满小费！',
+            ingredientIds: ['pink_can', 'tuna_can', 'matcha_cake', 'pudding', 'fish_bag', 'milk'],
+        },
+    },
+    { id: 27, title: '第27关 · 彩虹乐园限定周边', mode: 'shelf', rewardFish: 78, shelf: { rows: 4, cols: 3, itemTypes: 14, triplesPerType: 2, layers: 3, timeLimit: 195, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: true, hasMystery: true, hasGoldenItems: true } },
+    {
+        id: 28, title: '第28关 · 双柱游乐园大礼包', mode: 'packing', rewardFish: 80,
+        packing: {
+            gridCols: 6, gridRows: 4, timeLimit: 160,
+            blockedCells: [[1, 1], [2, 4]],
+            insulatedCell: [0, 0],
+            pieces: [
+                { id: 'p1', itemId: 'yarn_ball', label: '毛球组', colorHex: '#FF9E86', shape: [[1, 1, 1], [1, 0, 0]] },
+                { id: 'p2', itemId: 'gift_box', label: 'T型礼盒', colorHex: '#FFB6C8', shape: [[1, 1, 1], [0, 1, 0]] },
+                { id: 'p3', itemId: 'matcha_cake', label: 'Z型蛋糕', colorHex: '#9AD48E', shape: [[1, 1, 0], [0, 1, 1]] },
+                { id: 'p4', itemId: 'tuna_can', label: '长罐头', colorHex: '#8AC6E8', shape: [[1, 1, 1, 1]] },
+                { id: 'p5', itemId: 'pudding', label: '焦糖盒', colorHex: '#FFE082', shape: [[1, 1], [0, 1]] },
+                { id: 'p6', itemId: 'bell', label: '铃铛对', colorHex: '#92DECE', shape: [[1, 1]] },
+                { id: 'p7', itemId: 'candle', label: '迷你烛', colorHex: '#F7C6A3', shape: [[1]] },
+            ],
+        },
+    },
+    { id: 29, title: '第29关 · 游乐花园终极理货', mode: 'shelf', rewardFish: 82, shelf: { rows: 4, cols: 3, itemTypes: 14, triplesPerType: 2, layers: 3, timeLimit: 195, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    { id: 30, title: '第30关 · ASMR彩虹庆典蛋糕', mode: 'asmr_cake', rewardFish: 92, asmr: { subtitle: '制作庄园彩虹庆典蛋糕，欢迎薄荷糖入住！', rewardCatId: 'cat_mint' } },
+
+    // ===== CHAPTER 4: 💐 鲜花暖房 & 📚 魔法书屋 (v7.0 NEW L31 ~ L40) =====
+    { id: 31, title: '第31关 · 鲜花暖房晨露备货', mode: 'shelf', rewardFish: 84, shelf: { rows: 4, cols: 3, itemTypes: 12, triplesPerType: 2, layers: 3, timeLimit: 190, hasTape: true, hasCatPaw: false, hasOrders: true, hasConveyor: false, hasMystery: true, hasGoldenItems: true } },
+    { id: 32, title: '第32关 · 玫瑰花茶礼盒分拣', mode: 'shelf', rewardFish: 86, shelf: { rows: 4, cols: 3, itemTypes: 13, triplesPerType: 2, layers: 3, timeLimit: 190, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    {
+        id: 33, title: '第33关 · 鲜花冷链保鲜装箱', mode: 'packing', rewardFish: 88,
+        packing: {
+            gridCols: 6, gridRows: 4, timeLimit: 165,
+            blockedCells: [[0, 2], [3, 3]],
+            insulatedCell: [0, 5],
+            pieces: [
+                { id: 'p1', itemId: 'plant', label: '玫瑰盆', colorHex: '#9AD48E', shape: [[1, 1], [1, 1]] },
+                { id: 'p2', itemId: 'gift_box', label: '花艺盒', colorHex: '#FFB6C8', shape: [[1, 1, 1], [1, 0, 0]] },
+                { id: 'p3', itemId: 'candle', label: '香薰组', colorHex: '#F7C6A3', shape: [[1, 1, 1], [0, 1, 0]] },
+                { id: 'p4', itemId: 'jam_jar', label: '花蜜罐', colorHex: '#FFC252', shape: [[1, 1, 0], [0, 1, 1]] },
+                { id: 'p5', itemId: 'bell', label: '风铃排', colorHex: '#92DECE', shape: [[1, 1, 1]] },
+                { id: 'p6', itemId: 'paw_cup', label: '花茶杯', colorHex: '#FFD599', shape: [[1, 1], [0, 1]] },
+            ],
+        },
+    },
+    {
+        id: 34, title: '第34关 · 鲜花茶室急单狂潮', mode: 'order_rush', rewardFish: 90,
+        orderRush: {
+            targetOrders: 11, timeLimit: 64, maxIngredientsPerOrder: 3, goldenChance: 0.35,
+            themeLabel: '💐 玻璃鲜花茶室 · 给赏花猫咪奉上花茶与鲜奶甜点！',
+            ingredientIds: ['jam_jar', 'paw_cup', 'milk', 'matcha_cake', 'pudding', 'pink_can'],
+        },
+    },
+    { id: 35, title: '第35关 · ASMR玫瑰花房培育', mode: 'asmr_garden', rewardFish: 96, asmr: { subtitle: '悉心培育玫瑰星愿花，迎回玫瑰粉波斯【蔷薇】！', rewardCatId: 'cat_rose' } },
+    { id: 36, title: '第36关 · 魔法书屋古籍归架', mode: 'shelf', rewardFish: 90, shelf: { rows: 4, cols: 3, itemTypes: 13, triplesPerType: 2, layers: 3, timeLimit: 195, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: false, hasMystery: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    { id: 37, title: '第37关 · 暖炉读书夜急单', mode: 'order_rush', rewardFish: 92,
+        orderRush: {
+            targetOrders: 12, timeLimit: 65, maxIngredientsPerOrder: 3, goldenChance: 0.35,
+            themeLabel: '📚 魔法书屋夜读吧 · 热咖啡、蜂蜜酱与布丁火速送达！',
+            ingredientIds: ['coffee_pot', 'paw_cup', 'pudding', 'jam_jar', 'milk', 'fish_bag'],
+        },
+    },
+    {
+        id: 38, title: '第38关 · 珍藏绘本木箱封存', mode: 'packing', rewardFish: 94,
+        packing: {
+            gridCols: 5, gridRows: 5, timeLimit: 165,
+            blockedCells: [[1, 1], [3, 3]],
+            insulatedCell: [0, 4],
+            pieces: [
+                { id: 'p1', itemId: 'book', label: '典藏卷', colorHex: '#84BEB8', shape: [[1, 1, 1], [1, 0, 0]] },
+                { id: 'p2', itemId: 'cushion', label: '读书枕', colorHex: '#D0BAF2', shape: [[1, 1, 1], [0, 1, 0]] },
+                { id: 'p3', itemId: 'coffee_pot', label: '咖啡套', colorHex: '#C79678', shape: [[1, 1, 0], [0, 1, 1]] },
+                { id: 'p4', itemId: 'candle', label: '长烛台', colorHex: '#F7C6A3', shape: [[1, 1, 1, 1]] },
+                { id: 'p5', itemId: 'paw_cup', label: '茶杯角', colorHex: '#FFD599', shape: [[1, 1], [0, 1]] },
+                { id: 'p6', itemId: 'bell', label: '书签铃', colorHex: '#92DECE', shape: [[1, 1]] },
+                { id: 'p7', itemId: 'fish_bag', label: '鱼干袋', colorHex: '#FFD470', shape: [[1, 1]] },
+            ],
+        },
+    },
+    { id: 39, title: '第39关 · 魔法书屋传送带整理', mode: 'shelf', rewardFish: 96, shelf: { rows: 4, cols: 3, itemTypes: 14, triplesPerType: 2, layers: 3, timeLimit: 195, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: true, hasMystery: true, hasGoldenItems: true } },
+    { id: 40, title: '第40关 · ASMR拆开古籍快递箱', mode: 'asmr_unbox', rewardFish: 102, asmr: { subtitle: '拆封百年猫咪绘本典藏箱，书卷玳瑁【墨宝】报到！', rewardCatId: 'cat_owl' } },
+
+    // ===== CHAPTER 5: 🎵 音乐琴房 & 🎨 奶油画室 (v7.0 NEW L41 ~ L50) =====
+    { id: 41, title: '第41关 · 音乐琴房乐谱分拣', mode: 'shelf', rewardFish: 98, shelf: { rows: 4, cols: 3, itemTypes: 14, triplesPerType: 2, layers: 3, timeLimit: 195, hasTape: true, hasCatPaw: false, hasOrders: true, hasConveyor: false, hasMystery: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    { id: 42, title: '第42关 · 独奏沙龙甜点急单', mode: 'order_rush', rewardFish: 100,
+        orderRush: {
+            targetOrders: 12, timeLimit: 64, maxIngredientsPerOrder: 3, goldenChance: 0.4,
+            themeLabel: '🎵 奶油琴房音乐沙龙 · 优雅连击赚满黄金小费！',
+            ingredientIds: ['coffee_pot', 'matcha_cake', 'pudding', 'milk', 'pink_can', 'jam_jar'],
+        },
+    },
+    {
+        id: 43, title: '第43关 · 巡演乐器航空箱打包', mode: 'packing', rewardFish: 102,
+        packing: {
+            gridCols: 6, gridRows: 4, timeLimit: 170,
+            blockedCells: [[1, 0], [2, 5]],
+            insulatedCell: [0, 3],
+            pieces: [
+                { id: 'p1', itemId: 'gift_box', label: '琴谱盒', colorHex: '#FFB6C8', shape: [[1, 1], [1, 1]] },
+                { id: 'p2', itemId: 'book', label: '总谱条', colorHex: '#84BEB8', shape: [[1, 1, 1, 1]] },
+                { id: 'p3', itemId: 'bell', label: '音叉组', colorHex: '#92DECE', shape: [[1, 1, 1], [1, 0, 0]] },
+                { id: 'p4', itemId: 'cushion', label: '琴凳垫', colorHex: '#D0BAF2', shape: [[1, 1, 1], [0, 1, 0]] },
+                { id: 'p5', itemId: 'candle', label: '台灯排', colorHex: '#F7C6A3', shape: [[1, 1, 1]] },
+                { id: 'p6', itemId: 'paw_cup', label: '润喉茶', colorHex: '#FFD599', shape: [[1, 1], [0, 1]] },
+            ],
+        },
+    },
+    { id: 44, title: '第44关 · 琴房黑胶与香薰盘点', mode: 'shelf', rewardFish: 104, shelf: { rows: 4, cols: 3, itemTypes: 14, triplesPerType: 2, layers: 3, timeLimit: 195, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    { id: 45, title: '第45关 · ASMR琴房洗护焕新', mode: 'asmr_spa', rewardFish: 110, asmr: { subtitle: '帮银渐层音乐家【音符】梳亮毛发准备登台！', rewardCatId: 'cat_melody' } },
+    { id: 46, title: '第46关 · 奶油画室颜料罐归类', mode: 'shelf', rewardFish: 104, shelf: { rows: 4, cols: 3, itemTypes: 15, triplesPerType: 2, layers: 3, timeLimit: 200, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: false, hasMystery: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    { id: 47, title: '第47关 · 画展茶歇闪电出餐', mode: 'order_rush', rewardFish: 106,
+        orderRush: {
+            targetOrders: 13, timeLimit: 66, maxIngredientsPerOrder: 3, goldenChance: 0.4,
+            themeLabel: '🎨 奶油画室开幕茶歇 · 疯狂连击解锁黄金贵宾奖励！',
+            ingredientIds: ['matcha_cake', 'pudding', 'coffee_pot', 'milk', 'tuna_can', 'pink_can'],
+        },
+    },
+    {
+        id: 48, title: '第48关 · 画材写生木箱严丝合缝', mode: 'packing', rewardFish: 108,
+        packing: {
+            gridCols: 5, gridRows: 5, timeLimit: 170,
+            blockedCells: [[0, 2], [2, 2]],
+            insulatedCell: [4, 2],
+            pieces: [
+                { id: 'p1', itemId: 'gift_box', label: '调色盘', colorHex: '#FFB6C8', shape: [[1, 1], [1, 1]] },
+                { id: 'p2', itemId: 'yarn_ball', label: '画笔组', colorHex: '#FF9E86', shape: [[1, 1, 1], [1, 0, 0]] },
+                { id: 'p3', itemId: 'book', label: '素描本', colorHex: '#84BEB8', shape: [[1, 1, 1], [0, 1, 0]] },
+                { id: 'p4', itemId: 'jam_jar', label: '颜料罐', colorHex: '#FFC252', shape: [[1, 1, 0], [0, 1, 1]] },
+                { id: 'p5', itemId: 'plant', label: '静物盆', colorHex: '#9AD48E', shape: [[1, 1, 1]] },
+                { id: 'p6', itemId: 'milk', label: '洗笔瓶', colorHex: '#A8DCFA', shape: [[1, 1]] },
+                { id: 'p7', itemId: 'candle', label: '松节油', colorHex: '#F7C6A3', shape: [[1, 1]] },
+            ],
+        },
+    },
+    { id: 49, title: '第49关 · 画室作品展传送带', mode: 'shelf', rewardFish: 110, shelf: { rows: 4, cols: 3, itemTypes: 15, triplesPerType: 2, layers: 3, timeLimit: 200, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: true, hasMystery: true, hasGoldenItems: true } },
+    { id: 50, title: '第50关 · ASMR清洁画室大天窗', mode: 'asmr_clean', rewardFish: 116, asmr: { subtitle: '擦净天窗上的颜料爪印，三花画家【颜料】开心入驻！', rewardCatId: 'cat_palette' } },
+
+    // ===== CHAPTER 6: 🎬 星空影院 & 🔭 观星阁楼 (v7.0 NEW L51 ~ L60) =====
+    { id: 51, title: '第51关 · 星空影院零食铺理货', mode: 'shelf', rewardFish: 112, shelf: { rows: 4, cols: 3, itemTypes: 15, triplesPerType: 2, layers: 3, timeLimit: 200, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: false, hasMystery: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    { id: 52, title: '第52关 · 影院首映爆米花狂潮', mode: 'order_rush', rewardFish: 114,
+        orderRush: {
+            targetOrders: 13, timeLimit: 66, maxIngredientsPerOrder: 3, goldenChance: 0.45,
+            themeLabel: '🎬 星空影院首映夜 · 黄金皇冠影迷大驾光临！',
+            ingredientIds: ['pudding', 'fish_bag', 'milk', 'pink_can', 'tuna_can', 'paw_cup'],
+        },
+    },
+    {
+        id: 53, title: '第53关 · 三柱影院零食大补给箱', mode: 'packing', rewardFish: 116,
+        packing: {
+            gridCols: 6, gridRows: 4, timeLimit: 175,
+            blockedCells: [[0, 0], [3, 5], [1, 3]],
+            insulatedCell: [0, 5],
+            pieces: [
+                { id: 'p1', itemId: 'fish_bag', label: '鱼干桶', colorHex: '#FFD470', shape: [[1, 1, 1], [1, 0, 0]] },
+                { id: 'p2', itemId: 'pudding', label: '爆米花', colorHex: '#FFE082', shape: [[1, 1, 1], [0, 1, 0]] },
+                { id: 'p3', itemId: 'pink_can', label: '汽水排', colorHex: '#FFA8B8', shape: [[1, 1, 0], [0, 1, 1]] },
+                { id: 'p4', itemId: 'cushion', label: '3D眼镜', colorHex: '#D0BAF2', shape: [[1, 1], [1, 1]] },
+                { id: 'p5', itemId: 'matcha_cake', label: '甜点条', colorHex: '#9AD48E', shape: [[1, 1, 1]] },
+                { id: 'p6', itemId: 'milk', label: '鲜奶对', colorHex: '#A8DCFA', shape: [[1, 1]] },
+            ],
+        },
+    },
+    { id: 54, title: '第54关 · 影院胶片库动态分拣', mode: 'shelf', rewardFish: 118, shelf: { rows: 4, cols: 3, itemTypes: 15, triplesPerType: 2, layers: 3, timeLimit: 200, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    { id: 55, title: '第55关 · ASMR星空温泉夜疗愈', mode: 'asmr_onsen', rewardFish: 124, asmr: { subtitle: '首映夜后泡个香汤放松，卷耳影迷【爆米花】入住！', rewardCatId: 'cat_popcorn' } },
+    { id: 56, title: '第56关 · 观星阁楼星盘整理', mode: 'shelf', rewardFish: 118, shelf: { rows: 4, cols: 3, itemTypes: 16, triplesPerType: 2, layers: 3, timeLimit: 205, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: false, hasMystery: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    { id: 57, title: '第57关 · 银河夜宵极速送达', mode: 'order_rush', rewardFish: 120,
+        orderRush: {
+            targetOrders: 14, timeLimit: 68, maxIngredientsPerOrder: 3, goldenChance: 0.5,
+            themeLabel: '🔭 观星阁楼银河茶会 · 终极手速与连击挑战！',
+            ingredientIds: ['coffee_pot', 'milk', 'matcha_cake', 'pudding', 'jam_jar', 'fish_bag'],
+        },
+    },
+    {
+        id: 58, title: '第58关 · 观星仪器珍藏箱封箱', mode: 'packing', rewardFish: 122,
+        packing: {
+            gridCols: 5, gridRows: 5, timeLimit: 175,
+            blockedCells: [[1, 2], [3, 2]],
+            insulatedCell: [2, 4],
+            pieces: [
+                { id: 'p1', itemId: 'book', label: '星图册', colorHex: '#84BEB8', shape: [[1, 1, 1], [1, 0, 0]] },
+                { id: 'p2', itemId: 'bell', label: '星象仪', colorHex: '#92DECE', shape: [[1, 1, 1], [0, 1, 0]] },
+                { id: 'p3', itemId: 'cushion', label: '云朵枕', colorHex: '#D0BAF2', shape: [[1, 1, 0], [0, 1, 1]] },
+                { id: 'p4', itemId: 'tuna_can', label: '镜筒条', colorHex: '#8AC6E8', shape: [[1, 1, 1, 1]] },
+                { id: 'p5', itemId: 'candle', label: '星光烛', colorHex: '#F7C6A3', shape: [[1, 1, 1]] },
+                { id: 'p6', itemId: 'paw_cup', label: '夜茶对', colorHex: '#FFD599', shape: [[1, 1]] },
+                { id: 'p7', itemId: 'jam_jar', label: '蜜糖罐', colorHex: '#FFC252', shape: [[1, 1]] },
+            ],
+        },
+    },
+    { id: 59, title: '第59关 · 十二区银河盛典终极货架', mode: 'shelf', rewardFish: 126, shelf: { rows: 4, cols: 3, itemTypes: 16, triplesPerType: 2, layers: 3, timeLimit: 205, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: true, hasMystery: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    { id: 60, title: '第60关 · ASMR银河十二区庆典蛋糕', mode: 'asmr_cake', rewardFish: 136, asmr: { subtitle: '亲手制作银河星空大蛋糕，恭迎紫罗兰神猫【星河】！', rewardCatId: 'cat_cosmos' } },
+];
+
+export function getLevelConfig(levelId: number): LevelDef {
+    const fixed = LEVELS.find(l => l.id === levelId);
+    if (fixed) return fixed;
+
+    const cycle = (levelId - 61) % 6;
+    const endlessBonus = Math.min(35, Math.floor((levelId - 60) / 3));
+    if (cycle === 2) {
+        const packPool = [LEVELS[17], LEVELS[22], LEVELS[27], LEVELS[32], LEVELS[37], LEVELS[42], LEVELS[47], LEVELS[52], LEVELS[57]];
+        const base = packPool[levelId % packPool.length];
+        return {
+            ...base,
+            id: levelId,
+            title: `第${levelId}关 · 大师空间装箱`,
+            rewardFish: 126 + endlessBonus,
+        };
+    }
+    if (cycle === 4) {
+        return {
+            id: levelId,
+            title: `第${levelId}关 · 庄园甜品极速出餐`,
+            mode: 'order_rush',
+            rewardFish: 128 + endlessBonus,
+            orderRush: {
+                targetOrders: Math.min(15, 12 + (levelId % 4)),
+                timeLimit: 66,
+                maxIngredientsPerOrder: 3,
+                goldenChance: 0.45,
+                themeLabel: '🍰 十二区美食餐车 · 极速出餐拿满连击小费！',
+                ingredientIds: ['coffee_pot', 'milk', 'matcha_cake', 'pudding', 'jam_jar', 'pink_can'],
+            },
+        };
+    }
+    if (cycle === 5) {
+        const asmrPool = [LEVELS[2], LEVELS[6], LEVELS[10], LEVELS[14], LEVELS[20], LEVELS[24]];
+        const pick = asmrPool[levelId % asmrPool.length];
+        return {
+            ...pick,
+            id: levelId,
+            title: `第${levelId}关 · 治愈ASMR特别时刻`,
+            rewardFish: 132 + endlessBonus,
+            asmr: { subtitle: pick.asmr?.subtitle || '放松享受极致解压时刻~' },
+        };
+    }
+
+    return {
+        id: levelId,
+        title: `第${levelId}关 · 繁华12区大庄园`,
+        mode: 'shelf',
+        rewardFish: 125 + endlessBonus,
+        shelf: {
+            rows: 4,
+            cols: 3,
+            itemTypes: Math.min(16, 13 + (levelId % 4)),
+            triplesPerType: 2,
+            layers: 3,
+            timeLimit: 200,
+            hasTape: true,
+            hasCatPaw: levelId % 2 === 0,
+            hasOrders: true,
+            hasConveyor: levelId % 3 === 0,
+            hasMystery: levelId % 2 === 1,
+            hasLockedCabinet: levelId % 3 !== 0,
+            hasGoldenItems: true,
+        },
+    };
+}

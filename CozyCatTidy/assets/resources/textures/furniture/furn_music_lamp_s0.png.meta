@@ -1,0 +1,134 @@
+{
+  "ver": "1.0.27",
+  "importer": "image",
+  "imported": true,
+  "uuid": "56712d5b-36ca-4c31-882a-f0105ae6aa39",
+  "files": [
+    ".json",
+    ".png"
+  ],
+  "subMetas": {
+    "6c48a": {
+      "importer": "texture",
+      "uuid": "56712d5b-36ca-4c31-882a-f0105ae6aa39@6c48a",
+      "displayName": "furn_music_lamp_s0",
+      "id": "6c48a",
+      "name": "texture",
+      "userData": {
+        "wrapModeS": "clamp-to-edge",
+        "wrapModeT": "clamp-to-edge",
+        "imageUuidOrDatabaseUri": "56712d5b-36ca-4c31-882a-f0105ae6aa39",
+        "isUuid": true,
+        "visible": false,
+        "minfilter": "linear",
+        "magfilter": "linear",
+        "mipfilter": "none",
+        "anisotropy": 0
+      },
+      "ver": "1.0.22",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "f9941": {
+      "importer": "sprite-frame",
+      "uuid": "56712d5b-36ca-4c31-882a-f0105ae6aa39@f9941",
+      "displayName": "furn_music_lamp_s0",
+      "id": "f9941",
+      "name": "spriteFrame",
+      "userData": {
+        "trimThreshold": 1,
+        "rotated": false,
+        "offsetX": 0,
+        "offsetY": 0.5,
+        "trimX": 15,
+        "trimY": 19,
+        "width": 150,
+        "height": 86,
+        "rawWidth": 180,
+        "rawHeight": 125,
+        "borderTop": 0,
+        "borderBottom": 0,
+        "borderLeft": 0,
+        "borderRight": 0,
+        "packable": true,
+        "pixelsToUnit": 100,
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "meshType": 0,
+        "vertices": {
+          "rawPosition": [
+            -75,
+            -43,
+            0,
+            75,
+            -43,
+            0,
+            -75,
+            43,
+            0,
+            75,
+            43,
+            0
+          ],
+          "indexes": [
+            0,
+            1,
+            2,
+            2,
+            1,
+            3
+          ],
+          "uv": [
+            15,
+            106,
+            165,
+            106,
+            15,
+            20,
+            165,
+            20
+          ],
+          "nuv": [
+            0.08333333333333333,
+            0.16,
+            0.9166666666666666,
+            0.16,
+            0.08333333333333333,
+            0.848,
+            0.9166666666666666,
+            0.848
+          ],
+          "minPos": [
+            -75,
+            -43,
+            0
+          ],
+          "maxPos": [
+            75,
+            43,
+            0
+          ]
+        },
+        "isUuid": true,
+        "imageUuidOrDatabaseUri": "56712d5b-36ca-4c31-882a-f0105ae6aa39@6c48a",
+        "atlasUuid": "",
+        "trimType": "auto"
+      },
+      "ver": "1.0.12",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    }
+  },
+  "userData": {
+    "type": "sprite-frame",
+    "fixAlphaTransparencyArtifacts": false,
+    "hasAlpha": true,
+    "redirect": "56712d5b-36ca-4c31-882a-f0105ae6aa39@6c48a"
+  }
+}

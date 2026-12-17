@@ -1,0 +1,134 @@
+{
+  "ver": "1.0.27",
+  "importer": "image",
+  "imported": true,
+  "uuid": "2f8a9007-53c1-42b2-8390-52bf2b3ac6ca",
+  "files": [
+    ".json",
+    ".png"
+  ],
+  "subMetas": {
+    "6c48a": {
+      "importer": "texture",
+      "uuid": "2f8a9007-53c1-42b2-8390-52bf2b3ac6ca@6c48a",
+      "displayName": "furn_cinema_sofa_s1",
+      "id": "6c48a",
+      "name": "texture",
+      "userData": {
+        "wrapModeS": "clamp-to-edge",
+        "wrapModeT": "clamp-to-edge",
+        "imageUuidOrDatabaseUri": "2f8a9007-53c1-42b2-8390-52bf2b3ac6ca",
+        "isUuid": true,
+        "visible": false,
+        "minfilter": "linear",
+        "magfilter": "linear",
+        "mipfilter": "none",
+        "anisotropy": 0
+      },
+      "ver": "1.0.22",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "f9941": {
+      "importer": "sprite-frame",
+      "uuid": "2f8a9007-53c1-42b2-8390-52bf2b3ac6ca@f9941",
+      "displayName": "furn_cinema_sofa_s1",
+      "id": "f9941",
+      "name": "spriteFrame",
+      "userData": {
+        "trimThreshold": 1,
+        "rotated": false,
+        "offsetX": 1,
+        "offsetY": -11,
+        "trimX": 17,
+        "trimY": 25,
+        "width": 218,
+        "height": 132,
+        "rawWidth": 250,
+        "rawHeight": 160,
+        "borderTop": 0,
+        "borderBottom": 0,
+        "borderLeft": 0,
+        "borderRight": 0,
+        "packable": true,
+        "pixelsToUnit": 100,
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "meshType": 0,
+        "vertices": {
+          "rawPosition": [
+            -109,
+            -66,
+            0,
+            109,
+            -66,
+            0,
+            -109,
+            66,
+            0,
+            109,
+            66,
+            0
+          ],
+          "indexes": [
+            0,
+            1,
+            2,
+            2,
+            1,
+            3
+          ],
+          "uv": [
+            17,
+            135,
+            235,
+            135,
+            17,
+            3,
+            235,
+            3
+          ],
+          "nuv": [
+            0.068,
+            0.01875,
+            0.94,
+            0.01875,
+            0.068,
+            0.84375,
+            0.94,
+            0.84375
+          ],
+          "minPos": [
+            -109,
+            -66,
+            0
+          ],
+          "maxPos": [
+            109,
+            66,
+            0
+          ]
+        },
+        "isUuid": true,
+        "imageUuidOrDatabaseUri": "2f8a9007-53c1-42b2-8390-52bf2b3ac6ca@6c48a",
+        "atlasUuid": "",
+        "trimType": "auto"
+      },
+      "ver": "1.0.12",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    }
+  },
+  "userData": {
+    "type": "sprite-frame",
+    "fixAlphaTransparencyArtifacts": false,
+    "hasAlpha": true,
+    "redirect": "2f8a9007-53c1-42b2-8390-52bf2b3ac6ca@6c48a"
+  }
+}

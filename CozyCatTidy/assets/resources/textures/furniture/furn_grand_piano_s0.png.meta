@@ -1,0 +1,134 @@
+{
+  "ver": "1.0.27",
+  "importer": "image",
+  "imported": true,
+  "uuid": "2d9f4740-165d-4626-a67e-754a9554ab3f",
+  "files": [
+    ".json",
+    ".png"
+  ],
+  "subMetas": {
+    "6c48a": {
+      "importer": "texture",
+      "uuid": "2d9f4740-165d-4626-a67e-754a9554ab3f@6c48a",
+      "displayName": "furn_grand_piano_s0",
+      "id": "6c48a",
+      "name": "texture",
+      "userData": {
+        "wrapModeS": "clamp-to-edge",
+        "wrapModeT": "clamp-to-edge",
+        "imageUuidOrDatabaseUri": "2d9f4740-165d-4626-a67e-754a9554ab3f",
+        "isUuid": true,
+        "visible": false,
+        "minfilter": "linear",
+        "magfilter": "linear",
+        "mipfilter": "none",
+        "anisotropy": 0
+      },
+      "ver": "1.0.22",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "f9941": {
+      "importer": "sprite-frame",
+      "uuid": "2d9f4740-165d-4626-a67e-754a9554ab3f@f9941",
+      "displayName": "furn_grand_piano_s0",
+      "id": "f9941",
+      "name": "spriteFrame",
+      "userData": {
+        "trimThreshold": 1,
+        "rotated": false,
+        "offsetX": 1,
+        "offsetY": -5.5,
+        "trimX": 19,
+        "trimY": 14,
+        "width": 234,
+        "height": 183,
+        "rawWidth": 270,
+        "rawHeight": 200,
+        "borderTop": 0,
+        "borderBottom": 0,
+        "borderLeft": 0,
+        "borderRight": 0,
+        "packable": true,
+        "pixelsToUnit": 100,
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "meshType": 0,
+        "vertices": {
+          "rawPosition": [
+            -117,
+            -91.5,
+            0,
+            117,
+            -91.5,
+            0,
+            -117,
+            91.5,
+            0,
+            117,
+            91.5,
+            0
+          ],
+          "indexes": [
+            0,
+            1,
+            2,
+            2,
+            1,
+            3
+          ],
+          "uv": [
+            19,
+            186,
+            253,
+            186,
+            19,
+            3,
+            253,
+            3
+          ],
+          "nuv": [
+            0.07037037037037037,
+            0.015,
+            0.937037037037037,
+            0.015,
+            0.07037037037037037,
+            0.93,
+            0.937037037037037,
+            0.93
+          ],
+          "minPos": [
+            -117,
+            -91.5,
+            0
+          ],
+          "maxPos": [
+            117,
+            91.5,
+            0
+          ]
+        },
+        "isUuid": true,
+        "imageUuidOrDatabaseUri": "2d9f4740-165d-4626-a67e-754a9554ab3f@6c48a",
+        "atlasUuid": "",
+        "trimType": "auto"
+      },
+      "ver": "1.0.12",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    }
+  },
+  "userData": {
+    "type": "sprite-frame",
+    "fixAlphaTransparencyArtifacts": false,
+    "hasAlpha": true,
+    "redirect": "2d9f4740-165d-4626-a67e-754a9554ab3f@6c48a"
+  }
+}
