@@ -42,13 +42,13 @@
         "trimThreshold": 1,
         "rotated": false,
         "offsetX": 0,
-        "offsetY": -1.5,
-        "trimX": 15,
-        "trimY": 5,
-        "width": 210,
-        "height": 168,
-        "rawWidth": 240,
-        "rawHeight": 175,
+        "offsetY": 0,
+        "trimX": 0,
+        "trimY": 0,
+        "width": 336,
+        "height": 245,
+        "rawWidth": 336,
+        "rawHeight": 245,
         "borderTop": 0,
         "borderBottom": 0,
         "borderLeft": 0,
@@ -60,17 +60,17 @@
         "meshType": 0,
         "vertices": {
           "rawPosition": [
-            -105,
-            -84,
+            -168,
+            -122.5,
             0,
-            105,
-            -84,
+            168,
+            -122.5,
             0,
-            -105,
-            84,
+            -168,
+            122.5,
             0,
-            105,
-            84,
+            168,
+            122.5,
             0
           ],
           "indexes": [
@@ -82,40 +82,40 @@
             3
           ],
           "uv": [
-            15,
-            170,
-            225,
-            170,
-            15,
-            2,
-            225,
-            2
+            0,
+            245,
+            336,
+            245,
+            0,
+            0,
+            336,
+            0
           ],
           "nuv": [
-            0.0625,
-            0.011428571428571429,
-            0.9375,
-            0.011428571428571429,
-            0.0625,
-            0.9714285714285714,
-            0.9375,
-            0.9714285714285714
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            1,
+            1
           ],
           "minPos": [
-            -105,
-            -84,
+            -168,
+            -122.5,
             0
           ],
           "maxPos": [
-            105,
-            84,
+            168,
+            122.5,
             0
           ]
         },
         "isUuid": true,
         "imageUuidOrDatabaseUri": "57de27b9-ca6d-4d7f-917d-b867f6066996@6c48a",
         "atlasUuid": "",
-        "trimType": "auto"
+        "trimType": "none"
       },
       "ver": "1.0.12",
       "imported": true,

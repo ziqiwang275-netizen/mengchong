@@ -42,13 +42,13 @@
         "trimThreshold": 1,
         "rotated": false,
         "offsetX": 0,
-        "offsetY": -3,
-        "trimX": 21,
-        "trimY": 13,
-        "width": 78,
-        "height": 100,
-        "rawWidth": 120,
-        "rawHeight": 120,
+        "offsetY": 0,
+        "trimX": 0,
+        "trimY": 0,
+        "width": 160,
+        "height": 160,
+        "rawWidth": 160,
+        "rawHeight": 160,
         "borderTop": 0,
         "borderBottom": 0,
         "borderLeft": 0,
@@ -60,17 +60,17 @@
         "meshType": 0,
         "vertices": {
           "rawPosition": [
-            -39,
-            -50,
+            -80,
+            -80,
             0,
-            39,
-            -50,
+            80,
+            -80,
             0,
-            -39,
-            50,
+            -80,
+            80,
             0,
-            39,
-            50,
+            80,
+            80,
             0
           ],
           "indexes": [
@@ -82,40 +82,40 @@
             3
           ],
           "uv": [
-            21,
-            107,
-            99,
-            107,
-            21,
-            7,
-            99,
-            7
+            0,
+            160,
+            160,
+            160,
+            0,
+            0,
+            160,
+            0
           ],
           "nuv": [
-            0.175,
-            0.058333333333333334,
-            0.825,
-            0.058333333333333334,
-            0.175,
-            0.8916666666666667,
-            0.825,
-            0.8916666666666667
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            1,
+            1
           ],
           "minPos": [
-            -39,
-            -50,
+            -80,
+            -80,
             0
           ],
           "maxPos": [
-            39,
-            50,
+            80,
+            80,
             0
           ]
         },
         "isUuid": true,
         "imageUuidOrDatabaseUri": "4de3877b-ec2c-42a1-a05c-1f705d81d99f@6c48a",
         "atlasUuid": "",
-        "trimType": "auto"
+        "trimType": "none"
       },
       "ver": "1.0.12",
       "imported": true,

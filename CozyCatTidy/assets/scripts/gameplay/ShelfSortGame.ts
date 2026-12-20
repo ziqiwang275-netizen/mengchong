@@ -13,21 +13,28 @@ import {
 } from 'cc';
 import { AssetManager } from '../core/AssetManager';
 import { AudioManager } from '../core/AudioManager';
-import { CATS, getChapterTheme, ITEM_MAP, ITEMS, LEVEL_BUFFS } from '../core/GameConfig';
+import { CATS, getChapterTheme, openingBackdrop, stageArt, displayGoods, ITEM_MAP, ITEMS, LEVEL_BUFFS } from '../core/GameConfig';
 import { SaveManager } from '../core/SaveManager';
 import { ChapterThemeDef, LevelBuffDef, LevelBuffId, LevelDef, ShelfLevelConfig } from '../core/Types';
 import {
     COLORS,
+    pin, gestureDistance,
     createCozyButton,
     createGuideHand,
     createLabel,
     createSpriteNode,
     createUINode,
+    drawPaperPanel,
+    createLevelHeading,
     drawRoundedPanel,
     ensureUITransform,
-    spawnFloatText,
     spawnSparkles,
 } from '../ui/UIHelper';
+
+const GOODS_BOTTOM_PADDING: Record<string, number> = {
+    tuna_can: 25, yarn_ball: 15, paw_cup: 17, matcha_cake: 6, cushion: 19,
+    jam_jar: 9, coffee_pot: 14, pudding: 23,
+};
 
 interface SlotData {
     index: number;
@@ -62,17 +69,19 @@ interface BoardSnapshot {
 }
 
 export interface GameplayCallbacks {
-    onWin: (bonusFish: number) => void;
+    onWin: (bonusFish: number, adoptedCatId?: string) => void;
     onLose: (reason: string) => void;
     onBackHome: () => void;
-    onWatchAd: (desc: string, onReward: () => void) => void;
+    onWatchAd: (desc: string, onReward: () => void, onCancel?: () => void) => void;
 }
 
 export class ShelfSortGame {
     private root: Node;
     private level: LevelDef;
+    private readonly illustrated: boolean;
     private cfg: ShelfLevelConfig;
     private theme: ChapterThemeDef;
+    private readonly cubbyTexture: string;
     private cbs: GameplayCallbacks;
 
     private boardLayer: Node;
@@ -84,7 +93,7 @@ export class ShelfSortGame {
     private history: BoardSnapshot[] = [];
     private selected: { slotIdx: number; posIdx: number } | null = null;
     private draggingNode: Node | null = null;
-    private draggingInfo: { slotIdx: number; posIdx: number; itemId: string } | null = null;
+    private press: { id: number; start: Vec2; slot: SlotData; pos: number; moved: boolean } | null = null;
 
     private combo = 0;
     private lastMatchTime = 0;
@@ -107,6 +116,7 @@ export class ShelfSortGame {
     private goldenItemIds: Set<string> = new Set();
     private activeBuff: LevelBuffId | null = null;
     private pausedByBuffModal = false;
+    private readonly extraSeconds = 35;
     private conveyorWarned = false;
     private feverEnergy = 0;
     private feverTimeLeft = 0;
@@ -116,22 +126,44 @@ export class ShelfSortGame {
     private orderLabel: Label | null = null;
     private mascotCatNode: Node | null = null;
     private propButtons: Record<string, Node> = {};
+    private propReadyAt: Record<string, number> = {};
 
     private timerLabel: Label | null = null;
     private progressLabel: Label | null = null;
     private propLabels: Record<string, Label> = {};
     private guideHandNode: Node | null = null;
+    private notice: Label;
+    private noticePriority = 0;
+    private noticeTime = 0;
+    private feedbackTime = 0;
+    private noticeCooldown = new Map<string, number>();
+    private pawExplained = false;
+    private readonly pawTip = '点一下猫爪，让小猫松开货架';
+    private comboLabel: Label;
+    private vipCheck: Label | null = null;
+    private vipCheckTime = 0;
+    private conveyorWarning: Node | null = null;
+    private rewardPill: Node;
+    private rewardLabel: Label;
+    private rewardTime = 0;
+    private mergeUntil = 0;
+    private rewardSum = 0;
 
     constructor(parent: Node, level: LevelDef, cbs: GameplayCallbacks) {
         this.level = level;
+        const backdrop = openingBackdrop(level);
+        this.illustrated = !!backdrop;
         this.cfg = level.shelf!;
-        this.theme = getChapterTheme(level.id);
+        const shelf = stageArt(level)?.shelf;
+        const theme = getChapterTheme(level.id);
+        this.cubbyTexture = shelf?.cubby ?? 'textures/a2/cubby';
+        this.theme = shelf ? { ...theme, name: shelf.name, cabinetHex: shelf.frame, cabinetInnerHex: shelf.inset } : theme;
         this.cbs = cbs;
 
         this.root = createUINode('ShelfSortGame', parent);
         ensureUITransform(this.root, 720, 1280);
 
-        createSpriteNode(this.root, this.theme.bgTexture, 720, 1280, 0, 0);
+        createSpriteNode(this.root, backdrop || this.theme.bgTexture, 720, 1280, 0, 0);
 
         this.boardLayer = createUINode('BoardLayer', this.root);
         this.dragLayer = createUINode('DragLayer', this.root);
@@ -160,6 +192,7 @@ export class ShelfSortGame {
     public revive(): void {
         this.finished = false;
         this.timeLeft = Math.max(this.timeLeft, 0) + 45;
+        this.refreshTimer();
         for (const s of this.slots) {
             if (s.pawBlocked || s.taped || s.lockCount > 0) {
                 s.pawBlocked = false;
@@ -172,26 +205,80 @@ export class ShelfSortGame {
             this.removeExactTriple('#FFD452');
         }
         spawnSparkles(this.fxLayer, 0, 120, 22, '#FFD452');
-        spawnFloatText(this.fxLayer, '🔥 保连胜续关成功！+45秒 & 瞬清 1 组！', 0, 260, new Color(218, 92, 46, 255), 24);
+        this.showNotice('续关成功，加时 45 秒，清除 1 组', 3);
         this.checkWinOrDeadlock();
+    }
+
+    private formatTime(seconds: number): string {
+        const sec = Math.max(0, Math.ceil(seconds));
+        const ss = sec % 60;
+        return `${Math.floor(sec / 60)}:${ss < 10 ? '0' : ''}${ss}`;
+    }
+
+    private displayedSecond = -1;
+    private refreshTimer(): void {
+        if (!this.timerLabel || this.displayedSecond === Math.ceil(this.timeLeft)) return;
+        this.displayedSecond = Math.ceil(this.timeLeft);
+        this.timerLabel.string = `⏱ ${this.formatTime(this.timeLeft)}`;
+        this.timerLabel.color = this.timeLeft <= 15 ? new Color(224, 72, 72, 255) : COLORS.textDark;
+    }
+
+    // The HUD has one non-interactive line. Rescue > obstacle > tutorial > status.
+    private showNotice(message: string, priority = 1, key = message): void {
+        if (this.noticeTime > 0 && priority < this.noticePriority) return;
+        if ((this.noticeCooldown.get(key) || 0) > this.feedbackTime) return;
+        this.noticeCooldown.set(key, this.feedbackTime + 3);
+        this.noticePriority = priority;
+        this.noticeTime = priority >= 3 ? 1.8 : 1.3;
+        this.notice.string = message;
+        this.notice.color = priority >= 3 ? new Color(181, 66, 35, 255) : COLORS.textDark;
+    }
+
+    // Presentation only. The level settlement still reads the original three bonus counters.
+    private showReward(amount: number): void {
+        if (this.feedbackTime >= this.mergeUntil) {
+            this.rewardSum = 0;
+            this.mergeUntil = this.feedbackTime + 0.35;
+        }
+        this.rewardSum += amount;
+        this.rewardLabel.string = `+${this.rewardSum} 小鱼干`;
+        this.rewardTime = 0.75;
+        this.rewardPill.active = true;
+    }
+
+    private updateFeedback(dt: number): void {
+        this.feedbackTime += dt;
+        if (this.noticeTime > 0 && (this.noticeTime -= dt) <= 0) this.notice.string = '';
+        if (this.rewardTime > 0 && (this.rewardTime -= dt) <= 0) this.rewardPill.active = false;
+        if (this.vipCheck && this.vipCheckTime > 0 && (this.vipCheckTime -= dt) <= 0) this.vipCheck.string = '';
+        if (this.comboLabel.string && Date.now() - this.lastMatchTime >= this.comboWindow) this.comboLabel.string = '';
+    }
+
+    private get comboWindow(): number {
+        return this.activeBuff === 'extra_time' ? 7000 : 5000;
+    }
+
+    private clearFeedback(): void {
+        this.rewardPill.active = false;
+        this.rewardTime = this.mergeUntil = this.noticeTime = this.vipCheckTime = 0;
+        this.notice.string = this.comboLabel.string = '';
+        if (this.vipCheck) this.vipCheck.string = '';
+        if (this.conveyorWarning) this.conveyorWarning.active = false;
     }
 
     public update(dt: number): void {
         if (this.finished || this.pausedByBuffModal) return;
+        this.updateFeedback(dt);
 
         if (this.cfg.timeLimit > 0) {
-            this.timeLeft -= dt;
+            this.timeLeft = Math.max(0, this.timeLeft - dt);
+            this.refreshTimer();
             if (this.timeLeft <= 0) {
-                this.timeLeft = 0;
+                this.cancelGesture();
                 this.finished = true;
+                this.clearFeedback();
                 this.cbs.onLose('营业时间到了，差点就整理完啦！');
-            }
-            if (this.timerLabel) {
-                const sec = Math.ceil(this.timeLeft);
-                const mm = Math.floor(sec / 60);
-                const ss = sec % 60;
-                this.timerLabel.string = `⏱ ${mm}:${ss < 10 ? '0' : ''}${ss}`;
-                this.timerLabel.color = sec <= 15 ? new Color(224, 72, 72, 255) : COLORS.textDark;
+                return;
             }
         }
 
@@ -201,7 +288,7 @@ export class ShelfSortGame {
             this.updateOrderTimerBar();
             if (this.orderTimeLeft <= 0) {
                 this.orderStreak = 0;
-                spawnFloatText(this.fxLayer, '😺 猫咪顾客换新订单啦~', 0, 385, COLORS.textMuted, 20);
+                this.showNotice('VIP 订单已更新');
                 this.pickNextOrder();
             }
         }
@@ -212,10 +299,10 @@ export class ShelfSortGame {
             if (this.feverTimeLeft <= 0) {
                 this.feverTimeLeft = 0;
                 this.feverEnergy = 0;
-                if (this.feverLabel) this.feverLabel.string = '🔥 狂欢能量：连续打包触发额外鱼干奖励！';
+                if (this.feverLabel) this.feverLabel.string = '连续打包，蓄满开启狂欢';
             } else {
                 this.feverEnergy = (this.feverTimeLeft / feverDur) * 100;
-                if (this.feverLabel) this.feverLabel.string = `🔥 喵星狂欢中！打包+5鱼干 (${Math.ceil(this.feverTimeLeft)}s)`;
+                if (this.feverLabel) this.feverLabel.string = `狂欢中 · 每组多得 5 鱼干 · ${Math.ceil(this.feverTimeLeft)} 秒`;
             }
             this.updateFeverBar();
         } else if (this.feverEnergy > 0 && Date.now() - this.lastMatchTime > 5500) {
@@ -223,18 +310,16 @@ export class ShelfSortGame {
             this.updateFeverBar();
         }
 
-        if (this.cfg.hasConveyor && !this.draggingInfo) {
+        if (this.cfg.hasConveyor && !this.press) {
             this.conveyorTimer += dt;
             if (this.conveyorTimer >= 6.8 && !this.conveyorWarned) {
                 this.conveyorWarned = true;
-                const row0 = this.slots[0];
-                if (row0) {
-                    spawnFloatText(this.fxLayer, '⚡ 顶排传送带 2 秒后向右移动 →', 0, row0.y + 82, new Color(216, 112, 42, 255), 19);
-                }
+                if (this.conveyorWarning) this.conveyorWarning.active = true;
             }
             if (this.conveyorTimer >= 8.8) {
                 this.conveyorTimer = 0;
                 this.conveyorWarned = false;
+                if (this.conveyorWarning) this.conveyorWarning.active = false;
                 this.shiftConveyorRow();
             }
         }
@@ -272,12 +357,12 @@ export class ShelfSortGame {
         mask.on(Node.EventType.TOUCH_START, (e: EventTouch) => { e.propagationStopped = true; });
 
         const card = createUINode('BuffPanel', mask);
-        drawRoundedPanel(card, 636, 750, 34, COLORS.cream, COLORS.outline, 5, true);
+        drawPaperPanel(card, 636, 750, 32);
         card.setScale(0.82, 0.82, 1);
         tween(card).to(0.2, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
 
-        createLabel(card, '🐾 今日营业猫神祝福（3选1免费加持）', 26, COLORS.textDark, 0, 310, true, 590);
-        createLabel(card, `${this.level.title} · 选一张策略卡让本局更爽快！`, 19, COLORS.textMuted, 0, 268, false, 590);
+        createLabel(card, '今日营业祝福', 38, COLORS.textDark, 0, 310, true, 590);
+        createLabel(card, `${this.level.title}  ·  免费选一张`, 24, COLORS.textMuted, 0, 268, false, 590);
 
         choices.forEach((b, idx) => {
             const cy = 148 - idx * 168;
@@ -292,19 +377,25 @@ export class ShelfSortGame {
             drawRoundedPanel(icoBg, 88, 88, 22, COLORS.cream, COLORS.outline, 3, false);
             createLabel(icoBg, b.icon, 42, COLORS.textDark, 0, -2, false);
 
-            createLabel(row, b.name, 25, COLORS.textDark, 26, 28, true, 360);
-            createLabel(row, b.desc, 19, new Color(102, 72, 54, 255), 26, -20, false, 360);
+            createLabel(row, b.name, 29, COLORS.textDark, 26, 28, true, 360);
+            const desc = b.id === 'extra_time'
+                ? `${this.formatTime(this.timeLeft)} → ${this.formatTime(this.timeLeft + this.extraSeconds)}（+${this.extraSeconds}秒），连击判定更宽松`
+                : b.desc;
+            createLabel(row, desc, 23, new Color(102, 72, 54, 255), 42, -20, false, 400);
 
             row.on(Node.EventType.TOUCH_END, () => {
+                if (!this.pausedByBuffModal) return;
                 AudioManager.instance.playSfx('sfx_win', 0.75);
                 if (mask.isValid) mask.destroy();
                 this.applySelectedBuff(b);
             });
         });
 
-        createCozyButton(card, '直接开局（不选祝福）', 290, 58, COLORS.warmPanel, () => {
+        createCozyButton(card, '直接开局（不选祝福）', 326, 68, COLORS.warmPanel, () => {
+            if (!this.pausedByBuffModal) return;
             if (mask.isValid) mask.destroy();
             this.pausedByBuffModal = false;
+            this.refreshTimer();
             this.applyWinStreakOpeningBoost();
         }, 0, -310, 20);
     }
@@ -312,10 +403,10 @@ export class ShelfSortGame {
     private applySelectedBuff(b: LevelBuffDef): void {
         this.activeBuff = b.id;
         this.pausedByBuffModal = false;
-        spawnFloatText(this.fxLayer, `${b.icon} 祝福生效：【${b.name}】！`, 0, 320, new Color(214, 96, 48, 255), 25);
+        this.showNotice(`${b.name}已生效`);
 
         if (b.id === 'extra_time' && this.cfg.timeLimit > 0) {
-            this.timeLeft += 35;
+            this.timeLeft += this.extraSeconds;
         } else if (b.id === 'golden_feast') {
             this.assignGoldenItems(2);
             this.slots.forEach(s => this.renderSlot(s));
@@ -334,6 +425,7 @@ export class ShelfSortGame {
             }
             this.checkWinOrDeadlock();
         }
+        this.refreshTimer();
         this.applyWinStreakOpeningBoost();
     }
 
@@ -498,7 +590,7 @@ export class ShelfSortGame {
             .delay(0.45)
             .call(() => {
                 if (this.finished) return;
-                spawnFloatText(this.fxLayer, `🔥 ${SaveManager.instance.data.winStreak}连胜祝福！开局瞬清 ${autoClears} 组！`, 0, 290, new Color(224, 96, 48, 255), 24);
+                this.showNotice(`${SaveManager.instance.data.winStreak} 连胜，开局清除 ${autoClears} 组`);
                 for (let k = 0; k < autoClears; k++) {
                     if (this.remainingTriples <= 2) break;
                     if (this.removeExactTriple('#FFD452')) {
@@ -550,24 +642,27 @@ export class ShelfSortGame {
         }
 
         if (srcPt && dstPt) {
-            this.guideHandNode = createGuideHand(this.fxLayer, srcPt.x, srcPt.y, dstPt.x, dstPt.y, caption);
+            this.guideHandNode = createGuideHand(this.fxLayer, srcPt.x, srcPt.y, dstPt.x, dstPt.y);
+            this.notice.string = this.illustrated ? '拖动商品，或点选后再点空位' : caption;
         }
     }
 
     private buildHUD(): void {
         const topPanel = createUINode('TopBar', this.hudLayer);
         topPanel.setPosition(0, 565, 0);
-        drawRoundedPanel(topPanel, 676, 104, 28, COLORS.cream, COLORS.outline, 4, true);
+        pin(topPanel, 0.95);
+        drawPaperPanel(topPanel, 686, 108);
 
-        createCozyButton(topPanel, '返回', 98, 56, COLORS.pinkSoft, () => this.cbs.onBackHome(), -272, 0, 22);
-        createLabel(topPanel, this.level.title, 26, COLORS.textDark, -10, 18, true, 390);
-        this.progressLabel = createLabel(topPanel, '剩余打包：0 组', 21, COLORS.textMuted, -10, -18, true);
+        createCozyButton(topPanel, '返回', 98, 70, COLORS.pinkSoft, () => this.cbs.onBackHome(), -272, 0, 26);
+        createLevelHeading(topPanel, this.level.title);
+        this.progressLabel = createLabel(topPanel, '剩余打包：0 组', 26, COLORS.textMuted, -20, -18, true, 356);
 
         if (this.cfg.timeLimit > 0) {
             const tBg = createUINode('TimerBadge', topPanel);
             tBg.setPosition(252, 0, 0);
-            drawRoundedPanel(tBg, 134, 52, 20, COLORS.warmPanel, COLORS.outline, 3, false);
-            this.timerLabel = createLabel(tBg, '⏱ 2:00', 24, COLORS.textDark, 0, 0, true);
+            drawRoundedPanel(tBg, 140, 56, 23, new Color(255, 236, 203), COLORS.woodDark, 2.5, false);
+            this.timerLabel = createLabel(tBg, '', 30, COLORS.textDark, 0, 0, true);
+            this.refreshTimer();
         } else {
             const tBg = createUINode('RelaxBadge', topPanel);
             tBg.setPosition(252, 0, 0);
@@ -576,42 +671,60 @@ export class ShelfSortGame {
         }
 
         const orderBar = createUINode('OrderBar', this.hudLayer);
-        orderBar.setPosition(0, 444, 0);
-        drawRoundedPanel(orderBar, 660, 118, 26, new Color(255, 252, 245, 244), COLORS.outline, 3.5, true);
+        orderBar.setPosition(0, 439, 0);
+        pin(orderBar, 0.8);
+        drawPaperPanel(orderBar, 676, 132);
 
-        this.mascotCatNode = createSpriteNode(orderBar, 'textures/cats/cat_orange', 80, 80, -264, 12);
+        this.mascotCatNode = createSpriteNode(orderBar, 'textures/cats/cat_orange', 98, 98, -269, 14);
         if (this.cfg.hasOrders) {
-            createLabel(orderBar, 'VIP 限时订单（连单奖更高）：', 19, COLORS.textDark, -55, 32, true);
-            this.orderLabel = createLabel(orderBar, '优先打包指定商品！', 19, COLORS.textMuted, -55, 6, false);
+            createLabel(orderBar, this.illustrated ? 'VIP 限时单 · 连单加奖' : 'VIP 限时订单 · 连单奖更高', this.illustrated ? 26 : 20, COLORS.textDark, -49, 40, true, 325);
+            this.vipCheck = createLabel(orderBar, '', 21, COLORS.leafInk, 153, 37, true, 107);
+            this.orderLabel = createLabel(orderBar, '优先打包指定商品！', this.illustrated ? 24 : 20, COLORS.textMuted, -49, 10, true, 355);
             const otBg = createUINode('OrderTimeBg', orderBar);
-            otBg.setPosition(-55, -14, 0);
+            otBg.setPosition(-49, -13, 0);
             drawRoundedPanel(otBg, 286, 12, 5, COLORS.woodSlot, COLORS.outline, 1.5, false);
             const otFill = createUINode('OrderTimeFill', otBg);
             this.orderTimerGfx = otFill.addComponent(Graphics);
 
             const iconBg = createUINode('OrderIconBg', orderBar);
-            iconBg.setPosition(232, 12, 0);
-            drawRoundedPanel(iconBg, 74, 74, 18, COLORS.warmPanel, COLORS.outline, 3, false);
+            iconBg.setPosition(260, 15, 0);
+            drawRoundedPanel(iconBg, 86, 86, 21, COLORS.warmPanel, COLORS.woodDark, 2.5, false);
             const iconNode = createUINode('OrderIcon', iconBg);
-            ensureUITransform(iconNode, 62, 62);
+            ensureUITransform(iconNode, 76, 76);
             this.orderSprite = iconNode.addComponent(Sprite);
             this.orderSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        } else if (this.illustrated) {
+            createLabel(orderBar, '同一格凑齐 3 件相同商品即可打包', 26, COLORS.textDark, 42, 14, true, 510);
         } else {
             createLabel(orderBar, '奶糖店长：把 3 个相同商品放进同一格即可打包喵~', 21, COLORS.textDark, 42, 26, true, 510);
             createLabel(orderBar, '连续打包蓄满下方能量条，触发【喵星狂欢】双倍爽感！', 18, COLORS.textMuted, 42, -2, false, 510);
         }
 
         const fBg = createUINode('FeverBg', orderBar);
-        fBg.setPosition(0, -37, 0);
-        drawRoundedPanel(fBg, 590, 24, 10, COLORS.woodSlot, COLORS.outline, 2, false);
+        fBg.setPosition(0, -39, 0);
+        drawRoundedPanel(fBg, 590, 28, 12, COLORS.woodSlot, COLORS.woodDark, 2, false);
         const fFill = createUINode('FeverFill', fBg);
         this.feverFillGfx = fFill.addComponent(Graphics);
-        this.feverLabel = createLabel(fBg, '🔥 狂欢能量：连续打包触发额外鱼干奖励！', 16, COLORS.textDark, 0, 0, true);
+        this.feverLabel = createLabel(fBg, '连续打包，蓄满开启狂欢', 22, COLORS.textDark, -55, 0, true, 400);
+        this.comboLabel = createLabel(fBg, '', 21, new Color(135, 49, 25, 255), 222, 0, true, 126);
         this.updateFeverBar();
+
+        this.notice = createLabel(this.hudLayer, '', 22, COLORS.textDark, 0, 358, true, 640);
+        if (this.illustrated) {
+            this.notice.enableOutline = true;
+            this.notice.outlineWidth = 4;
+            this.notice.outlineColor = COLORS.cream;
+        }
+        this.rewardPill = createUINode('MatchReward', this.hudLayer);
+        this.rewardPill.setPosition(0, -372, 0);
+        drawRoundedPanel(this.rewardPill, 184, 52, 24, COLORS.gold, COLORS.outline, 3, false);
+        this.rewardLabel = createLabel(this.rewardPill, '', 24, COLORS.textDark, 0, 0, true, 166);
+        this.rewardPill.active = false;
 
         const bar = createUINode('PropBar', this.hudLayer);
         bar.setPosition(0, -545, 0);
-        drawRoundedPanel(bar, 676, 126, 30, COLORS.cream, COLORS.outline, 4, true);
+        pin(bar, -0.85);
+        drawPaperPanel(bar, 688, 146, 30);
 
         const props: { key: 'undo' | 'magnet' | 'extraSlot' | 'shuffle'; label: string; col: Color; fn: () => void }[] = [
             { key: 'undo', label: '撤销', col: new Color(255, 232, 186, 255), fn: () => this.useUndo() },
@@ -622,13 +735,17 @@ export class ShelfSortGame {
 
         props.forEach((p, idx) => {
             const px = -240 + idx * 160;
-            const btn = createCozyButton(bar, p.label, 144, 78, p.col, p.fn, px, 6, 21);
+            const btn = createCozyButton(bar, p.label, 148, 104, p.col, p.fn, px, -3, this.illustrated ? 26 : 22, COLORS.textDark, this.illustrated);
+            if (this.illustrated) {
+                btn.getComponentInChildren(Label)?.node.setPosition(0, -23, 0);
+                createSpriteNode(btn, 'textures/a5/prop_' + p.key, 61, 61, -5, 21);
+            }
             this.propButtons[p.key] = btn;
             const badge = createUINode('CountBadge', btn);
-            badge.setPosition(52, 30, 0);
-            drawRoundedPanel(badge, 46, 32, 14, COLORS.white, COLORS.outline, 2.5, false);
+            badge.setPosition(52, 48, 0);
+            drawRoundedPanel(badge, 46, 38, 18, COLORS.cream, COLORS.binding, 2.5, false);
             const cnt = SaveManager.instance.data.props[p.key];
-            this.propLabels[p.key] = createLabel(badge, cnt > 0 ? `${cnt}` : 'AD', 18, COLORS.textDark, 0, 0, true);
+            this.propLabels[p.key] = createLabel(badge, cnt > 0 ? `${cnt}` : 'AD', 24, COLORS.textDark, 0, 0, true);
         });
     }
 
@@ -669,7 +786,8 @@ export class ShelfSortGame {
         const cabinetW = 668;
         const rowH = rows >= 4 ? 148 : 172;
         const cabinetH = rows * rowH + 44;
-        const cabinetCenterY = 58;
+        // Leave a line under the order HUD without shrinking the touch targets.
+        const cabinetCenterY = Math.min(58, 326 - cabinetH / 2);
 
         const cabCol = new Color();
         Color.fromHEX(cabCol, this.theme.cabinetHex);
@@ -681,13 +799,21 @@ export class ShelfSortGame {
         drawRoundedPanel(cabinet, cabinetW, cabinetH, 30, cabCol, COLORS.outline, 5, true);
 
         const inner = createUINode('CabinetInner', cabinet);
-        drawRoundedPanel(inner, cabinetW - 24, cabinetH - 24, 22, cabInnerCol, null, 0, false);
+        drawRoundedPanel(inner, cabinetW - 24, cabinetH - 24, 22, cabInnerCol,
+            this.illustrated ? new Color(255, 251, 242, 145) : null, this.illustrated ? 2 : 0, false);
 
         // Chapter theme plaque at top rim of cabinet
         const plaque = createUINode('ChapterPlaque', cabinet);
-        plaque.setPosition(0, cabinetH / 2 - 4, 0);
-        drawRoundedPanel(plaque, 196, 32, 14, COLORS.cream, COLORS.outline, 2.5, false);
-        createLabel(plaque, this.theme.name, 16, COLORS.textDark, 0, 0, true);
+        plaque.setPosition(0, cabinetH / 2 - 9, 0);
+        drawRoundedPanel(plaque, 230, 36, 16, COLORS.cream, COLORS.binding, 2.5, false);
+        createLabel(plaque, this.illustrated ? this.theme.name.replace(/^\S+\s+/, '') : this.theme.name, this.illustrated ? 22 : 18, COLORS.textDark, 0, 0, true, 186);
+        if (this.cfg.hasConveyor) {
+            this.conveyorWarning = createUINode('ConveyorWarning', cabinet);
+            this.conveyorWarning.setPosition(0, cabinetH / 2 - 9, 0);
+            drawRoundedPanel(this.conveyorWarning, 580, 34, 15, COLORS.gold, COLORS.outline, 2, false);
+            createLabel(this.conveyorWarning, this.illustrated ? '顶排即将右移 →' : '→   →   →     顶排即将右移     →   →   →', 21, COLORS.textDark);
+            this.conveyorWarning.active = false;
+        }
 
         const slotGapX = 14;
         const slotGapY = 14;
@@ -762,8 +888,23 @@ export class ShelfSortGame {
             const railY = this.slots[0].y;
             const rail = createUINode('ConveyorRail', this.boardLayer);
             rail.setPosition(0, railY - this.slots[0].h / 2 - 4, 0);
-            drawRoundedPanel(rail, cabinetW - 36, 18, 8, new Color(128, 138, 152, 235), COLORS.outline, 2.5, false);
-            createLabel(rail, '▸ ▸ ▸ 传送带轨道 ▸ ▸ ▸', 13, COLORS.white, 0, 0, true);
+            if (this.illustrated) {
+                const g = drawRoundedPanel(rail, cabinetW - 36, 20, 8, COLORS.outline, COLORS.woodDark, 2, false);
+                for (let x = -300; x <= 300; x += 30) {
+                    g.fillColor = Math.abs(x) === 300 ? COLORS.gold : COLORS.wood;
+                    g.circle(x, 0, 5);
+                    g.fill();
+                }
+                for (const x of [-204, 0, 204]) {
+                    const arrows = createUINode('Direction', rail);
+                    arrows.setPosition(x, 0, 0);
+                    drawRoundedPanel(arrows, 86, 18, 6, COLORS.outline, null, 0, false);
+                    createLabel(arrows, '›  ›  ›', 20, COLORS.gold);
+                }
+            } else {
+                drawRoundedPanel(rail, cabinetW - 36, 18, 8, new Color(128, 138, 152, 235), COLORS.outline, 2.5, false);
+                createLabel(rail, '▸ ▸ ▸ 传送带轨道 ▸ ▸ ▸', 13, COLORS.white, 0, 0, true);
+            }
         }
 
         if (this.cfg.hasTape && this.slots.length >= 6) {
@@ -868,10 +1009,25 @@ export class ShelfSortGame {
 
         const plank = createUINode('Plank', node);
         const pg = plank.addComponent(Graphics);
+        // Recessed wood and a light-catching lip, kept clear of the touch targets.
+        pg.fillColor = new Color(103, 57, 29, 34);
+        pg.roundRect(-w / 2 + 2, -h / 2 + 8, w - 4, h - 10, 16);
+        pg.fill();
+        pg.fillColor = bgCol;
+        pg.roundRect(-w / 2 + 7, -h / 2 + 12, w - 14, h - 25, 13);
+        pg.fill();
         pg.fillColor = isExtra ? new Color(152, 212, 184, 255) : plankCol;
         pg.roundRect(-w / 2 + 4, -h / 2 + 3, w - 8, 16, 6);
         pg.fill();
+        pg.fillColor = new Color(255, 248, 217, 175);
+        pg.roundRect(-w / 2 + 6, -h / 2 + 14, w - 12, 5, 2);
+        pg.fill();
 
+        if (this.illustrated && !isExtra) {
+            const cubby = createSpriteNode(node, this.cubbyTexture, w + 2, h + 2);
+            const frame = cubby.getComponent(Sprite);
+            if (frame) frame.color = new Color(252, 250, 255, 222);
+        }
         const hlNode = createUINode('Highlight', node);
         const highlightGfx = hlNode.addComponent(Graphics);
 
@@ -894,6 +1050,11 @@ export class ShelfSortGame {
         };
     }
 
+    // Keep the same product identity in the rack, drag ghost and VIP request.
+    private displayItem(id: string) {
+        return stageArt(this.level)?.shelf?.goods?.[id] ?? displayGoods(this.level, id);
+    }
+
     private renderSlot(slot: SlotData): void {
         slot.frontNodes.forEach(n => { if (n && n.isValid) n.destroy(); });
         slot.backNodes.forEach(n => { if (n && n.isValid) n.destroy(); });
@@ -908,22 +1069,29 @@ export class ShelfSortGame {
             slot.pawNode = undefined;
         }
         if (slot.lockNode && slot.lockNode.isValid) {
-            slot.lockNode.destroy();
+            const glass = slot.lockNode;
+            if (slot.lockCount === 0) {
+                tween(glass).to(0.18, { scale: new Vec3(0.02, 1, 1) })
+                    .call(() => glass.destroy()).start();
+            } else glass.destroy();
             slot.lockNode = undefined;
         }
 
         const itemSize = Math.min(slot.w / 3.15, slot.h * 0.72, 86);
         const stepX = (slot.w - 18) / 3;
+        // Leave the next row visible above tall cans, even when both rows use the same column.
+        const deepShelf = this.illustrated && slot.layers.length > 1;
 
         if (slot.layers.length > 1) {
             const backRow = slot.layers[1];
+            const size = itemSize * (deepShelf ? 0.64 : 0.76);
             for (let p = 0; p < 3; p++) {
                 const id = backRow[p];
                 if (!id || !ITEM_MAP[id]) continue;
                 const ix = (p - 1) * stepX;
-                const bn = createSpriteNode(slot.node, ITEM_MAP[id].texture, itemSize * 0.76, itemSize * 0.76, ix, 18);
+                const bn = createSpriteNode(slot.node, this.displayItem(id).texture, size, size, ix, deepShelf ? 30 : 18);
                 const sp = bn.getComponent(Sprite);
-                if (sp) sp.color = new Color(138, 118, 108, 165);
+                if (sp) sp.color = deepShelf ? new Color(185, 175, 176, 152) : new Color(138, 118, 108, 165);
                 slot.backNodes[p] = bn;
             }
         }
@@ -937,14 +1105,27 @@ export class ShelfSortGame {
             }
             const ix = (p - 1) * stepX;
             const isMystery = slot.mysteryMask[p];
-            const tex = isMystery ? 'textures/items/mystery_box' : ITEM_MAP[id].texture;
+            const tex = isMystery ? 'textures/items/mystery_box' : this.displayItem(id).texture;
 
             const holder = createUINode(`ItemHolder_${p}`, slot.node);
-            holder.setPosition(ix, -6, 0);
+            // Short tins and saucers rest on the same shelf as bottles. Keep the
+            // parent and pick coordinates fixed while aligning the painted feet.
+            holder.setPosition(ix, deepShelf ? -12 : -6, 0);
+            const foot = this.illustrated ? -slot.h / 2 + 18 - holder.position.y : 0;
+            const inset = this.illustrated && !isMystery && tex.startsWith('textures/a5/goods_')
+                ? GOODS_BOTTOM_PADDING[id] ?? 5 : 5;
+            const centerY = this.illustrated ? foot + itemSize * (0.5 - inset / 160) : 0;
 
+            if (this.illustrated) {
+                const shadow = holder.addComponent(Graphics);
+                shadow.fillColor = COLORS.shadow;
+                shadow.ellipse(0, foot + 2, itemSize * 0.39, itemSize * 0.085);
+                shadow.fill();
+            }
             // Golden Special shimmer halo underneath non-mystery golden items!
             if (!isMystery && this.goldenItemIds.has(id)) {
                 const halo = createUINode('GoldHalo', holder);
+                halo.setPosition(0, centerY, 0);
                 const hg = halo.addComponent(Graphics);
                 hg.fillColor = new Color(255, 224, 96, 130);
                 hg.circle(0, 0, itemSize * 0.48);
@@ -955,11 +1136,9 @@ export class ShelfSortGame {
                 hg.stroke();
             }
 
-            createSpriteNode(holder, tex, itemSize, itemSize, 0, 0);
-            if (isMystery) {
-                createLabel(holder, '?', 24, new Color(128, 86, 198, 255), 0, -4, true);
-            } else if (this.goldenItemIds.has(id)) {
-                createLabel(holder, '✨', 16, COLORS.gold, itemSize * 0.32, itemSize * 0.34, true);
+            createSpriteNode(holder, tex, itemSize, itemSize, 0, centerY);
+            if (!isMystery && this.goldenItemIds.has(id)) {
+                createLabel(holder, '✨', 16, COLORS.gold, itemSize * 0.32, centerY + itemSize * 0.34, true);
             }
             slot.frontNodes[p] = holder;
         }
@@ -968,15 +1147,36 @@ export class ShelfSortGame {
             const lk = createUINode('LockGlass', slot.node);
             drawRoundedPanel(lk, slot.w - 8, slot.h - 8, 15, new Color(214, 236, 248, 158), new Color(118, 154, 184, 255), 4, false);
             const badge = createUINode('LockBadge', lk);
-            drawRoundedPanel(badge, slot.w * 0.78, 42, 16, COLORS.gold, COLORS.outline, 2.5, true);
-            createLabel(badge, `🔒 打包${slot.lockCount}组解锁`, 16, COLORS.textDark, 0, 0, true, slot.w * 0.72);
+            if (this.illustrated) {
+                const w = slot.w - 22;
+                drawRoundedPanel(badge, w, 44, 14, COLORS.cream, COLORS.woodDark, 3, true);
+                createSpriteNode(badge, 'textures/a2/lock', 43, 43, -w / 2 + 23, 3);
+                createLabel(badge, `打包${slot.lockCount}组解锁`, 21, COLORS.textDark, 19, 0, true, w - 51);
+            } else {
+                drawRoundedPanel(badge, slot.w * 0.78, 42, 16, COLORS.gold, COLORS.outline, 2.5, true);
+                createLabel(badge, `🔒 打包${slot.lockCount}组解锁`, 16, COLORS.textDark, 0, 0, true, slot.w * 0.72);
+            }
             slot.lockNode = lk;
         }
 
         if (slot.taped) {
             const tape = createSpriteNode(slot.node, 'textures/asmr/tape_strip', slot.w * 0.92, 34, 0, 0);
             tape.angle = -8;
-            createLabel(tape, '点击撕开', 18, COLORS.textDark, 0, 0, true);
+            if (this.illustrated) {
+                const half = slot.w * 0.46;
+                for (const sign of [-1, 1]) {
+                    const stamp = createUINode('TapeStitches', tape);
+                    const g = stamp.addComponent(Graphics);
+                    g.lineWidth = 5;
+                    g.strokeColor = new Color(190, 79, 62, 185);
+                    for (let d = 13; d < Math.min(40, half - 43); d += 10) {
+                        g.moveTo(sign * (half - d), 11);
+                        g.lineTo(sign * (half - d - 8), -11);
+                    }
+                    g.stroke();
+                }
+            }
+            createLabel(tape, '点击撕开', 21, COLORS.textDark, 0, 0, true);
             slot.tapeNode = tape;
         }
 
@@ -990,14 +1190,30 @@ export class ShelfSortGame {
         }
     }
 
-    private setSlotHighlight(slot: SlotData | null): void {
+    private setSlotHighlight(slot: SlotData | null, pos = -1, invalid = false): void {
         for (const s of this.slots) {
             s.highlightGfx.clear();
             if (slot && s === slot) {
-                s.highlightGfx.strokeColor = COLORS.gold;
-                s.highlightGfx.lineWidth = 5;
-                s.highlightGfx.roundRect(-s.w / 2 + 2, -s.h / 2 + 2, s.w - 4, s.h - 4, 16);
-                s.highlightGfx.stroke();
+                const g = s.highlightGfx;
+                const step = (s.w - 18) / 3;
+                const x = pos < 0 ? 0 : (pos - 1) * step;
+                const width = pos < 0 ? s.w - 6 : step;
+                const height = pos < 0 ? s.h - 6 : Math.min(s.h - 14, step + 10);
+                const y = pos < 0 ? -height / 2 : -s.h / 2 + 9;
+                g.lineWidth = 5;
+                g.node.setSiblingIndex(s.node.children.length - 1);
+                g.strokeColor = invalid ? new Color(188, 57, 43) : new Color(31, 134, 109);
+                g.roundRect(x - width / 2, y, width, height, 12);
+                g.stroke();
+                if (invalid) {
+                    g.moveTo(-14, -14); g.lineTo(14, 14);
+                    g.moveTo(-14, 14); g.lineTo(14, -14);
+                    g.stroke();
+                } else if (pos >= 0 && !s.layers[0][pos]) {
+                    g.moveTo(x - 12, y + height / 2); g.lineTo(x + 12, y + height / 2);
+                    g.moveTo(x, y + height / 2 - 12); g.lineTo(x, y + height / 2 + 12);
+                    g.stroke();
+                }
             }
         }
     }
@@ -1017,23 +1233,35 @@ export class ShelfSortGame {
     }
 
     private findSlotAt(pt: Vec2): SlotData | null {
+        let nearest: SlotData | null = null;
+        let distance = Infinity;
         for (const s of this.slots) {
-            if (Math.abs(pt.x - s.x) <= s.w / 2 + 8 && Math.abs(pt.y - s.y) <= s.h / 2 + 8) {
-                return s;
-            }
+            const dx = Math.abs(pt.x - s.x), dy = Math.abs(pt.y - s.y);
+            if (dx > s.w / 2 + 8 || dy > s.h / 2 + 8) continue;
+            const d = dx * dx + dy * dy;
+            if (d < distance) { nearest = s; distance = d; }
         }
-        return null;
+        return nearest;
     }
 
-    private onTouchStart(e: EventTouch): void {
-        if (this.finished || this.pausedByBuffModal) return;
-        const pt = this.uiPosToLocal(e);
-        const slot = this.findSlotAt(pt);
-        if (!slot) return;
+    private blocked(slot: SlotData): boolean {
+        return slot.taped || slot.pawBlocked || slot.lockCount > 0;
+    }
 
+    private dropIndex(slot: SlotData, x: number): number {
+        if (this.blocked(slot)) return -1;
+        let best = -1, distance = Infinity;
+        for (let i = 0; i < 3; i++) {
+            const d = Math.abs(x - slot.x - (i - 1) * (slot.w - 18) / 3);
+            if (slot.layers[0][i] === null && d < distance) { best = i; distance = d; }
+        }
+        return best;
+    }
+
+    private tapObstacle(slot: SlotData): void {
         if (slot.lockCount > 0) {
             AudioManager.instance.playSfx('sfx_btn', 0.7);
-            spawnFloatText(this.fxLayer, `🔒 玻璃锁柜：再打包 ${slot.lockCount} 组自动弹开！`, slot.x, slot.y + 34, COLORS.textDark, 21);
+            this.showNotice(`再打包 ${slot.lockCount} 组，即可打开玻璃柜`, 3);
             tween(slot.node).to(0.05, { position: new Vec3(slot.x + 6, slot.y, 0) }).to(0.05, { position: new Vec3(slot.x - 6, slot.y, 0) }).to(0.05, { position: new Vec3(slot.x, slot.y, 0) }).start();
             return;
         }
@@ -1044,10 +1272,9 @@ export class ShelfSortGame {
             spawnSparkles(this.fxLayer, slot.x, slot.y, 8, '#FFA8B8');
             if (this.activeBuff === 'gentle_paw') {
                 this.extraBonusFish += 5;
-                spawnFloatText(this.fxLayer, '呼噜呼噜~ 温柔安抚 +5鱼干！', slot.x, slot.y + 30, new Color(216, 92, 46, 255), 22);
-            } else {
-                spawnFloatText(this.fxLayer, '呼噜呼噜~ 乖乖松爪！', slot.x, slot.y + 30, COLORS.textDark, 22);
+                this.showReward(5);
             }
+            if (this.notice.string === this.pawTip) this.notice.string = '';
             this.renderSlot(slot);
             return;
         }
@@ -1056,107 +1283,96 @@ export class ShelfSortGame {
             slot.taped = false;
             AudioManager.instance.playSfx('sfx_tape');
             spawnSparkles(this.fxLayer, slot.x, slot.y, 8, '#FFE082');
-            spawnFloatText(this.fxLayer, '嘶啦~ 解封！', slot.x, slot.y + 30, COLORS.textDark, 24);
             this.renderSlot(slot);
-            return;
         }
+    }
 
-        const relX = pt.x - slot.x;
-        const stepX = (slot.w - 18) / 3;
-        let posIdx = Math.round(relX / stepX) + 1;
-        posIdx = Math.max(0, Math.min(2, posIdx));
-
-        const clickedItem = slot.layers[0][posIdx];
-
-        if (!clickedItem && this.selected) {
-            this.executeMove(this.selected.slotIdx, this.selected.posIdx, slot.index, posIdx);
-            this.selected = null;
-            this.setSlotHighlight(null);
-            return;
-        }
-
-        if (!clickedItem) {
-            const fallbackPos = slot.layers[0].findIndex(x => x !== null);
-            if (fallbackPos === -1) return;
-            posIdx = fallbackPos;
-        }
-
-        const itemId = slot.layers[0][posIdx];
-        if (!itemId) return;
-
+    private onTouchStart(e: EventTouch): void {
+        if (this.finished || this.pausedByBuffModal || this.press || e.target !== this.root) return;
+        const start = this.uiPosToLocal(e);
+        const slot = this.findSlotAt(start);
+        if (!slot) { this.cancelGesture(); return; }
+        const pos = Math.max(0, Math.min(2, Math.round((start.x - slot.x) * 3 / (slot.w - 18)) + 1));
+        this.press = { id: e.getID(), start, slot, pos, moved: false };
+        if (this.blocked(slot) || !slot.layers[0][pos]) return;
         AudioManager.instance.playSfx('sfx_pickup');
-        this.selected = { slotIdx: slot.index, posIdx };
-        this.draggingInfo = { slotIdx: slot.index, posIdx, itemId };
-
-        const origNode = slot.frontNodes[posIdx];
-        if (origNode) {
-            const op = origNode.getComponent(UIOpacity) || origNode.addComponent(UIOpacity);
-            op.opacity = 80;
-        }
-
-        const dragTex = slot.mysteryMask[posIdx] ? 'textures/items/mystery_box' : ITEM_MAP[itemId].texture;
-        this.draggingNode = createSpriteNode(this.dragLayer, dragTex, 98, 98, pt.x, pt.y + 24);
-        this.draggingNode.setScale(1.16, 1.16, 1);
-        this.setSlotHighlight(slot);
+        this.setSlotHighlight(slot, pos);
     }
 
     private onTouchMove(e: EventTouch): void {
-        if (!this.draggingNode || !this.draggingInfo) return;
+        const press = this.press;
+        if (!press || e.getID() !== press.id) return;
         const pt = this.uiPosToLocal(e);
-        this.draggingNode.setPosition(pt.x, pt.y + 28, 0);
+        if (!press.moved && Vec2.distance(pt, press.start) < gestureDistance(7)) return;
+        press.moved = true;
+        const { slot, pos } = press;
+        const id = slot.layers[0][pos];
+        if (!id || this.blocked(slot)) return;
+        if (!this.draggingNode) {
+            const orig = slot.frontNodes[pos];
+            if (orig) (orig.getComponent(UIOpacity) || orig.addComponent(UIOpacity)).opacity = 80;
+            const texture = slot.mysteryMask[pos] ? 'textures/items/mystery_box' : this.displayItem(id).texture;
+            const size = Math.min(106, slot.w * 0.42);
+            this.draggingNode = createSpriteNode(this.dragLayer, texture, size, size);
+        }
+        this.draggingNode.setPosition(pt.x, pt.y + gestureDistance(38), 0);
         const hover = this.findSlotAt(pt);
-        if (hover && !hover.taped && !hover.pawBlocked && hover.lockCount === 0 && hover.layers[0].some(x => x === null)) {
-            this.setSlotHighlight(hover);
-        } else {
-            this.setSlotHighlight(null);
+        if (!hover || hover === slot) this.setSlotHighlight(null);
+        else {
+            const index = this.dropIndex(hover, pt.x);
+            this.setSlotHighlight(hover, index, index < 0);
         }
     }
 
     private onTouchEnd(e: EventTouch): void {
-        if (!this.draggingInfo) return;
-        const info = this.draggingInfo;
+        const press = this.press;
+        if (!press || e.getID() !== press.id) return;
         const pt = this.uiPosToLocal(e);
-
-        if (this.draggingNode && this.draggingNode.isValid) {
-            this.draggingNode.destroy();
+        const { slot, pos } = press;
+        const selected = this.selected;
+        this.cancelGesture();
+        if (this.finished || this.pausedByBuffModal) return;
+        const moved = press.moved || Vec2.distance(pt, press.start) >= gestureDistance(7);
+        if (this.blocked(slot)) {
+            if (!moved) this.tapObstacle(slot);
+            return;
         }
-        this.draggingNode = null;
-        this.draggingInfo = null;
-
-        const targetSlot = this.findSlotAt(pt);
-        const srcSlot = this.slots[info.slotIdx];
-
-        if (targetSlot && targetSlot.index !== info.slotIdx && !targetSlot.taped && !targetSlot.pawBlocked && targetSlot.lockCount === 0) {
-            const emptyPos = targetSlot.layers[0].indexOf(null);
-            if (emptyPos !== -1) {
-                this.selected = null;
-                this.setSlotHighlight(null);
-                this.executeMove(info.slotIdx, info.posIdx, targetSlot.index, emptyPos);
-                return;
-            }
+        if (!slot.layers[0][pos]) {
+            if (!moved && selected) this.executeMove(selected.slotIdx, selected.posIdx, slot.index, pos);
+            return;
         }
-
-        const origNode = srcSlot.frontNodes[info.posIdx];
-        if (origNode && origNode.isValid) {
-            const op = origNode.getComponent(UIOpacity);
-            if (op) op.opacity = 255;
+        if (!moved) {
+            if (selected?.slotIdx === slot.index && selected.posIdx === pos) return;
+            this.selected = { slotIdx: slot.index, posIdx: pos };
+            this.setSlotHighlight(slot, pos);
+            return;
         }
-        this.setSlotHighlight(srcSlot);
+        const target = this.findSlotAt(pt);
+        if (!target || target === slot) return;
+        const index = this.dropIndex(target, pt.x);
+        if (index < 0) {
+            this.showNotice(target.taped ? '先点开胶带' : target.pawBlocked ? '先点猫爪'
+                : target.lockCount ? '玻璃柜尚未解锁' : '这格已满，换个空位', 2);
+            return;
+        }
+        this.executeMove(slot.index, pos, target.index, index);
     }
 
-    private onTouchCancel(): void {
-        if (!this.draggingInfo) return;
-        const srcSlot = this.slots[this.draggingInfo.slotIdx];
-        const origNode = srcSlot.frontNodes[this.draggingInfo.posIdx];
-        if (origNode && origNode.isValid) {
-            const op = origNode.getComponent(UIOpacity);
-            if (op) op.opacity = 255;
+    private onTouchCancel(e: EventTouch): void {
+        if (this.press?.id === e.getID()) this.cancelGesture();
+    }
+
+    public cancelGesture(): void {
+        if (!this.press && !this.selected && !this.draggingNode) return;
+        if (this.press && this.draggingNode) {
+            const orig = this.press.slot.frontNodes[this.press.pos];
+            const opacity = orig?.isValid && orig.getComponent(UIOpacity);
+            if (opacity) opacity.opacity = 255;
         }
-        if (this.draggingNode && this.draggingNode.isValid) {
-            this.draggingNode.destroy();
-        }
+        if (this.draggingNode?.isValid) this.draggingNode.destroy();
         this.draggingNode = null;
-        this.draggingInfo = null;
+        this.press = null;
+        this.selected = null;
         this.setSlotHighlight(null);
     }
 
@@ -1192,12 +1408,13 @@ export class ShelfSortGame {
             this.extraBonusFish += bonus;
             AudioManager.instance.playSfx('sfx_tape', 0.85);
             spawnSparkles(this.fxLayer, toSlot.x, toSlot.y, 10, '#D0BAF2');
-            spawnFloatText(this.fxLayer, `🎁 拆开神秘盲盒！+${bonus}🐟`, toSlot.x, toSlot.y + 42, new Color(138, 82, 206, 255), 22);
+            this.showReward(bonus);
         }
 
         if (this.guideHandNode && this.guideHandNode.isValid) {
             this.guideHandNode.destroy();
             this.guideHandNode = null;
+            if (this.noticeTime <= 0) this.notice.string = '';
         }
 
         AudioManager.instance.playSfx('sfx_place');
@@ -1236,13 +1453,13 @@ export class ShelfSortGame {
         this.history = []; // Cannot undo across a cleared match
 
         const now = Date.now();
-        const comboWindow = this.activeBuff === 'extra_time' ? 7000 : 5000;
-        if (now - this.lastMatchTime < comboWindow) {
+        if (now - this.lastMatchTime < this.comboWindow) {
             this.combo = Math.min(6, this.combo + 1);
         } else {
             this.combo = 1;
         }
         this.lastMatchTime = now;
+        this.comboLabel.string = this.combo > 1 ? `连击 ×${this.combo}` : '';
         this.promoteBackLayersCleanly(slot);
         this.renderSlot(slot);
 
@@ -1250,6 +1467,11 @@ export class ShelfSortGame {
         SaveManager.instance.recordMatch(1);
 
         const isGolden = this.goldenItemIds.has(matchedId);
+        if (this.illustrated) {
+            const stamp = createSpriteNode(this.fxLayer, 'textures/a2/ticket', 66, 66, slot.x, slot.y);
+            tween(stamp).to(0.22, { position: new Vec3(slot.x, slot.y + 44, 0), scale: new Vec3(0.1, 0.1, 1) })
+                .call(() => stamp.destroy()).start();
+        }
         this.playBoardMicroShake(this.combo >= 3 || this.feverTimeLeft > 0 || isGolden ? 7 : 4);
         AudioManager.instance.playMatchCombo(this.combo);
         spawnSparkles(this.fxLayer, slot.x, slot.y, isGolden || this.feverTimeLeft > 0 ? 20 : 12, isGolden ? '#FFD452' : (ITEM_MAP[matchedId]?.tintHex || '#FFD452'));
@@ -1257,12 +1479,12 @@ export class ShelfSortGame {
         // Golden Special triple bonus!
         if (isGolden) {
             this.extraBonusFish += 10;
-            spawnFloatText(this.fxLayer, '✨ 黄金特供打包！+10小鱼干！', slot.x, slot.y + 62, new Color(218, 134, 24, 255), 25);
+            this.showReward(10);
         }
 
         if (this.feverTimeLeft > 0) {
             this.feverBonusFish += 5;
-            spawnFloatText(this.fxLayer, `🔥 狂欢打包 x${this.combo}！+5鱼干`, slot.x, slot.y + 30, new Color(224, 96, 48, 255), 25);
+            this.showReward(5);
         } else {
             const baseGain = this.activeBuff === 'fever_master' ? 50 : 34;
             const goldGain = isGolden ? 20 : 0;
@@ -1270,9 +1492,6 @@ export class ShelfSortGame {
             this.updateFeverBar();
             if (this.feverEnergy >= 100 && this.remainingTriples > 0) {
                 this.triggerFeverTime();
-            } else if (!isGolden) {
-                const comboMsg = this.combo >= 2 ? `完美打包！Combo x${this.combo}` : '咔哒~ 打包完成！';
-                spawnFloatText(this.fxLayer, comboMsg, slot.x, slot.y + 32, COLORS.textDark, this.combo >= 2 ? 26 : 23);
             }
         }
 
@@ -1295,8 +1514,11 @@ export class ShelfSortGame {
                 this.updateFeverBar();
             }
             AudioManager.instance.playSfx('sfx_meow');
-            const stTxt = this.orderStreak >= 2 ? ` 🔥${this.orderStreak}连单!` : '';
-            spawnFloatText(this.fxLayer, `VIP订单达成${stTxt} +${ordReward}小鱼干`, 0, 390, new Color(230, 120, 48, 255), 26);
+            this.showReward(ordReward);
+            if (this.vipCheck) {
+                this.vipCheck.string = this.orderStreak > 1 ? `✓ ${this.orderStreak} 连单` : '✓ 已送达';
+                this.vipCheckTime = 1.2;
+            }
             this.pickNextOrder();
         } else {
             this.ensureValidOrder();
@@ -1310,7 +1532,6 @@ export class ShelfSortGame {
                 if (s.lockCount === 0) {
                     AudioManager.instance.playSfx('sfx_win', 0.75);
                     spawnSparkles(this.fxLayer, s.x, s.y, 16, '#BAE4FC');
-                    spawnFloatText(this.fxLayer, '🔓 玻璃锁柜弹开啦！', s.x, s.y + 38, new Color(68, 146, 198, 255), 24);
                 }
             }
         }
@@ -1325,12 +1546,16 @@ export class ShelfSortGame {
         }
     }
 
+    private orderPaint = -1;
     private updateOrderTimerBar(): void {
         if (!this.orderTimerGfx) return;
-        this.orderTimerGfx.clear();
         const pct = Math.max(0, Math.min(1, this.orderTimeLeft / this.ORDER_DURATION));
-        if (pct <= 0.01) return;
-        const w = Math.max(10, 280 * pct);
+        const w = pct <= 0.01 ? 0 : Math.max(10, Math.round(280 * pct));
+        const paint = pct < 0.28 ? -w : w;
+        if (paint === this.orderPaint) return;
+        this.orderPaint = paint;
+        this.orderTimerGfx.clear();
+        if (!w) return;
         this.orderTimerGfx.fillColor = pct < 0.28 ? new Color(236, 98, 92, 255) : COLORS.mint;
         this.orderTimerGfx.roundRect(-140, -4, w, 8, 3);
         this.orderTimerGfx.fill();
@@ -1369,16 +1594,17 @@ export class ShelfSortGame {
             });
         }
 
-        const item = ITEM_MAP[this.currentOrderItem];
+        const requestedId = this.currentOrderItem;
+        const item = this.displayItem(requestedId);
         if (item && this.orderSprite) {
             AssetManager.loadSpriteFrame(item.texture, sf => {
-                if (sf && this.orderSprite && this.orderSprite.isValid) {
+                if (sf && this.currentOrderItem === requestedId && this.orderSprite && this.orderSprite.isValid) {
                     this.orderSprite.spriteFrame = sf;
                 }
             });
         }
         if (item && this.orderLabel) {
-            this.orderLabel.string = `${catDef.name}想要：3个【${item.name}】`;
+            this.orderLabel.string = this.illustrated ? `${catDef.name} · ${item.name} × 3` : `${catDef.name}想要：3个【${item.name}】`;
         }
     }
 
@@ -1389,7 +1615,10 @@ export class ShelfSortGame {
         const target = candidates[Math.floor(Math.random() * candidates.length)];
         target.pawBlocked = true;
         AudioManager.instance.playSfx('sfx_meow', 0.8);
-        spawnFloatText(this.fxLayer, '小猫伸爪捣乱啦！点它摸摸头~', 0, 290, COLORS.textDark, 24);
+        if (!this.pawExplained) {
+            this.showNotice(this.pawTip, 2);
+            this.pawExplained = this.notice.string === this.pawTip;
+        }
         this.renderSlot(target);
     }
 
@@ -1413,7 +1642,6 @@ export class ShelfSortGame {
         rowSlots[0].layers = lastLayers;
         rowSlots[0].mysteryMask = lastMask;
         rowSlots.forEach(s => this.renderSlot(s));
-        spawnFloatText(this.fxLayer, '传送带移动中 →', 0, rowSlots[0].y + 82, COLORS.textMuted, 20);
     }
 
     private updateProgressUI(): void {
@@ -1437,8 +1665,7 @@ export class ShelfSortGame {
         this.feverTimeLeft = this.activeBuff === 'fever_master' ? 11.0 : 8.0;
         AudioManager.instance.playSfx('sfx_win', 0.85);
         AudioManager.instance.playSfx('sfx_meow');
-        spawnSparkles(this.fxLayer, 0, 320, 22, '#FFD452');
-        spawnFloatText(this.fxLayer, '🔥 喵星狂欢 FEVER！打包额外+5鱼干！', 0, 310, new Color(224, 88, 44, 255), 25);
+        spawnSparkles(this.fxLayer, 0, 407, 12, '#FFD452');
 
         for (const s of this.slots) {
             if (s.pawBlocked || s.taped || s.lockCount > 0) {
@@ -1468,6 +1695,7 @@ export class ShelfSortGame {
         const leftCount = this.countRemainingItems();
         if (leftCount === 0) {
             this.finished = true;
+            this.clearFeedback();
             AudioManager.instance.playSfx('sfx_win');
             this.cbs.onWin(this.orderBonusFish + this.feverBonusFish + this.extraBonusFish);
             return;
@@ -1489,13 +1717,13 @@ export class ShelfSortGame {
                     spawnSparkles(this.fxLayer, s.x, s.y, 14, '#BAE4FC');
                 }
             }
-            spawnFloatText(this.fxLayer, '🔓 剩余锁柜已自动为你开启！', 0, 280, COLORS.textDark, 23);
+            this.showNotice('剩余玻璃柜已自动打开');
         }
 
         const hasAnyEmpty = this.slots.some(s => !s.taped && !s.pawBlocked && s.lockCount === 0 && s.layers[0].some(x => x === null));
         const hasTapRescue = this.slots.some(s => s.taped || s.pawBlocked);
         if (!hasAnyEmpty && !hasTapRescue) {
-            spawnFloatText(this.fxLayer, '货架满了！快点下方【魔法打包】或【加收纳筐】~', 0, -340, new Color(220, 76, 76, 255), 23);
+            this.showNotice(this.extraSlotAdded ? '货架已满，试试魔法打包' : '货架已满，试试魔法打包或加收纳筐', 4, 'full');
             const rescueKey = this.extraSlotAdded ? 'magnet' : 'extraSlot';
             const rescueBtn = this.propButtons[rescueKey];
             if (rescueBtn && rescueBtn.isValid) {
@@ -1511,7 +1739,10 @@ export class ShelfSortGame {
 
     // ==================== PROP ACTIONS ====================
     private consumeOrAd(key: 'undo' | 'magnet' | 'extraSlot' | 'shuffle', name: string, action: () => void): void {
-        if (this.finished) return;
+        if (this.finished || this.press || this.pausedByBuffModal) return;
+        if (this.feedbackTime < (this.propReadyAt[key] || 0)) return;
+        this.propReadyAt[key] = this.feedbackTime + 0.22;
+        this.cancelGesture();
         const props = SaveManager.instance.data.props;
         if (props[key] > 0) {
             props[key]--;
@@ -1527,7 +1758,7 @@ export class ShelfSortGame {
 
     private useUndo(): void {
         if (this.history.length === 0) {
-            spawnFloatText(this.fxLayer, '还没有可撤销的步骤喵~', 0, -400, COLORS.textMuted, 22);
+            this.showNotice('还没有可撤销的步骤');
             return;
         }
         this.consumeOrAd('undo', '撤销', () => {
@@ -1560,7 +1791,7 @@ export class ShelfSortGame {
                     }
                 }
                 AudioManager.instance.playMatchCombo(4);
-                spawnFloatText(this.fxLayer, '魔法打包成功！', 0, 80, COLORS.textDark, 28);
+                this.showNotice('魔法打包成功');
                 this.checkWinOrDeadlock();
             }
         });
@@ -1568,7 +1799,7 @@ export class ShelfSortGame {
 
     private useExtraSlot(): void {
         if (this.extraSlotAdded) {
-            spawnFloatText(this.fxLayer, '已经展开临时收纳筐啦~', 0, -400, COLORS.textMuted, 22);
+            this.showNotice('收纳筐已展开');
             return;
         }
         this.consumeOrAd('extraSlot', '加收纳筐', () => {
@@ -1580,7 +1811,8 @@ export class ShelfSortGame {
             extra.node.setScale(0.3, 0.3, 1);
             tween(extra.node).to(0.25, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
             AudioManager.instance.playSfx('sfx_place');
-            spawnFloatText(this.fxLayer, '临时藤编筐已就位！', 0, -305, COLORS.textDark, 24);
+            this.rewardPill.setPosition(230, -372, 0);
+            this.showNotice('临时收纳筐已就位');
         });
     }
 
@@ -1597,7 +1829,7 @@ export class ShelfSortGame {
             }
         }
         if (items.length < 2) {
-            spawnFloatText(this.fxLayer, '场上商品太少，不需要洗牌啦~', 0, -400, COLORS.textMuted, 22);
+            this.showNotice('商品太少，暂时无需洗牌');
             return;
         }
         this.consumeOrAd('shuffle', '逗猫洗牌', () => {
@@ -1615,7 +1847,7 @@ export class ShelfSortGame {
             this.breakPreMatchesAllLayers(true);
             this.slots.forEach(s => this.renderSlot(s));
             AudioManager.instance.playSfx('sfx_meow');
-            spawnFloatText(this.fxLayer, '逗猫棒挥舞~ 重新排布并拆开盲盒！', 0, 80, COLORS.textDark, 25);
+            this.showNotice('已重新排布并拆开盲盒');
         });
     }
 }

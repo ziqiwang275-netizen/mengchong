@@ -286,6 +286,8 @@ export interface SaveData {
     claimedTasks: string[];
     claimedChests: string[];
     props: PropInventory;
+    packingHintConfirmed: boolean;
+    firstRugGuideSkipped: boolean;
     unlockedCats: string[];
     ownedFurniture: string[];
     furnitureStyleIndex: Record<string, number>;
@@ -315,4 +317,5 @@ export interface SaveData {
     noAdsPurchased: boolean;
     lastOnlineTimestamp: number;
     completedLevels: number[];
+    firstPartySeen: boolean;
 }

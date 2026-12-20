@@ -1,3 +1,4 @@
+import { mobileLayout } from './MobileLayout';
 import {
     Color,
     Graphics,
@@ -15,6 +16,59 @@ import { AudioManager } from '../core/AudioManager';
 
 export const UI_LAYER = Layers.Enum.UI_2D;
 
+let layout = mobileLayout({ windowWidth: 360, windowHeight: 640 });
+
+// Keep gesture distances in logical screen pixels across safe-area scales.
+export function gestureDistance(px: number): number {
+    return px * layout.hit / 44;
+}
+
+type LayoutHandler = (metrics: typeof layout) => void;
+const handlers = new WeakMap<Node, LayoutHandler[]>();
+
+export function onLayout(node: Node, fn: LayoutHandler): void {
+    const list = handlers.get(node) || [];
+    list.push(fn);
+    handlers.set(node, list);
+    fn(layout);
+}
+
+export function applyLayout(root: Node, metrics: typeof layout): void {
+    layout = metrics;
+    handlers.get(root)?.forEach(fn => fn(metrics));
+    root.children.forEach(child => applyLayout(child, metrics));
+}
+
+export function pin(node: Node, weight: number): void {
+    const { x, y } = node.position;
+    onLayout(node, m => node.setPosition(x, y + weight * m.spare, 0));
+}
+
+// Enlarge only the input rectangle. Share gaps with adjacent controls.
+const controls = new WeakMap<Node, { w: number; h: number }>();
+function fitTarget(node: Node): void {
+    const size = controls.get(node);
+    if (!size) return;
+    let w = Math.max(size.w, layout.hit);
+    let h = Math.max(size.h, layout.hit);
+    for (const other of node.parent?.children || []) {
+        const s = controls.get(other);
+        if (!s || other === node) continue;
+        const dx = Math.abs(node.position.x - other.position.x);
+        const dy = Math.abs(node.position.y - other.position.y);
+        if (dx >= (w + Math.max(s.w, layout.hit)) / 2 || dy >= (h + Math.max(s.h, layout.hit)) / 2) continue;
+        if (dx >= (size.w + s.w) / 2) w = Math.min(w, dx + (size.w - s.w) / 2);
+        else h = Math.min(h, Math.max(size.h, dy + (size.h - s.h) / 2));
+    }
+    ensureUITransform(node, w, h);
+}
+
+export function touchTarget(node: Node, w: number, h: number): void {
+    controls.set(node, { w, h });
+    onLayout(node, () => fitTarget(node));
+    node.parent?.children.forEach(fitTarget);
+}
+
 export function createUINode(name: string, parent?: Node): Node {
     const n = new Node(name);
     n.layer = UI_LAYER;
@@ -30,20 +84,25 @@ export function setLayerRecursive(node: Node, layer: number = UI_LAYER): void {
 }
 
 export const COLORS = {
-    outline: new Color(94, 65, 50, 255),
-    cream: new Color(255, 249, 238, 255),
+    outline: new Color(101, 70, 56, 255),
+    cream: new Color(255, 248, 237, 255),
     warmPanel: new Color(255, 243, 224, 255),
-    wood: new Color(224, 178, 134, 255),
+    oat: new Color(243, 229, 209),
+    binding: new Color(155, 104, 72),
+    cranberry: new Color(170, 57, 54),
+    leafInk: new Color(36, 107, 75),
+    wood: new Color(234, 198, 158, 255),
     woodDark: new Color(188, 138, 94, 255),
     woodSlot: new Color(248, 232, 206, 255),
-    pink: new Color(255, 152, 168, 255),
+    pink: new Color(245, 154, 165, 255),
     pinkSoft: new Color(255, 224, 230, 255),
-    mint: new Color(138, 212, 184, 255),
-    gold: new Color(255, 204, 88, 255),
-    textDark: new Color(94, 65, 50, 255),
-    textMuted: new Color(152, 118, 98, 255),
+    mint: new Color(143, 201, 172, 255),
+    gold: new Color(245, 197, 82, 255),
+    textDark: new Color(67, 47, 40, 255),
+    textMuted: new Color(124, 88, 70, 255),
     white: new Color(255, 255, 255, 255),
-    shadow: new Color(94, 65, 50, 55),
+    shadow: new Color(101, 70, 56, 48),
+    seam: new Color(185, 149, 118, 160),
 };
 
 export function ensureUITransform(node: Node, w: number, h: number): UITransform {
@@ -66,6 +125,16 @@ export function drawRoundedPanel(
     ensureUITransform(node, w, h);
     const g = node.getComponent(Graphics) || node.addComponent(Graphics);
     g.clear();
+    if (w === 720 && h === 1280 && radius === 0) {
+        onLayout(node, m => {
+            ensureUITransform(node, m.fullW, m.fullH);
+            g.clear();
+            g.fillColor = fillColor;
+            g.rect(-m.fullW / 2, -m.fullH / 2, m.fullW, m.fullH);
+            g.fill();
+        });
+        return g;
+    }
     g.lineJoin = Graphics.LineJoin.ROUND;
     g.lineCap = Graphics.LineCap.ROUND;
     // Clamp radius slightly below half-height to prevent Cocos Graphics arc seam ticks
@@ -85,6 +154,45 @@ export function drawRoundedPanel(
         g.stroke();
     }
     return g;
+}
+
+// A warm paper edge and light from the upper left; no scaling of the content.
+export function drawPaperPanel(node: Node, w: number, h: number, radius = 28): Graphics {
+    const g = drawRoundedPanel(node, w, h, radius, COLORS.oat, COLORS.binding, 3, true);
+    g.fillColor = COLORS.cream;
+    g.roundRect(-w / 2 + 2, -h / 2 + 6, w - 5, h - 8, radius - 2);
+    g.fill();
+    g.strokeColor = new Color(255, 255, 255, 200);
+    g.lineWidth = 3;
+    g.roundRect(-w / 2 + 5, -h / 2 + 9, w - 11, h - 14, radius - 5);
+    g.stroke();
+    return g;
+}
+
+function drawButtonFace(btn: Node, w: number, h: number, fill: Color, flat: boolean): void {
+    const radius = Math.min(flat ? 21 : 28, h * 0.46, w * 0.46);
+    // Keep navigation labels flush with their continuous paper rail.
+    if (flat && fill === COLORS.cream) {
+        drawRoundedPanel(btn, w, h, radius, fill, null, 0, false);
+        return;
+    }
+    const edge = new Color(Math.round(fill.r * 0.48 + 54), Math.round(fill.g * 0.48 + 36),
+        Math.round(fill.b * 0.48 + 29), flat ? 158 : 228);
+    const g = drawRoundedPanel(btn, w, h, radius, fill, edge, flat ? 2 : 3, !flat);
+    const inset = flat ? 2 : 3;
+    const depth = Math.min(flat ? 5 : 7, h * 0.10);
+    g.fillColor = new Color(114, 59, 34, 42);
+    g.roundRect(-w / 2 + inset, -h / 2 + inset, w - 2 * inset, h - 2 * inset, radius - inset);
+    g.fill();
+    g.fillColor = fill;
+    g.roundRect(-w / 2 + inset, -h / 2 + inset + depth, w - 2 * inset, h - 2 * inset - depth, radius - inset);
+    g.fill();
+    g.strokeColor = new Color(255, 255, 251, flat ? 110 : 154);
+    g.lineWidth = 3;
+    g.moveTo(-w / 2 + 7, h / 2 - radius);
+    g.quadraticCurveTo(-w / 2 + 7, h / 2 - 6, -w / 2 + radius, h / 2 - 6);
+    g.lineTo(w / 2 - radius, h / 2 - 6);
+    g.stroke();
 }
 
 export function createLabel(
@@ -114,6 +222,11 @@ export function createLabel(
     return lbl;
 }
 
+// Leave a gutter on both sides even when a long title shrinks to fit.
+export function createLevelHeading(panel: Node, title: string): void {
+    createLabel(panel, title.replace('ASMR', ''), 36, COLORS.textDark, -20, 18, true, 356);
+}
+
 export function createSpriteNode(
     parent: Node,
     texturePath: string,
@@ -126,6 +239,12 @@ export function createSpriteNode(
     const n = createUINode('Sprite', parent);
     n.setPosition(x, y, 0);
     ensureUITransform(n, w, h);
+    if (w === 720 && h === 1280) {
+        onLayout(n, m => {
+            const zoom = Math.max(m.fullW / w, m.fullH / h);
+            n.setScale(zoom, zoom, 1);
+        });
+    }
     const sp = n.addComponent(Sprite);
     sp.sizeMode = Sprite.SizeMode.CUSTOM;
     if (tintHex) {
@@ -151,20 +270,17 @@ export function createCozyButton(
     x = 0,
     y = 0,
     fontSize = 26,
-    textColor: Color = COLORS.textDark
+    textColor: Color = COLORS.textDark,
+    flat = false
 ): Node {
     const btn = createUINode(`Btn_${text}`, parent);
     btn.setPosition(x, y, 0);
-    drawRoundedPanel(btn, w, h, Math.min(26, h / 2), fillColor, COLORS.outline, 4, true);
-
-    // Subtle top glossy strip
-    const shine = createUINode('Shine', btn);
-    const sg = shine.addComponent(Graphics);
-    sg.fillColor = new Color(255, 255, 255, 75);
-    sg.roundRect(-w / 2 + 12, 4, w - 24, h / 2 - 10, Math.min(16, h / 4));
-    sg.fill();
-
-    createLabel(btn, text, fontSize, textColor, 0, 2, true, w - 20);
+    drawButtonFace(btn, w, h, fillColor, flat);
+    touchTarget(btn, w, h);
+    // Legacy calls request white lettering on the pastel action buttons.
+    const lightFill = fillColor.r * 0.299 + fillColor.g * 0.587 + fillColor.b * 0.114 > 155;
+    const ink = lightFill && textColor === COLORS.white ? COLORS.textDark : textColor;
+    createLabel(btn, text, Math.max(22, fontSize), ink, 0, flat ? 1 : 2, true, w - 16);
 
     btn.on(Node.EventType.TOUCH_START, () => {
         tween(btn).stop();
@@ -220,6 +336,10 @@ export function spawnFloatText(
 }
 
 export function spawnSparkles(parent: Node, x: number, y: number, count = 10, colorHex = '#FFD452'): void {
+    // Limit concurrent decorative nodes per effect layer during chain reactions.
+    const live = parent.children.reduce((n, child) => n + (child.name === 'Sparkle' ? 1 : 0), 0);
+    count = Math.min(count, 24 - live);
+    if (count <= 0) return;
     const col = new Color();
     Color.fromHEX(col, colorHex);
     for (let i = 0; i < count; i++) {
@@ -228,7 +348,19 @@ export function spawnSparkles(parent: Node, x: number, y: number, count = 10, co
         const g = p.addComponent(Graphics);
         const r = 5 + Math.random() * 6;
         g.fillColor = i % 2 === 0 ? col : COLORS.pink;
-        g.circle(0, 0, r);
+        if (i % 2 === 0) {
+            g.moveTo(0, r * 1.4);
+            g.lineTo(r * 0.32, r * 0.32);
+            g.lineTo(r, 0);
+            g.lineTo(r * 0.32, -r * 0.32);
+            g.lineTo(0, -r * 1.4);
+            g.lineTo(-r * 0.32, -r * 0.32);
+            g.lineTo(-r, 0);
+            g.lineTo(-r * 0.32, r * 0.32);
+            g.close();
+        } else {
+            g.circle(0, 0, r * 0.65);
+        }
         g.fill();
 
         const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
@@ -258,13 +390,14 @@ export function createGuideHand(
     toX: number,
     toY: number,
     caption = '',
-    captionY?: number
+    captionY?: number,
+    swipeInPlace = false
 ): Node {
     const holder = createUINode('GuideHandHolder', parent);
 
     // Dashed guide trajectory line if dragging
     const isDrag = Math.hypot(toX - fromX, toY - fromY) > 15;
-    if (isDrag) {
+    if (isDrag && !swipeInPlace) {
         const lineNode = createUINode('GuideTrail', holder);
         const lg = lineNode.addComponent(Graphics);
         const steps = 8;
@@ -284,11 +417,13 @@ export function createGuideHand(
 
     // Target pulse ring
     const ring = createUINode('PulseRing', holder);
-    ring.setPosition(toX, toY, 0);
+    // A scrub is centred on one label. Keep both the stroke and the paw off its text.
+    if (swipeInPlace) ring.setPosition((fromX + toX) / 2, (fromY + toY) / 2, 0);
+    else ring.setPosition(toX, toY, 0);
     const rg = ring.addComponent(Graphics);
     rg.strokeColor = new Color(255, 130, 152, 235);
     rg.lineWidth = 5;
-    rg.circle(0, 0, 34);
+    rg.circle(0, 0, swipeInPlace ? 41 : 34);
     rg.stroke();
     tween(ring)
         .repeatForever(
@@ -298,19 +433,21 @@ export function createGuideHand(
         )
         .start();
 
-    // Cute hand badge
+    // Put the paw below the pulse so the object at its centre stays visible.
     const hand = createUINode('HandIcon', holder);
-    hand.setPosition(fromX, fromY - 26, 0);
-    drawRoundedPanel(hand, 68, 68, 30, new Color(255, 250, 236, 245), COLORS.outline, 3.5, true);
-    createLabel(hand, '👆', 36, COLORS.textDark, 0, -2, false);
+    const gap = swipeInPlace ? 76 : isDrag ? 57 : 12;
+    const handX = isDrag ? fromX : Math.min(310, fromX + 60);
+    hand.setPosition(handX, fromY - gap, 0);
+    drawRoundedPanel(hand, 55, 55, 26, COLORS.cream, COLORS.binding, 2.5, true);
+    createSpriteNode(hand, 'textures/ui/cat_paw_overlay', 40, 40, 0, 1);
 
     if (isDrag) {
         tween(hand)
             .repeatForever(
                 tween()
-                    .set({ position: new Vec3(fromX, fromY - 24, 0), scale: new Vec3(1, 1, 1) })
+                    .set({ position: new Vec3(handX, fromY - gap, 0), scale: new Vec3(1, 1, 1) })
                     .to(0.18, { scale: new Vec3(0.88, 0.88, 1) })
-                    .to(0.75, { position: new Vec3(toX, toY - 24, 0) }, { easing: 'sineInOut' })
+                    .to(0.75, { position: new Vec3(toX, toY - gap, 0) }, { easing: 'sineInOut' })
                     .to(0.18, { scale: new Vec3(1.06, 1.06, 1) })
                     .delay(0.35)
             )
@@ -319,8 +456,8 @@ export function createGuideHand(
         tween(hand)
             .repeatForever(
                 tween()
-                    .to(0.35, { position: new Vec3(fromX, fromY - 40, 0), scale: new Vec3(0.92, 0.92, 1) })
-                    .to(0.35, { position: new Vec3(fromX, fromY - 18, 0), scale: new Vec3(1.04, 1.04, 1) })
+                    .to(0.35, { position: new Vec3(handX, fromY - gap - 6, 0), scale: new Vec3(0.92, 0.92, 1) })
+                    .to(0.35, { position: new Vec3(handX, fromY - gap + 5, 0), scale: new Vec3(1.04, 1.04, 1) })
             )
             .start();
     }
@@ -336,8 +473,8 @@ export function createGuideHand(
         const mx = Math.max(-maxCenterX, Math.min(maxCenterX, (fromX + toX) / 2));
         const my = captionY !== undefined ? captionY : Math.max(fromY, toY) + 66;
         capNode.setPosition(mx, my, 0);
-        drawRoundedPanel(capNode, cw, 50, 22, new Color(255, 244, 188, 248), COLORS.outline, 3, true);
-        createLabel(capNode, caption, 20, COLORS.textDark, 0, 0, true, cw - 24);
+        drawRoundedPanel(capNode, cw, 50, 22, COLORS.cream, COLORS.binding, 2.5, true);
+        createLabel(capNode, caption, 22, COLORS.textDark, 0, 0, true, cw - 24);
     }
 
     return holder;

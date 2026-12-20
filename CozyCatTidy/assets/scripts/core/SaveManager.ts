@@ -8,6 +8,8 @@ import {
     getTodayDateKey,
     MANOR_ZONES,
     MILESTONE_CHESTS,
+    PARTY_CAT_ID,
+    PARTY_LEVEL,
     PROSPERITY_TIERS,
     ROOM_FLOOR_STYLES,
     ROOM_THEMES,
@@ -18,6 +20,13 @@ import {
 import { DailyTaskDef, MilestoneChestDef, SaveData, SevenDayRewardDef } from './Types';
 
 const SAVE_KEY = 'cozy_cat_tidy_save_v3';
+
+function completedFirstStage(levels: number[]): boolean {
+    for (let id = 1; id <= PARTY_LEVEL; id++) {
+        if (levels.indexOf(id) < 0) return false;
+    }
+    return true;
+}
 
 export class SaveManager {
     private static _instance: SaveManager | null = null;
@@ -48,6 +57,8 @@ export class SaveManager {
             totalHarvests: 0,
             claimedTasks: [],
             claimedChests: [],
+            packingHintConfirmed: false,
+            firstRugGuideSkipped: false,
             props: {
                 undo: 3,
                 magnet: 2,
@@ -86,6 +97,7 @@ export class SaveManager {
             noAdsPurchased: false,
             lastOnlineTimestamp: Date.now(),
             completedLevels: [],
+            firstPartySeen: false,
         };
     }
 
@@ -95,9 +107,14 @@ export class SaveManager {
             if (!raw) return this.createDefault();
             const parsed = JSON.parse(raw);
             const def = this.createDefault();
+            const completedLevels = Array.isArray(parsed.completedLevels) ? parsed.completedLevels : [];
             return {
                 ...def,
                 ...parsed,
+                completedLevels,
+                firstPartySeen: parsed.firstPartySeen ?? completedFirstStage(completedLevels),
+                // Existing profiles predate this tutorial. Never interrupt a returning player.
+                firstRugGuideSkipped: parsed.firstRugGuideSkipped ?? true,
                 props: { ...def.props, ...(parsed.props || {}) },
                 roomWallStyle: { ...def.roomWallStyle, ...(parsed.roomWallStyle || {}) },
                 roomFloorStyle: { ...def.roomFloorStyle, ...(parsed.roomFloorStyle || {}) },
@@ -283,7 +300,7 @@ export class SaveManager {
         return Math.min(3, this.data.winStreak);
     }
 
-    public completeLevel(levelId: number, rewardFish: number): { streakBonus: number; zoneBonus: number; gardenMatured: number; earnedStars: number } {
+    public completeLevel(levelId: number, rewardFish: number) {
         // Balanced win streak bonus: +10% per tier (up to +30%) + Manor Zone Prosperity bonus (+20% per extra zone, up to +220%!)
         const streakBonus = Math.round(rewardFish * this.getWinStreakTier() * 0.1);
         const zoneBonus = Math.round(rewardFish * (this.getZoneRewardMultiplier() - 1));
@@ -303,6 +320,12 @@ export class SaveManager {
         if (firstClear) {
             this.data.completedLevels.push(levelId);
         }
+        // Persist the cat, milestone and rewards in one write before any skippable animation.
+        const newPartyCat = levelId === PARTY_LEVEL && this.data.unlockedCats.indexOf(PARTY_CAT_ID) < 0;
+        if (newPartyCat) this.data.unlockedCats.push(PARTY_CAT_ID);
+        const firstParty = firstClear && levelId >= 1 && levelId <= PARTY_LEVEL
+            && !this.data.firstPartySeen && completedFirstStage(this.data.completedLevels);
+        if (firstParty) this.data.firstPartySeen = true;
         if (levelId >= this.data.maxUnlockedLevel) {
             this.data.maxUnlockedLevel = levelId + 1;
         }
@@ -321,7 +344,19 @@ export class SaveManager {
         }
 
         this.save();
-        return { streakBonus, zoneBonus, gardenMatured, earnedStars };
+        return { streakBonus, zoneBonus, gardenMatured, earnedStars, firstParty, newPartyCat };
+    }
+
+    public get needsFirstRug(): boolean {
+        const d = this.data;
+        return !d.firstRugGuideSkipped && d.completedLevels.length === 1 && d.completedLevels[0] === 1
+            && d.ownedFurniture.indexOf('furn_rug') === -1 && d.unlockedCats.indexOf('cat_ragdoll') === -1;
+    }
+
+    public skipFirstRug(): void {
+        if (!this.needsFirstRug) return;
+        this.data.firstRugGuideSkipped = true;
+        this.save();
     }
 
     public failLevel(): void {
@@ -340,7 +375,9 @@ export class SaveManager {
         const def = FURNITURE_LIST.find(f => f.id === furnId);
         if (!def) return { ok: false };
         if (this.data.ownedFurniture.indexOf(furnId) !== -1) return { ok: true };
-        if (!this.spendFish(def.cost)) return { ok: false };
+        // Store payment together with ownership and style, even if the game closes during construction.
+        if (this.data.fish < def.cost) return { ok: false };
+        this.data.fish -= def.cost;
 
         const prevCount = this.data.ownedFurniture.length;
         this.data.ownedFurniture.push(furnId);

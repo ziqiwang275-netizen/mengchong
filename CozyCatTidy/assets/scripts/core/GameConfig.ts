@@ -186,6 +186,10 @@ export const CATS: CatDef[] = [
     { id: 'cat_cosmos', name: '星河', breed: '星空紫罗兰神猫', zone: 'observatory', texture: 'textures/cats/cat_cosmos', diary: '“透过天文望远镜，我看见了一颗长着猫耳朵的许愿星✨”', unlockDesc: '观星阁楼建造【黄铜天文望远镜】或通关第60关解锁', fishPerMin: 20, defaultX: 970, defaultY: 675 },
 ];
 
+export function getSpaCat(level: LevelDef): CatDef {
+    return CATS.find(cat => cat.id === level.asmr?.rewardCatId) || CATS[0];
+}
+
 function make3Styles(id: string): FurnitureStyle[] {
     return [
         { name: '奶油原木', desc: '温润木质与经典圆角造型', texture: `textures/furniture/${id}_s0` },
@@ -411,6 +415,86 @@ export const CHAPTER_THEMES: ChapterThemeDef[] = [
         plankHex: '#F4B6C4',
     },
 ];
+
+// Artwork follows the activity title without changing chapter or unlock data.
+interface StageArt {
+    backdrop: string;
+    shelf?: {
+        cubby: string; name: string; frame: string; inset: string;
+        goods?: Partial<Record<string, Pick<ItemDef, 'texture' | 'name'>>>;
+    };
+    box?: { liner: string; lid: string; silk?: boolean };
+    service?: 'tea' | 'fair';
+    rainbowCake?: boolean;
+}
+
+const STAGE_ART: Partial<Record<number, StageArt>> = {
+    16: { backdrop: 'textures/a2/bakery',
+        shelf: { cubby: 'textures/a5/wheat', name: '焦糖烘焙坊', frame: '#EFA99C', inset: '#BE7355' } },
+    17: { backdrop: 'textures/a2/cafe',
+        shelf: { cubby: 'textures/a5/walnut', name: '午后猫咖馆', frame: '#97BEA3', inset: '#657F68' } },
+    18: { backdrop: 'textures/a5/twilight', box: { liner: 'textures/a5/chiller', lid: 'textures/a5/sealed' } },
+    19: { backdrop: 'textures/a5/spring', service: 'tea' },
+    20: { backdrop: 'textures/a5/market',
+        shelf: { cubby: 'textures/a5/festival', name: '露台周末集市', frame: '#F6C364', inset: '#589E9A' } },
+    21: { backdrop: 'textures/a5/spring' },
+    22: { backdrop: 'textures/a5/bathhouse',
+        shelf: { cubby: 'textures/a5/cedar', name: '樱花温泉屋', frame: '#F3B597', inset: '#AB5F4B',
+            goods: {
+                cushion: { name: '樱花毛巾', texture: 'textures/a5/towels' },
+                yarn_ball: { name: '花瓣浴球', texture: 'textures/a5/bathball' },
+                coffee_pot: { name: '桧木浴桶', texture: 'textures/a5/pail' },
+            } } },
+    23: { backdrop: 'textures/a5/bathhouse',
+        box: { liner: 'textures/a5/hinoki', lid: 'textures/a5/furoshiki', silk: true } },
+    24: { backdrop: 'textures/a5/picnic',
+        shelf: { cubby: 'textures/a5/gingham', name: '星空野餐露台', frame: '#E8B56E', inset: '#514F77',
+            goods: {
+                gift_box: { name: '野餐篮', texture: 'textures/a5/basket' },
+                milk: { name: '柠檬汽水', texture: 'textures/a5/lemon' },
+                matcha_cake: { name: '竹叶饭团', texture: 'textures/a5/rice' },
+            } } },
+    25: { backdrop: 'textures/a5/glasshouse' },
+    26: { backdrop: 'textures/a5/fair', service: 'fair' },
+    27: { backdrop: 'textures/a5/fair',
+        shelf: { cubby: 'textures/a5/sky_shelf', name: '彩虹乐园', frame: '#92B9C8', inset: '#628698',
+            goods: {
+                yarn_ball: { name: '小风车', texture: 'textures/a5/windmill' },
+                fish_bag: { name: '爆米花', texture: 'textures/a5/corn' },
+                bell: { name: '蓝气球', texture: 'textures/a5/balloon' },
+            } } },
+    28: { backdrop: 'textures/a5/fair',
+        box: { liner: 'textures/a5/fair_box', lid: 'textures/a5/fair_lid' } },
+    29: { backdrop: 'textures/a5/fair',
+        shelf: { cubby: 'textures/a5/leaf_shelf', name: '游乐花园', frame: '#ADC49A', inset: '#738964',
+            goods: {
+                plant: { name: '胡萝卜', texture: 'textures/a5/carrot' },
+                cushion: { name: '兔子玩偶', texture: 'textures/a5/bunny' },
+                matcha_cake: { name: '西瓜片', texture: 'textures/a5/melon' },
+                pudding: { name: '星星饼干', texture: 'textures/a5/cookie' },
+            } } },
+    30: { backdrop: 'textures/a5/fair', rainbowCake: true },
+};
+
+export function stageArt(level: LevelDef): StageArt | undefined {
+    return level.isDailyChallenge ? undefined : STAGE_ART[level.id];
+}
+
+// Presentation only. The shared item definitions still drive draws, scoring and later chapters.
+const SMALL_GOODS: Record<string, ItemDef> = {};
+for (const item of ITEMS) {
+    SMALL_GOODS[item.id] = { ...item, texture: 'textures/a5/goods_' + item.id };
+}
+
+export function displayGoods(level: LevelDef, id: string): ItemDef {
+    return !level.isDailyChallenge && level.id >= 1 && level.id <= 30 ? SMALL_GOODS[id] : ITEM_MAP[id];
+}
+
+export function openingBackdrop(level: LevelDef): string | null {
+    if (level.isDailyChallenge || level.id < 1) return null;
+    if (level.id > PARTY_LEVEL) return stageArt(level)?.backdrop ?? null;
+    return 'textures/a2/' + (level.id <= 6 ? 'store' : level.id <= 13 ? 'bakery' : 'cafe');
+}
 
 export function getChapterTheme(levelId: number): ChapterThemeDef {
     if (levelId >= 9000) {
@@ -949,6 +1033,9 @@ export const LEVELS: LevelDef[] = [
     { id: 59, title: '第59关 · 十二区银河盛典终极货架', mode: 'shelf', rewardFish: 126, shelf: { rows: 4, cols: 3, itemTypes: 16, triplesPerType: 2, layers: 3, timeLimit: 205, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: true, hasMystery: true, hasLockedCabinet: true, hasGoldenItems: true } },
     { id: 60, title: '第60关 · ASMR银河十二区庆典蛋糕', mode: 'asmr_cake', rewardFish: 136, asmr: { subtitle: '亲手制作银河星空大蛋糕，恭迎紫罗兰神猫【星河】！', rewardCatId: 'cat_cosmos' } },
 ];
+
+export const PARTY_LEVEL = 15;
+export const PARTY_CAT_ID = LEVELS.find(level => level.id === PARTY_LEVEL)!.asmr!.rewardCatId!;
 
 export function getLevelConfig(levelId: number): LevelDef {
     const fixed = LEVELS.find(l => l.id === levelId);
