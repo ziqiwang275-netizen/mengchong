@@ -92,6 +92,7 @@ export class GameApp extends Component {
     }
 
     private cancelGesture(): void {
+        this.homeView?.cancelGesture();
         this.activeGame?.cancelGesture?.();
     }
 
@@ -341,7 +342,7 @@ export class GameApp extends Component {
 
         if (firstRug || spaCat) {
             const home = () => this.showHome(adopted ? adoptedCatId : undefined);
-            const homeText = firstRug ? '回庄园迎接新猫咪' : adopted ? `带${spaCat!.name}回庄园` : '回庄园';
+            const homeText = firstRug ? '回杂货铺选地毯' : adopted ? `带${spaCat!.name}回庄园` : '回庄园';
             createCozyButton(card, homeText, 480, 86, COLORS.mint, home, 0, -144, 28);
             createCozyButton(card, '继续营业', 212, 68, COLORS.pinkSoft,
                 () => this.startLevel(level.id + 1), -134, -248, 23);

@@ -291,7 +291,7 @@ export interface SaveData {
     unlockedCats: string[];
     ownedFurniture: string[];
     furnitureStyleIndex: Record<string, number>;
-    furniturePos: Record<string, { x: number; y: number }>;
+    furniturePos: Record<string, { x: number; y: number; shopHeight?: number }>;
     // Non-furniture long-term content!
     ownedHats: string[];
     catEquippedHat: Record<string, string>; // catId -> hatId

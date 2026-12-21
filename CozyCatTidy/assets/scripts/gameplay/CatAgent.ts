@@ -1,4 +1,5 @@
 import { Color, Graphics, Mask, Node, Sprite, SpriteFrame, Tween, tween, Vec2, Vec3 } from 'cc';
+import type { ShopMotion } from '../ui/ShopMotion';
 import { AssetManager } from '../core/AssetManager';
 import { CAT_HATS, FURNITURE_LIST, MANOR_ZONES } from '../core/GameConfig';
 import { SaveManager } from '../core/SaveManager';
@@ -38,6 +39,34 @@ export function fitCatHat(hat: Node, hatId: string, catId: string, pose: Pose, s
     hat.setPosition((x + shift) * scale, (y + dy) * scale, 0);
     ensureUITransform(hat, width * scale, width * scale * 150 / 216);
 }
+
+// Landmarks in the cropped shop frames: brow X/Y, eye X/Y, head width and tilt.
+// The accessory is a child of the portrait, so jumps and turns carry it along.
+const SHOP_FIT: Record<string, number[]> = {
+    wave:        [.51, .15, .53, .40, .52, 0],
+    blink:       [.51, .15, .53, .40, .52, 0],
+    orangeOffer: [.49, .16, .62, .37, .52, 19],
+    orangeSit:   [.53, .13, .69, .37, .56, 12],
+    orangeHi:    [.53, .13, .68, .36, .55, 12],
+    orangeLean:  [.61, .15, .82, .44, .48, 17],
+    orangeLoaf:  [.56, .22, .71, .58, .49, 12],
+    cloudSit:    [.49, .15, .33, .40, .58, -16],
+    cloudHi:     [.50, .15, .36, .37, .58, -16],
+    cloudLean:   [.38, .13, .21, .44, .49, -18],
+    cloudBat:    [.60, .26, .71, .60, .46, 17],
+    calicoRest:  [.62, .16, .72, .39, .49, 9],
+    calicoBlink: [.62, .16, .72, .39, .49, 9],
+    watch:       [.64, .29, .65, .66, .51, 10],
+    reach:       [.61, .30, .61, .63, .51, 10],
+    crouch:      [.30, .38, .19, .56, .39, -10],
+    rise:        [.31, .11, .22, .23, .32, -12],
+    leap:        [.29, .17, .19, .38, .31, -8],
+    land:        [.28, .48, .19, .71, .37, 4],
+    blueNap:     [.29, .22, .34, .61, .48, 12],
+    bluePeek:    [.30, .20, .34, .56, .48, 12],
+    yawn:        [.28, .18, .30, .44, .47, 12],
+    tuck:        [.28, .24, .32, .55, .45, 14],
+};
 
 interface FurnitureInteractSpec {
     surface: number; // Painted contact line, relative to the furniture center.
@@ -108,6 +137,9 @@ export class CatAgent {
     private portrait: Sprite;
     private frames: Partial<Record<Pose, SpriteFrame>> = {};
     private pose: Pose = 'sit';
+    private shopMotion: ShopMotion | null = null;
+    private shopSeat: 'tree' | 'shelf' | 'rug' | null = null;
+    private greeting: {wave?: SpriteFrame; blink?: SpriteFrame; paired: boolean; walkTime: number; elapsed: number; nextBlink: number} | null = null;
     private hat: Node | null = null;
     private hatId: string;
     private mountTime = 0;
@@ -138,7 +170,7 @@ export class CatAgent {
     private fxLayer: Node;
     private getUnlockedZones: () => ManorZoneId[];
     private getOtherCats: () => CatAgent[];
-    private onPetCallback: (cat: CatAgent, fulfilledWish: string | null) => void;
+    private onPetCallback: (cat: CatAgent, fulfilledWish: string | null) => boolean;
 
     constructor(
         parent: Node,
@@ -146,7 +178,8 @@ export class CatAgent {
         def: CatDef,
         getUnlockedZones: () => ManorZoneId[],
         getOtherCats: () => CatAgent[],
-        onPetCallback: (cat: CatAgent, fulfilledWish: string | null) => void
+        onPetCallback: (cat: CatAgent, fulfilledWish: string | null) => boolean,
+        closeUp = false
     ) {
         this.def = def;
         this.fxLayer = fxLayer;
@@ -190,6 +223,8 @@ export class CatAgent {
         }
         // Only residents request action art. Late loads must never put a walking frame on a sleeping cat.
         for (const pose of Object.keys(FIT) as Pose[]) {
+            if (closeUp && (def.id !== 'cat_ragdoll' && def.id !== 'cat_calico'
+                || pose !== 'step_a' && pose !== 'step_b')) continue;
             if (pose === 'drape' && def.id !== 'cat_orange') continue;
             const path = pose === 'drape' ? 'textures/a5/tree_orange'
                 : pose === 'sit' ? def.texture
@@ -198,7 +233,7 @@ export class CatAgent {
             AssetManager.loadSpriteFrame(path, frame => {
                 if (!frame || !this.portrait.isValid) return;
                 this.frames[pose] = frame;
-                this.showPose(this.pose);
+                if (!this.greeting && !this.shopSeat) this.showPose(this.pose);
             });
         }
 
@@ -208,9 +243,109 @@ export class CatAgent {
 
         this.node.on(Node.EventType.TOUCH_END, () => {
             const w = this.activeWish;
-            if (w) this.clearWish();
-            this.onPetCallback(this, w);
+            // A drag ending on a cat must not consume its wish.
+            if (this.onPetCallback(this, w) && w) this.clearWish();
         });
+    }
+
+    // Keep wishes and touch rewards on the actual residents during the close-up.
+    public greetAtCounter(paired = false): void {
+        const cloud = this.def.id === 'cat_ragdoll';
+        const prefix = cloud ? 'cloud' : 'orange';
+        this.loadGreeting(paired ? prefix + 'Sit' : 'wave', paired ? prefix + 'Hi' : 'blink',
+            paired, cloud ? 4.1 : 2.6);
+    }
+
+    public settleInShop(motion: ShopMotion): void {
+        this.shopSeat = this.def.id === 'cat_calico' ? 'tree' : this.def.id === 'cat_blue' ? 'shelf' : 'rug';
+        this.shopMotion = motion;
+        motion.addResident(this.def.id, this.node, this.portrait, this.shadow, this.frames,
+            (key, w, h) => this.fitShopHat(key, w, h));
+    }
+
+    private fitShopHat(key: string, w: number, h: number): void {
+        const hat = this.hat;
+        if (!hat) return;
+        hat.active = true;
+        const fit = SHOP_FIT[key];
+        if (!fit) {
+            hat.angle = 0;
+            fitCatHat(hat, this.hatId, this.def.id, key as Pose, w);
+            return;
+        }
+        const [bx, by, ex, ey, width, tilt] = fit;
+        const shades = this.hatId === 'hat_shades';
+        const size = width * w * (shades ? 1.08 : 0.85);
+        const lift = shades ? 0 : ((CAT_HATS.find(item => item.id === this.hatId)?.offsetY ?? 46) - 46) * size / 63;
+        hat.setPosition(((shades ? ex : bx) - 0.5) * w, (0.5 - (shades ? ey : by)) * h + lift, 0);
+        hat.angle = tilt;
+        ensureUITransform(hat, size, size * 150 / 216);
+    }
+
+    public showHints(visible: boolean): void {
+        if (this.wishNode) this.wishNode.active = visible;
+        if (this.thoughtNode) this.thoughtNode.active = visible;
+    }
+
+    private loadGreeting(rest: string, reaction: string, paired: boolean, nextBlink: number): void {
+        this.greeting = { paired, walkTime: 0, elapsed: 0, nextBlink };
+        for (const key of ['wave', 'blink'] as const) {
+            const art = key === 'wave' ? rest : reaction;
+            AssetManager.loadSpriteFrame('textures/shopHome/' + art, frame => {
+                if (!frame || !this.portrait.isValid || !this.greeting) return;
+                this.greeting[key] = frame;
+                if (key === 'wave') this.updateGreeting(0);
+            });
+        }
+    }
+
+    public walkOntoRug(seconds: number): void {
+        if (this.greeting) this.greeting.walkTime = seconds;
+    }
+
+    public waveOnRug(): void {
+        this.state = 'happy';
+        this.stateTimer = 0.85;
+        spawnSparkles(this.fxLayer, this.node.position.x, this.node.position.y + 86, 7, '#FFD452');
+    }
+
+    private updateGreeting(dt: number): void {
+        const g = this.greeting!;
+        if (!g.wave) return;
+        g.elapsed += dt;
+        if (g.walkTime > 0) {
+            const stride = g.walkTime * Math.PI * 7;
+            const frame = this.frames[Math.sin(stride) > 0 ? 'step_a' : 'step_b'];
+            // The agent stays anchored at the landing point across viewport changes.
+            this.visualNode.setPosition(g.walkTime * 158, Math.abs(Math.sin(stride)) * 5, 0);
+            this.shadow.setPosition(g.walkTime * 158, -54, 0);
+            this.visualNode.setScale(frame ? -1 : 1, 1, 1);
+            this.portrait.spriteFrame = frame || g.wave;
+            this.fitShopHat(frame ? 'step_a' : 'cloudSit', 120, 120);
+            ensureUITransform(this.visualNode, 120, 120);
+            g.walkTime = Math.max(0, g.walkTime - dt);
+            if (!g.walkTime) this.shadow.setPosition(0, -54, 0);
+            return;
+        }
+        g.nextBlink -= dt;
+        if (g.nextBlink < (g.paired ? -0.64 : -0.16)) {
+            g.nextBlink = (g.paired ? 6 : 2.7) + Math.random() * 2.6;
+        }
+        const delighted = this.state === 'happy';
+        if (delighted && (this.stateTimer -= dt) <= 0) this.state = 'sit';
+        const frame = (g.nextBlink <= 0 || delighted) && g.blink ? g.blink : g.wave;
+        if (this.portrait.spriteFrame !== frame) {
+            this.portrait.spriteFrame = frame;
+            const prefix = this.def.id === 'cat_ragdoll' ? 'cloud' : 'orange';
+            const key = g.paired ? prefix + (frame === g.blink ? 'Hi' : 'Sit') : frame === g.blink ? 'blink' : 'wave';
+            this.fitShopHat(key, g.paired ? 114 : 104, 120);
+            ensureUITransform(this.visualNode, g.paired ? 114 : 104, 120);
+        }
+        const breath = Math.sin(g.elapsed * 2.2) * 0.012;
+        const hop = delighted ? Math.sin(Math.PI * Math.min(1, Math.max(0, 0.65 - this.stateTimer) / 0.4)) * 9 : 0;
+        this.visualNode.setScale(1, 1 + breath, 1);
+        this.visualNode.setPosition(0, 56 * breath + hop, 0);
+        this.visualNode.angle = Math.sin(g.elapsed * 1.6) * 1.15;
     }
 
     private showPose(pose: Pose): void {
@@ -353,6 +488,10 @@ export class CatAgent {
     }
 
     public reactToPet(isWish = false): void {
+        if (this.shopMotion) {
+            this.shopMotion.pet(this.def.id);
+            return;
+        }
         if (this.arrivingAtRug) {
             this.arrivingAtRug = false;
             this.node.setPosition(this.targetPos.x, this.targetPos.y, 0);
@@ -361,6 +500,11 @@ export class CatAgent {
         this.pendingFurnInteract = null;
         this.activeInteractMode = null;
         this.state = 'happy';
+        if (this.greeting) {
+            this.stateTimer = 0.65;
+            spawnSparkles(this.fxLayer, this.node.position.x, this.node.position.y + 80, isWish ? 14 : 8, '#FFA8B8');
+            return;
+        }
         this.stateTimer = 1.25;
         this.clearThought();
         this.resetArt();
@@ -410,6 +554,11 @@ export class CatAgent {
             }
         }
 
+        if (this.shopSeat) return;
+        if (this.greeting) {
+            this.updateGreeting(dt);
+            return;
+        }
         if (this.state === 'happy') {
             this.stateTimer -= dt;
             if (this.stateTimer <= 0) this.pickNextDecision();
@@ -490,7 +639,7 @@ export class CatAgent {
 
             if (this.greetCooldown <= 0) {
                 for (const other of this.getOtherCats()) {
-                    if (other === this || !other.node.isValid || other.greetCooldown > 0 || other.state === 'nap' || other.state === 'interact') continue;
+                    if (other === this || other.shopSeat || !other.node.isValid || other.greetCooldown > 0 || other.state === 'nap' || other.state === 'interact') continue;
                     const d = Math.hypot(nx - other.node.position.x, ny - other.node.position.y);
                     if (d < 84) {
                         this.triggerSocialGreet(other.node.position.x);
@@ -544,6 +693,25 @@ export class CatAgent {
         this.activeWish = text;
 
         const b = createUINode('CatWish', this.node);
+        if (this.greeting || this.shopSeat) {
+            // The portrait is more than twice the normal scale. Keep its
+            // wish beside the cheek and let taps bubble to the pet handler.
+            const side = this.def.id === 'cat_orange' ? -1 : 1;
+            if (this.shopSeat === 'tree' || this.shopSeat === 'shelf') {
+                const tree = this.shopSeat === 'tree';
+                b.setPosition(tree ? 153 : -169, 54, 0);
+                b.setScale(1.65, 1.65, 1);
+            } else {
+                b.setPosition(this.shopSeat || this.greeting?.paired ? side * 78 : 93, 19, 0);
+            }
+            ensureUITransform(b, 81, 44);
+            b.on(Node.EventType.TOUCH_START, () => {});
+            const tag = createUINode('WishTag', b);
+            drawRoundedPanel(tag, 74, 23, 10, COLORS.cream, COLORS.wood, 1, false);
+            createLabel(tag, text, 10, COLORS.textDark, 0, 0, true, 70);
+            this.wishNode = b;
+            return;
+        }
         const mount = this.activeInteractMode && this.occupiedFurnId ? INTERACTIVE_FURNITURE[this.occupiedFurnId] : null;
         const baseline = (this.hat ? 112 : 88) + (mount ? Math.max(0, mount.surface - mount.dy + 36) : 0);
         b.setPosition(0, baseline, 0);

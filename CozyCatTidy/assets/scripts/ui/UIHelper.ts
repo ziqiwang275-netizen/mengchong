@@ -282,6 +282,12 @@ export function createCozyButton(
     const ink = lightFill && textColor === COLORS.white ? COLORS.textDark : textColor;
     createLabel(btn, text, Math.max(22, fontSize), ink, 0, flat ? 1 : 2, true, w - 16);
 
+    bindButtonPress(btn, onClick);
+    return btn;
+}
+
+// Illustrated controls share the standard press, release and audio feedback.
+export function bindButtonPress(btn: Node, onClick: () => void): void {
     btn.on(Node.EventType.TOUCH_START, () => {
         tween(btn).stop();
         tween(btn).to(0.06, { scale: new Vec3(0.93, 0.93, 1) }).start();
@@ -297,7 +303,6 @@ export function createCozyButton(
         AudioManager.instance.playSfx('sfx_btn');
         onClick();
     });
-    return btn;
 }
 
 export function spawnFloatText(

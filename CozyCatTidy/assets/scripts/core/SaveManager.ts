@@ -426,8 +426,8 @@ export class SaveManager {
         return next;
     }
 
-    public setFurniturePos(furnId: string, x: number, y: number): void {
-        this.data.furniturePos[furnId] = { x: Math.round(x), y: Math.round(y) };
+    public setFurniturePos(furnId: string, x: number, y: number, shopHeight?: number): void {
+        this.data.furniturePos[furnId] = { x: Math.round(x), y: Math.round(y), shopHeight };
         this.save();
     }
 
