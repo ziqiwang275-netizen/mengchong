@@ -221,9 +221,37 @@ export class CatAgent {
             fitCatHat(this.hat, this.hatId, def.id, 'sit');
             this.hat.active = false;
         }
+        if (closeUp) this.loadActionArt(true);
+
+        this.state = 'sit';
+        this.stateTimer = 0.6 + Math.random() * 1.4;
+        this.targetPos.set(spawnX, spawnY);
+
+        this.node.on(Node.EventType.TOUCH_END, () => {
+            if (this.activeWish && !this.wishNode?.active) return;
+            const w = this.activeWish;
+            // A drag ending on a cat must not consume its wish.
+            if (this.onPetCallback(this, w) && w) {
+                this.clearWish();
+                if (this.shopSeat) this.wishCooldown = 18 + Math.random() * 16;
+            }
+        });
+    }
+
+    private artRequested = false;
+
+    // Visitors still make decisions and walk off screen. Only their drawing is suspended.
+    public setNearCamera(visible: boolean): void {
+        this.node.active = visible;
+        if (visible && !this.artRequested) this.loadActionArt(false);
+    }
+
+    private loadActionArt(closeUp: boolean): void {
+        this.artRequested = true;
+        const def = this.def;
         // Only residents request action art. Late loads must never put a walking frame on a sleeping cat.
         for (const pose of Object.keys(FIT) as Pose[]) {
-            if (closeUp && (def.id !== 'cat_ragdoll' && def.id !== 'cat_calico'
+            if (closeUp && (def.id !== 'cat_orange' && def.id !== 'cat_ragdoll' && def.id !== 'cat_calico'
                 || pose !== 'step_a' && pose !== 'step_b')) continue;
             if (pose === 'drape' && def.id !== 'cat_orange') continue;
             const path = pose === 'drape' ? 'textures/a5/tree_orange'
@@ -236,16 +264,6 @@ export class CatAgent {
                 if (!this.greeting && !this.shopSeat) this.showPose(this.pose);
             });
         }
-
-        this.state = 'sit';
-        this.stateTimer = 0.6 + Math.random() * 1.4;
-        this.targetPos.set(spawnX, spawnY);
-
-        this.node.on(Node.EventType.TOUCH_END, () => {
-            const w = this.activeWish;
-            // A drag ending on a cat must not consume its wish.
-            if (this.onPetCallback(this, w) && w) this.clearWish();
-        });
     }
 
     // Keep wishes and touch rewards on the actual residents during the close-up.
@@ -489,7 +507,8 @@ export class CatAgent {
 
     public reactToPet(isWish = false): void {
         if (this.shopMotion) {
-            this.shopMotion.pet(this.def.id);
+            this.shopMotion.pet(this.def.id, isWish && this.def.id === 'cat_ragdoll');
+            if (isWish) spawnSparkles(this.fxLayer, this.node.position.x, this.node.position.y + 40, 9, '#FFD452');
             return;
         }
         if (this.arrivingAtRug) {
@@ -546,7 +565,7 @@ export class CatAgent {
         if (!this.activeWish) {
             this.wishCooldown -= dt;
             if (this.wishCooldown <= 0) {
-                const othersWithWish = this.getOtherCats().filter(c => c.activeWish !== null).length;
+                const othersWithWish = this.getOtherCats().filter(c => c.activeWish && !!c.shopSeat === !!this.shopSeat).length;
                 if (othersWithWish < 2) {
                     this.spawnWishBubble();
                 }
@@ -686,29 +705,26 @@ export class CatAgent {
         }
     }
 
+    private shopWish(): string {
+        if (this.shopSeat === 'shelf') return '叫我起床';
+        if (this.shopSeat === 'tree') return SaveManager.instance.data.ownedFurniture.includes('furn_cat_tree') ? '陪我伸爪' : '看看我';
+        if (this.def.id === 'cat_ragdoll') return '陪我玩球';
+        return this.getOtherCats().some(c => c.def.id === 'cat_ragdoll') ? '一起贴贴' : '摸摸我';
+    }
+
     private spawnWishBubble(): void {
         this.clearWish();
         this.clearThought();
-        const text = CAT_WISHES[Math.floor(Math.random() * CAT_WISHES.length)];
+        const text = this.shopSeat ? this.shopWish() : CAT_WISHES[Math.floor(Math.random() * CAT_WISHES.length)];
         this.activeWish = text;
 
         const b = createUINode('CatWish', this.node);
-        if (this.greeting || this.shopSeat) {
-            // The portrait is more than twice the normal scale. Keep its
-            // wish beside the cheek and let taps bubble to the pet handler.
-            const side = this.def.id === 'cat_orange' ? -1 : 1;
-            if (this.shopSeat === 'tree' || this.shopSeat === 'shelf') {
-                const tree = this.shopSeat === 'tree';
-                b.setPosition(tree ? 153 : -169, 54, 0);
-                b.setScale(1.65, 1.65, 1);
-            } else {
-                b.setPosition(this.shopSeat || this.greeting?.paired ? side * 78 : 93, 19, 0);
-            }
-            ensureUITransform(b, 81, 44);
+        if (this.shopSeat) {
+            ensureUITransform(b, 156, 86);
             b.on(Node.EventType.TOUCH_START, () => {});
             const tag = createUINode('WishTag', b);
-            drawRoundedPanel(tag, 74, 23, 10, COLORS.cream, COLORS.wood, 1, false);
-            createLabel(tag, text, 10, COLORS.textDark, 0, 0, true, 70);
+            drawRoundedPanel(tag, 150, 51, 24, COLORS.gold, COLORS.cream, 4, true);
+            createLabel(tag, '♥ ' + text, 23, COLORS.textDark, 0, 1, true, 136);
             this.wishNode = b;
             return;
         }

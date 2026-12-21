@@ -1,92 +1,145 @@
-# 《猫咪整理屋 / Cozy Cat Tidy》项目上下文交接文档
+# 猫咪整理屋 · 项目交接
 
-> **最后更新**：2026-12-17（v7.0 已实机验收，0 报错 / 0 404）  
-> **引擎版本**：Cocos Creator **3.8.8** (`C:\ProgramData\cocos\editors\Creator\3.8.8\CocosCreator.exe`)  
-> **工程根目录**：`d:\work\yutou\CozyCatTidy`  
-> **辅助脚本与策划案**：`d:\work\yutou\tools\`、`d:\work\yutou\游戏策划案_猫咪整理屋.md`
+更新于 2026-12-21。工程版本 `0.0.1`，引擎 **Cocos Creator 3.8.8**。下文路径相对 `mengchong` 仓库根目录，工程在 `CozyCatTidy/`。
 
----
+## 接手时先看
 
-## 一、当前项目定位与核心玩法架构（v7.0 已实机验收，0 报错）
+**用户已逐阶段确认第一至十一阶段的本地预览。** 第十一阶段的微信开发者工具和微信真机验收经用户确认保留待验。下一步应先补齐平台验证，后文的功能方向尚未立项。
 
-定位为海内外通吃的 **Hybrid-Casual 混合休闲游戏（微信/抖音小游戏 + Web/App）**，核心循环为 **「快节奏甜品出餐 × 策略货架分拣 × 空间隔柱装箱封箱 × 益智 4 工具 ASMR 彩蛋 + 12 大区域极简立体庄园与 20 只猫咪生态」**：
+- 开发分支为 `mengchong`。`6a155b3` 是首页前六阶段的基线。第七至十一阶段的实现、配置、回归测试与三份文档随本次更新一同提交。先运行 `git status -sb` 和 `git diff --stat` 核对改动，保护工作区和玩家存档。
+- [README](README.md)列出逐阶段成果。[制作清单](art-source/A5/杂货铺首页/制作清单.md)记录母版、落地细节和回归场景。[策划案](游戏策划案_猫咪整理屋.md)包含早期设想，具体数值、猫咪身份、关卡和解锁以当前代码为准。
+- `stress_test_v7.py` 和 `bg_manor_v7` 中的 v7 是历史命名。首页阶段号、工程版本、测试脚本名称分别维护。
 
-### 1. 营业玩法（60 关精选 + 61 关起无限程序化关卡）
-- **货架策略三消分拣**（`assets/scripts/gameplay/ShelfSortGame.ts`）：
-  - **🆕 局前「3 选 1 猫神经营祝福」**：第 2 关起开局免费挑选策略卡（狂欢大师/贵宾小费/黄金特供/温柔安抚/悠闲营业/开门大吉），让每局节奏与流派富有变化。
-  - **🆕 多元货架机制**：除胶带封印、调皮猫爪、可视化滚轮预告传送带外，新增 **「🎁 神秘猫爪盲盒（移动/同格变动拆开 +2🐟）」**、**「🔒 玻璃锁柜（打包 N 组弹开，内置防软锁保护）」**、**「✨ 黄金特供商品（消除 +10🐟 + 狂欢充能）」** 与 **「限时轮换庄园猫咪 VIP 连单系统（28s 耐心条 + 连单倍率递增）」**。
-  - 基础手感与防卡死：拖拽/点选移动、1~3 层景深压缩上浮、渐升木琴 Combo、🔥喵星狂欢 Fever、🔥连胜火焰开局瞬清、4 大道具（无损快照撤销、两阶段原子清除魔法打包、临时藤编筐、揭示盲盒的逗猫洗牌），货架满格自动脉冲提示救援道具。
-- **甜品/猫咖极速出餐连击**（`assets/scripts/gameplay/BistroRushGame.ts`）：
-  - L6 / L12 / L19 / L26 + 31 关起无限循环穿插；3 位庄园猫咪客人携 2~3 样订单与独立耐心条轮番到店；支持 **托盘单格点击撤回** + 上菜后 200ms 防误触保护；新增 **👑 黄金急单客人（+15🐟 + 随机掉道具）** 与 **隐藏美食组合套餐（☕抹茶拿铁下午茶 / 🍮鲜奶布丁套餐等 +5🐟）**；连击蓄满触发 **8 秒狂欢冻结全员耐心 + 每单额外 +5🐟**！
-- **空间严丝合缝装箱 + 隔柱与封箱仪式**（`assets/scripts/gameplay/PackingGame.ts`）：
-  - 6 套回溯算法验证 100% 可解的精选关卡（L4/L8/L13，及新增固定木质「隔柱」与 `❄️保温` 加分格的 L18/L23/L28）；轻点旋转 90°、绿/红吸附预览、冲突恢复回溯提示（完全避让隔柱）；全部拼满触发 **合盖 → 滑动/点击拉封箱胶带 → 盖下🐱猫爪认证贴纸** ASMR 封箱仪式！
-- **益智分层 4 工具 ASMR 彩蛋关**（`assets/scripts/gameplay/AsmrBonusGame.ts`）：
-  - 6 种模式：深度清洁橱窗（L11）、流浪猫洗护 SPA（L7）、快递拆箱组装（L3，独立美工刀/抛光巾图标、76px 胶带防误触矩形判定与专属抛光阶段）、手作猫爪蛋糕（L15/L30，完整 4 工具闭环含最终系丝带礼盒）、和风樱花温泉汤（L21）、魔法花房种植（L25）；各模式拥有独立精准引导文案。
+## 已确认的玩法与开发成果
 
-### 2. 12 大区域超大庄园大地图 & 极简清爽主界面（`assets/scripts/ui/ShopHomeView.ts`）
-- **🆕 12 大无缝连通房间（`4 列 × 3 层`，`2880 × 2760`，贴图 `bg_manor_v7.png`）**：
-  - 1F：焦糖烘焙坊 / 街角杂货铺 / 游乐花园 / **💐 鲜花暖房**；
-  - 2F：星空露台 / 午后猫咖馆 / 和风温泉屋 / **📚 魔法书屋**；
-  - 3F：**🎵 音乐琴房** / **🎨 奶油画室** / **🎬 星空影院** / **🔭 观星阁楼**。
-  - **老存档坐标安全迁移**：自动校验 `furniturePos` 是否在对应房间边界内，旧版 3×2 存档自动平滑迁移到 4×3 新坐标。
-- **🆕 极简清爽主界面 HUD（v6.6）**：主画面取消左右全部悬浮工具栏与冗余提示条，仅留顶栏 5 枚紧凑状态胶囊 + 3 枚轻盈聚合入口（`🎁活动中心` / `📍房间导览▾|🗺️全景` / `🌟扭蛋花圃`）+ 底部核心 CTA 与 3 大聚合底座（`🛋️装扮庄园` / `🐱猫咪乐园` / `🗺️选择关卡`）。
-- **60 件「一物一画」真 3 套造型家具（180 张定制贴图）+ 活体环境动效**：
-  - 覆盖 12 大区域，新增玫瑰花拱门、暖冬壁炉、奶油三角钢琴、实木画架、巨幕影院银幕、黄铜天文望远镜、星辉水晶池等 30 件家具 × 3 套差异造型（共 90 张新贴图）；
-  - 严格建筑景深排序（地毯底层 → Y 轴排序地板家具 → 吊灯/银幕顶层）+ 活体环境动效（壁炉/银幕/吊灯光晕、钢琴/留声机/黑胶飘音符、水晶池/花盆浴池水波涟漪等）。
-- **20 只独立自主行走、家具互动与社交猫咪 AI**（`assets/scripts/gameplay/CatAgent.ts`）+ **12 大区域开业剧情小剧场**：
-  - 新增 6 只专属猫咪（蔷薇/墨宝/音符/颜料/爆米花/星河），并支持在三角钢琴、天鹅绒椅、影院卡座、云朵月亮窝、水晶池等新家具上物理互动。
-- **🆕 12 区经济精准校准（v7.0）**：
-  - 60 件家具总造价精准校准为 **`64,665 🐟`**（Z1 杂货铺 `80~200🐟` → Z7 鲜花暖房 `980~1,200🐟` → Z12 观星阁楼 `2,180~2,620🐟`）；
-  - 60 关基础鱼干由 **`42🐟 → 136🐟`** 平滑递增，配合 12 区繁华加成 **`+20%/区`（`1.00x → 3.20x`）**、12 档里程碑宝箱（`100~1,600🐟`）、10 级繁华度称号与动态离线鱼干上限（`160 → 3,600🐟`），实测纯活跃推进平滑保持在 **`1.19 → 4.97 关/件家具`**，全程零数值断崖！
-- **房间硬装与长线系统**：每房间独立 4 套壁纸 + 4 套地板、🌟 星愿扭蛋机 & 6 款墙面限定挂饰、保连胜续关（广告/10💎）、📅 七日签到、⭐ 今日限定挑战、📸 一键拍立得打卡模式、🌱 魔法花圃、👑 猫咪头饰衣橱、🎨 4 套全庄园氛围滤镜、双段 Lo-fi/Rush BGM 与 4 套章节营业皮肤。
+### 杂货铺首页
 
----
+| 阶段 | 已实现的内容 | 后续修改要保留的行为 |
+|---|---|---|
+| 1–2 | 手绘近景、奶糖、资源栏、导航与开始营业，地毯选款、施工、云朵入住 | 新档能看懂鱼干缺口。已跳过首装引导的旧档不被强制打断 |
+| 3–5 | 绿植、爬架、吊灯、展示架、四猫构图、贴贴、跳跃、玩球、睡眠及光影反馈 | 家具和猫咪的层次、脚底接触点、头饰、心愿与触控区域随画面同步 |
+| 6 | 按实际持有家具布局，支持非顺序建造、三款混搭、自由摆设、撤销、恢复推荐布局及独立墙地 | 购买顺序不限制布局。家具位置与猫咪解锁分开判断 |
+| 7 | 经营目标跳过已完成项，显示余额、花费和差额。鱼干、钻石、繁华等级可查看说明，木牌切区、全景缩放 | 活动分页只提醒可领取奖励。可建提示检查区域、持有和余额。扭蛋次数与成熟盆数分开显示。签到展示与实际发放共用配置 |
+| 8 | 奶糖、云朵自主拜访家具、双猫传球与问候，花卷和蓝莓按家具调整动作。心愿显示收益及好感进度 | 探索不打断入住、贴贴或跳跃。待机动画不写档，拖动结束不误领心愿 |
+| 9 | 轻点家具打开快捷栏，长按约 0.45 秒后拖动，三款实景预览，单件归位与编辑撤销 | 预览与正式存档分离。固定家具不能拖走。中断、双指接管和取消不误保存 |
+| 10 | 统一装扮庄园、猫咪乐园、活动中心、扭蛋花圃、设置及关联弹窗的外框、分页、卡片和提示 | 奖励、锁定条件、种植目标和选中态与存档一致，长文字可读，关闭后回到正确界面 |
+| 11 | 精简引擎、延迟创建屏外家具和锁区遮罩、按需加载访客动作与出餐音乐 | 保持绘制顺序。屏外访客继续决策与移动。返回近景恢复家具和提示，迟到的音乐回调不覆盖当前曲目 |
 
-## 二、核心目录与脚本索引
+**经营目标与入住。** 初始收银台和奶糖已在店。默认推荐依次为猫爪地毯（80 鱼干，迎接云朵）、森系大盆栽（105）、梦幻猫爬架（135）、第 7 关洗护迎接花卷、暖光吊灯（165）、原木展示架（200，迎接蓝莓）。前三件齐备且花卷尚未入住时，目标可引导前往洗护或当前已开放关卡。建造爬架本身不会解锁花卷。杂货铺家具齐全后收起常驻卡，装扮目录仍可提示待办，切到已开放新区可查看当地目标。
 
-| 路径 | 职责 |
-| :--- | :--- |
-| `CozyCatTidy/assets/scenes/Main.scene` | 极简入口场景（Canvas 挂载 `GameApp`，Camera 渲染 `UI_2D\|UI_3D\|DEFAULT`） |
-| `CozyCatTidy/assets/scripts/GameApp.ts` | 主控制器（全端 `SHOW_ALL` 自适应、场景切换、通关/失败/离线/模拟激励广告弹窗） |
-| `CozyCatTidy/assets/scripts/core/Types.ts` | 全部接口与数据结构 |
-| `CozyCatTidy/assets/scripts/core/GameConfig.ts` | 6 区域、30 家具、14 猫咪、6 头饰、4 氛围、4 作物、30 关+无限关卡、任务与宝箱数值 |
-| `CozyCatTidy/assets/scripts/core/SaveManager.ts` | `localStorage` 持久化存档、经济与花圃/衣橱/连胜/任务状态机 |
-| `CozyCatTidy/assets/scripts/core/AssetManager.ts` | `SpriteFrame` 加载与 `ImageAsset` 安全回退缓存 |
-| `CozyCatTidy/assets/scripts/core/AudioManager.ts` | 19 段高保真 ASMR 拟音与 Lo-fi BGM（含纯 ASMR 模式与连击音阶） |
-| `CozyCatTidy/assets/scripts/ui/UIHelper.ts` | 奶油手绘风圆角面板、按钮、飘字、粒子、动态小手引导（全部强制 `UI_2D` 层） |
-| `CozyCatTidy/assets/scripts/ui/ShopHomeView.ts` | 6 区域可漫游缩放庄园、建造动画、花圃/衣橱/氛围/图鉴/任务/宝箱/30关弹窗 |
-| `CozyCatTidy/assets/scripts/gameplay/CatAgent.ts` | 独立自主行走猫咪 AI 状态机 |
-| `CozyCatTidy/assets/scripts/gameplay/ShelfSortGame.ts` | 货架策略分拣主玩法（含祝福/盲盒/锁柜/黄金商品/限时VIP连单） |
-| `CozyCatTidy/assets/scripts/gameplay/BistroRushGame.ts` | 甜品/猫咖极速出餐连击主玩法 |
-| `CozyCatTidy/assets/scripts/gameplay/PackingGame.ts` | 空间隔柱严丝合缝装箱 + 封箱胶带猫爪贴纸仪式 |
-| `CozyCatTidy/assets/scripts/gameplay/AsmrBonusGame.ts` | 益智分层 4 工具 ASMR 彩蛋玩法 |
-| `tools/generate_assets.py` & `generate_manor_assets.py` & `generate_v3_assets.py` | 4x 超采样 PIL 美术与 WAV ASMR 拟音生成脚本 |
-| `tools/stress_test_logic.py` & `stress_test_v3.py` | 1,000 局货架 + 300 局装箱 + 资产完整性 + 经济曲线自动化压测 |
+**装修与存档。** 存档键为 `cozy_cat_tidy_save_v3`。`SaveManager.load` 合并旧字段与默认值，`firstRugGuideSkipped` 缺失时按回访处理。读取位置时采用房间边界校验和杂货铺高度换算，异常坐标回退显示，避免打开首页就重写存档。`ShopStylePreview` 仅在确认有效变更后应用。`ShopEdits` 最多保留本次摆设的 40 条位置或造型记录。恢复推荐布局只清除杂货铺已拥有家具的自定义位置，保留造型、墙地、其他区域、奖励与解锁。
 
----
+### 庄园与营业
 
-## 三、开发、构建与踩坑注意事项（新窗口必读）
+- 庄园世界为 2880 × 2760，4 列 × 3 层。由左至右，底层为烘焙坊、杂货铺、游乐花园、鲜花暖房，中层为星空露台、猫咖馆、温泉屋、魔法书屋，上层为音乐琴房、奶油画室、星空影院、观星阁楼。按累计家具件数开放，首个新区需要 4 件。
+- 60 件家具各有奶油原木、甜心公主、森系星夜 3 款。另有每房间 4 款墙纸与 4 款地板、6 款墙面挂饰、4 套全庄园滤镜、20 只猫、6 顶头饰、12 幕开业剧场。保留七日签到、挑战、任务、宝箱、花圃和拍立得。
+- 家具配置总价 64,665 鱼干。每多开放一区，通关收益倍率增加 0.2，范围 1.0–3.2。离线鱼干上限随开放区域数从 160 增至 3,600。繁华等级、开放区域数和营业关卡进度是不同指标。
+- 固定关卡 1–60，61 起由 `getLevelConfig` 生成无限关。关卡 15 涉及首章庆典，需区分直达、补齐前序关、首次完成和重玩。重复进入不能重复发首章奖励。
 
-1. **Cocos 3.8.8 命令行无头构建（Windows PowerShell，需 `BypassSandbox: true`）**：
-   ```powershell
-   $p = Start-Process -FilePath "C:\ProgramData\cocos\editors\Creator\3.8.8\CocosCreator.exe" -ArgumentList '--project', 'd:\work\yutou\CozyCatTidy', '--build', 'configPath=d:\work\yutou\CozyCatTidy\build-config-web.json' -Wait -PassThru -RedirectStandardOutput "d:\work\yutou\cocos_out.log" -RedirectStandardError "d:\work\yutou\cocos_err.log"; Write-Host "ExitCode:" $p.ExitCode
-   ```
-   - `ExitCode: 36` 表示构建成功（产物输出到 `d:\work\yutou\CozyCatTidy\build\web-mobile`）。
-2. **本地预览服务（需 `BypassSandbox: true` 且 `IsDaemon: true`）**：
-   ```powershell
-   python -m http.server 8088 --directory "d:\work\yutou\CozyCatTidy\build\web-mobile"
-   ```
-3. **关键 Cocos 3.8.8 踩坑防回归红线**：
-   - **所有动态 UI 节点**必须使用 `createUINode` 设置 `Layers.Enum.UI_2D`，否则会被相机剔除不可见；
-   - **所有注册 `TOUCH_*` 事件的节点**必须先调用 `ensureUITransform(node, w, h)`，否则 Cocos `PointerEventDispatcher` 会报 `Cannot read properties of null (reading 'cameraPriority')` 导致全屏触摸卡死；
-   - **货架三消批量删除**必须采用“先全部置 `null` → 再统一后排上浮 `promoteBackLayersCleanly` → 最后链式消除”的两阶段原子操作，严禁循环内边删边上浮导致孤品残留；
-   - **圆角 `Graphics.roundRect`** 半径必须限制 `<= h * 0.46` 并设置 `LineJoin.ROUND`，防止两侧出现描边尖刺。
-4. **自动化压测命令**：`python d:\work\yutou\tools\stress_test_v7.py`（验证 12 区、180 家具贴图、20 猫咪、60 关、12 套装箱精确覆盖与 12 区经济曲线）
+| 营业玩法 | 实现与回归关注点 |
+|---|---|
+| 货架分拣 · 25 关 | 祝福、胶带、盲盒、玻璃锁柜、黄金商品、传送带、VIP 连单、狂欢和四种道具。批量消除先统一置空，再上浮后排，最后处理连锁，避免遗留孤品 |
+| 甜品出餐 · 10 关 | 三位客人、托盘撤回、黄金急单、隐藏套餐、连续出餐与狂欢冻结。关注重复上菜、超时及返回首页后的音乐 |
+| 空间装箱 · 12 关 | 旋转、吸附、隔柱、保温格、回溯提示、胶带封箱和猫爪贴纸。关卡分别为 4、8、13、18、23、28、33、38、43、48、53、58 |
+| ASMR · 13 关 | 拆箱、洗护、清洁、蛋糕、温泉、种植六类。关注工具顺序、连续滑动、第 7 关花卷入住、第 15 与 30 关蛋糕及结算 |
 
----
+## 代码索引
 
-## 四、后续推荐迭代方向
-1. **接入微信/抖音小游戏平台 SDK**：将 `GameApp.ts` 中的 `showSimulatedAdModal` 替换为真实 `wx/tt.createRewardedVideoAd`，接入排行榜与好友分享裂变，并构建 `wechatgame` / `bytedance-mini-game` 包。
-2. **深化猫咪互动与剧情事件**：增加猫咪专属小故事/对话气泡事件、猫咪之间相遇打招呼/追逐玩耍互动、以及“家具互动动画”（猫跳上猫爬架顶层、泡进温泉池冒热气、躺上吊篮秋千摇晃）。
-3. **ASMR 拆箱与清洗细节再升级**：为 L3 拆箱增加独立工具图标（美工刀/木蜡/抛光布）并加大 4 条胶带垂直间距防止相邻误触；增加更多家具污渍种类与自定义清洁关卡。
-4. **商业化与运营活动模块**：七日签到、限定主题通行证（Battle Pass）、限时节日装修活动与一键拍立得分享截图。
+以下脚本路径均相对 [CozyCatTidy/assets/scripts](CozyCatTidy/assets/scripts/)。
+
+| 入口 | 主要职责 |
+|---|---|
+| `GameApp.ts`、`ui/MobileLayout.ts` | `Main.scene` 入口、视图切换、返回前台重排、切后台取消手势、窗口与安全区、微信菜单胶囊回退、离线收益、模拟广告 |
+| `core/GameConfig.ts`、`core/Types.ts` | 区域、家具、关卡、入住、收益、签到与共享数据类型 |
+| `core/SaveManager.ts` | 本地存档、货币、活动领取、花圃成长、家具位置与款式、猫咪好感 |
+| `ui/ShopHomeView.ts` | 庄园相机、首页 HUD、施工与目标、手势和弹窗。`refreshRooms`、`refreshScenery`、`refreshVisitor` 控制视口内外的显示 |
+| `ui/FurnishedShop.ts` | `layoutShop`、`shopPosition`、爬架停靠点、展示架高度、造型草稿和编辑历史 |
+| `ui/ShopMotion.ts`、`gameplay/CatAgent.ts` | 近景动作时序、家具探索与互动、访客漫步、心愿、头饰、动作贴图加载 |
+| `ui/UIHelper.ts`、`ui/CakeParty.ts` | UI 层级、布局回调、手势热区、按钮与特效、首章庆典 |
+| `core/AssetManager.ts`、`core/AudioManager.ts` | 合并同路径贴图加载、保留相邻视图缓存、音效与音乐切换、纯 ASMR |
+| `gameplay/ShelfSortGame.ts`、`gameplay/BistroRushGame.ts`、`gameplay/PackingGame.ts`、`gameplay/AsmrBonusGame.ts` | 货架、出餐、装箱和 ASMR 的操作与结算 |
+| [engine.json](CozyCatTidy/settings/v2/packages/engine.json) | Creator 3.8.8 的 `modules.configs.defaultConfig`。核对构建日志里的 `includeModules`，防止回退到全模块打包 |
+
+动态界面沿用 `createUINode` 和 `UI_2D`。注册触摸事件前确保节点有 `UITransform`，使用 `touchTarget` 时检查相邻区域。圆角绘制沿用 `drawRoundedPanel` 的半径限制与圆角连接。修改布局或动效前先看[手机端适配规范](art-source/美术规范与替换顺序.md#微信小游戏手机端适配规范)。
+
+## 构建与回归
+
+### 可从源码运行的检查
+
+在仓库根目录运行。先用 Creator 打开工程生成 `temp/tsconfig.cocos.json`。以下为 Windows PowerShell 示例，按实际安装位置调整 `$creator`。Web 构建输出在 `CozyCatTidy/build/web-mobile/`。
+
+```powershell
+$creator = 'C:/ProgramData/cocos/editors/Creator/3.8.8/CocosCreator.exe'
+$project = (Resolve-Path ./CozyCatTidy).Path
+$env:TYPESCRIPT_PATH = Join-Path (Split-Path $creator) 'resources/app.asar.unpacked/node_modules/typescript'
+node "$env:TYPESCRIPT_PATH/bin/tsc" -p $project --noEmit --skipLibCheck --lib es2020,dom
+if ($LASTEXITCODE) { throw 'TypeScript 检查失败' }
+foreach ($test in Get-ChildItem ./tools/regression*.cjs) {
+    node $test.FullName
+    if ($LASTEXITCODE) { throw $test.Name }
+}
+python tools/stress_test_v7.py
+if ($LASTEXITCODE) { throw '压力测试失败' }
+```
+
+```powershell
+$argsBuild = "--project `"$project`" --build `"configPath=$project/build-config-web.json`""
+$build = Start-Process -FilePath $creator -ArgumentList $argsBuild -WindowStyle Hidden -Wait -PassThru
+$build.ExitCode
+```
+
+本次 Creator 3.8.8 成功构建退出码为 `36`，同时检查完成日志和产物。预览普通 Web 构建可在仓库根目录执行 `python -m http.server 8088 --bind 127.0.0.1 --directory CozyCatTidy/build/web-mobile`。该入口使用普通游戏存档，测试不同进度时优先使用隔离试玩档。
+
+### 本次工作区专用产物
+
+以下路径位于 Git 忽略的 `CozyCatTidy/build/` 下。克隆仓库或清理构建缓存后可能不存在。普通 Web 构建不会生成多档试玩器或微信资源拆分目录。
+
+| 相对该目录的路径 | 用途 |
+|---|---|
+| `preview11.cjs` | 独立试玩器和本机资源服务。若进程已停止且产物仍在，从仓库根目录执行 `node CozyCatTidy/build/preview11.cjs`，访问 [127.0.0.1:18767](http://127.0.0.1:18767/) |
+| `check/CozyCatTidy/build/stage10/`、`stage11/`（同级） | 两次 Web Mobile 对照构建。默认试玩为第十一阶段满装四猫，侧栏可换档或另开新档 |
+| `check/CozyCatTidy/build/stage11-wx/` | Creator 的 `wechatgame` 原始输出。`remote/resources/` 是本次另行整理的本机资源副本 |
+| `check/CozyCatTidy/build/stage11-wechat-local/` | 供后续微信开发者工具导入的本机调试目录，使用游客配置、竖屏和本机资源服务 |
+
+**微信构建边界。** 本轮在隔离工程使用 `build-config-11-wx.json` 构建。Creator 原始输出仍把资源放在 `assets/resources/`。随后单独制作调试目录，把资源入口脚本留在 `src/bundle-scripts/resources/index.js`，在 `src/settings.json` 将 `resources` 列入 `assets.remoteBundles`，通过 [本机资源清单](http://127.0.0.1:18767/remote/resources/config.json)加载其余文件。重建时先确认清单的 `paths` 非空、脚本位置正确、文件内容与源包一致。调试目录约 2.15 MiB，资源约 52.50 MiB，均为磁盘文件统计。微信工具内的包体分析、资源下载和运行尚待验证。
+
+`127.0.0.1` 在手机上指向手机自身。真机验证前需准备设备可访问且获准使用的测试资源地址、适用的小游戏身份与调试条件。保持本机服务仅监听回环地址。当前没有上传资源、发布或部署。
+
+## 第十一阶段验收记录
+
+| 环境 | 结果与边界 |
+|---|---|
+| 静态与自动化 | TypeScript、5 个 `regression*.cjs`、`stress_test_v7.py` 和 `git diff --check` 通过。Node 脚本使用引擎替身和合成存档，安全区与胶囊为模拟输入 |
+| Web Mobile · 内置浏览器 | 393 × 852、360 × 640 竖屏。校验新档、满装四猫、全庄园 20 猫、全景与锁区、家具预览取消、烘焙坊建造和布丁入住。实操第 6 关连续出餐、第 14 关撕封条、第 28 关拖放，抽查第 7、15、30 关场景与切换。没有逐关完整通关 |
+| 用户本地预览 | 第一至十一阶段逐阶段确认通过，保留当前手绘首页和玩法基线 |
+| 微信构建 | 构建完成。已核对竖屏配置、入口脚本、拆分资源一致性和本机清单 HTTP 200 |
+| 微信开发者工具 | **待验**。本轮未安装或启动开发者工具，未验证导入、编译、平台网络与生命周期 |
+| 微信真机 | **待验**。iOS、Android 及低性能设备未实测，触控、音频、内存、帧率和冷启动均需单独记录 |
+
+[家具与首页回归](tools/regression_furniture_reload.cjs)覆盖旧档读取、32 种购买组合、729 种造型组合、目标与七日实际发放、动作与心愿、取消和撤销、屏外延迟创建、全景标记及出餐音乐异步返回。其余脚本覆盖出餐、ASMR、计时、道具、货架连锁、存档迁移和庆典条件。[压力测试](tools/stress_test_v7.py)检查资产、区域坐标、关卡、12 套装箱精确覆盖及经济模拟。
+
+### Web 性能对照
+
+同一台电脑的内置浏览器，393 × 852，60 件家具、20 只猫的独立档，观察杂货铺近景。取一组同场景采样，绘制统计窗口为开始计数后第 3 至 5.5 秒。资源统计截至第 5.5 秒，包含加载期间的资源请求。
+
+| 指标 | 第十阶段 | 第十一阶段 |
+|---|---:|---:|
+| Web `cocos-js/` 目录大小 | 4.96 MiB | 1.54 MiB |
+| 每帧 WebGL 绘制调用中位数 | 202 | 98 |
+| 采样期资源请求数 | 699 | 366 |
+| 资源响应体合计（`encodedBodySize`） | 25.77 MiB | 14.56 MiB |
+
+本机保留两份构建时，可用 `/?case=9&bench=10&qa=before` 与 `/?case=9&bench=11&qa=after` 对照。每轮换用未使用的 `qa` 值，保持同一视口、前台静置，等侧栏出现统计值后再操作。样本仅反映该 Web 场景，不能推算手机帧率、耗电、峰值内存或微信冷启动时间。
+
+**待排查。** 内置浏览器曾记录 `MutationObserver.observe` 参数不是 `Node` 的异常。尚未定位来源，未观察到上述操作受阻。复测时记录发生环境和调用栈。
+
+## 后续路线
+
+优先完成第十一阶段剩余验收。以下为建议顺序，尚未启动新的功能阶段。
+
+| 顺序 | 工作 | 完成依据 |
+|---|---|---|
+| 1 · 微信开发者工具 | 导入调试目录，核对资源请求、小游戏启动、包体、不同屏幕比例、菜单胶囊、底部手势区、触点和前后台返回 | 记录工具与基础库版本、窗口和问题复现步骤。确认首屏资源齐全、无阻塞，返回后布局和触控正常 |
+| 2 · 微信真机 | 准备可达资源后，在 iOS、Android 和至少一台低性能设备上测冷启动、全景往返、20 猫压力场景、长按与双指接管、音频、断后台再进入和重启读档 | 分机型记录系统与微信版本、可用窗口、加载时间、帧率、内存和触控结果。重点复验 6、7、14、15、28、30 关 |
+| 3 · 修复和复验 | 优先处理白屏、资源失败、进度或奖励异常、误触和卡顿，按实测定位性能热点 | 同机同档复验，保留前十一阶段视觉与手势行为，补必要回归，记录仍未覆盖项 |
+| 4 · 下一轮产品评审 | 设备验收后，再评估其他庄园区域的手绘细化、关卡体验和平台能力。真实激励广告、分享等需单独明确范围 | 先确定优先场景与验收条件，再决定是否进入开发。提交、推送、部署及发布另行确认 |

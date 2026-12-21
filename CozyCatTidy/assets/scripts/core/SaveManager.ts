@@ -29,6 +29,7 @@ function completedFirstStage(levels: number[]): boolean {
 }
 
 export class SaveManager {
+    public static readonly spinCost = 3;
     private static _instance: SaveManager | null = null;
     public data: SaveData;
 
@@ -571,8 +572,8 @@ export class SaveManager {
         desc?: string;
         wallDecorId?: string;
     } {
-        if (this.data.stars < 3) return { ok: false };
-        this.data.stars -= 3;
+        if (this.data.stars < SaveManager.spinCost) return { ok: false };
+        this.data.stars -= SaveManager.spinCost;
         this.data.totalGachaSpins += 1;
 
         const unownedWall = WALL_DECORS.filter(w => this.data.ownedWallDecor.indexOf(w.id) === -1);

@@ -158,3 +158,339 @@ for (const [w, h, top, bottom] of [[360,640,0,0], [390,844,0,0], [393,852,0,0], 
     }
 }
 console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsule and bottom insets');
+
+// Stage 7: run the same goal actions and reward calculations as the live HUD.
+{
+    const home = Object.create(ShopHomeView.prototype);
+    const manager = SaveManager.instance;
+    const d = manager.data = manager.createDefault();
+    const { SEVEN_DAY_REWARDS, getTodayDateKey } = modules.GameConfig;
+    let action;
+    home.cbs = { onPlayLevel: id => action = id };
+    home.openQuickRenovateModal = f => action = f.id;
+    const goal = () => home.shopGoal();
+    assert.match(goal().detail, /50.*80.*30/);
+    d.fish = 1000;
+    assert(!home.nextPiece('bakery'));
+    for (const id of ['furn_rug','furn_plant','furn_cat_tree']) {
+        goal().run();
+        assert.equal(action, id);
+        assert(manager.buyFurniture(id).ok);
+        assert(!home.canBuild(FURNITURE_LIST.find(f => f.id === id)));
+    }
+    assert(home.nextPiece('bakery'));
+    assert.equal(goal().key, 'spa');
+    for (const n of [4, 7, 12]) {
+        d.maxUnlockedLevel = n;
+        goal().run();
+        assert.equal(action, Math.min(n, 7));
+    }
+    manager.unlockCat('cat_calico');
+    assert.equal(goal().key, 'furn_lamp');
+    assert(manager.buyFurniture('furn_shelf').ok);
+    assert.equal(goal().key, 'furn_lamp');
+    assert(manager.buyFurniture('furn_lamp').ok);
+    assert(!goal());
+    home.activeZone = 'shop';
+    d.unlockedCats = d.unlockedCats.filter(id => id !== 'cat_calico');
+    assert.equal(goal().key, 'spa');
+    assert(!home.currentGoal(), 'A furnished room stays clear even if adoption is pending');
+    home.activeZone = 'bakery';
+    assert.equal(home.currentGoal().key, home.nextPiece('bakery').id);
+    assert.deepEqual(home.rewardTabs(), ['checkin','tasks','chests']);
+    d.lastCheckInDate = getTodayDateKey();
+    assert.deepEqual(home.rewardTabs(), ['tasks','chests']);
+    manager.claimTask('task_furn_4');
+    manager.claimMilestoneChest('chest_4');
+    assert.deepEqual(home.rewardTabs(), []);
+    for (const r of SEVEN_DAY_REWARDS) {
+        const data = manager.data = manager.createDefault();
+        data.checkInDaysClaimed = r.day - 1;
+        const before = JSON.parse(JSON.stringify(data));
+        const got = manager.claimTodayCheckIn();
+        assert.equal(got, r);
+        const text = home.rewardLines(got).join(' ');
+        for (const [key,name] of [['fish','鱼干'],['gems','钻石'],['stars','星星']]) {
+            const delta = data[key] - before[key];
+            assert.equal(delta, r[key]);
+            if (delta) assert(text.includes(name + ' +' + delta));
+        }
+        if (r.prop) assert(text.includes('×' + (data.props[r.prop] - before.props[r.prop])));
+        if (r.freeFinish) assert(text.includes('樱粉') && data.roomWallStyle.shop === r.freeFinish.styleId);
+        assert.equal(manager.claimTodayCheckIn(), null);
+        assert.equal(home.spins, Math.floor(data.stars / 3));
+    }
+    console.log('PASS stage 7: next actions, out-of-order, level gate, full shop, alerts, seven actual grants');
+}
+
+// Stage 8: use real motion scheduling and coordinates, with a minimal drawing double.
+{
+    const { ShopMotion } = modules.ShopMotion;
+    const before = writes;
+    const point = () => ({
+        position: {}, scale: { x: 1 }, active: true,
+        setPosition(x,y) { this.position = {x,y}; },
+        setScale(x) { this.scale.x = x; },
+        getChildByName() { return this.wish; },
+        getComponent() { return { height: this.height }; },
+    });
+    // Only the drawn hearts need tween/graphics methods in this simulation.
+    const chain = new Proxy({}, {get: () => () => chain});
+    Object.assign(modules.cc, {Color: class {}, Vec3: class {}, tween: () => chain});
+    modules.UIHelper.createUINode = () => ({...point(), addComponent: () => chain});
+    const actor = id => ({
+        id, node: point(), warm() {}, swish() {},
+        pose(key,x,y,w,h,angle,flip,airborne) {
+            assert([x,y,w,h].every(Number.isFinite));
+            this.key = key;
+            this.node.setPosition(x,y);
+            this.node.height = h;
+            if (this.node.wish) this.node.wish.active = !airborne;
+        },
+    });
+    for (const height of [695, 902]) for (const mode of ['solo','left','right','shelf','tree']) {
+        const paired = mode !== 'solo';
+        const motion = new ShopMotion({});
+        const cats = motion.residents;
+        cats.cat_orange = actor('cat_orange');
+        motion.register = point();
+        if (paired) {
+            cats.cat_ragdoll = actor('cat_ragdoll');
+            motion.spool = point();
+            motion.strand = point();
+            cats.cat_orange.node.wish = point();
+            cats.cat_ragdoll.node.wish = point();
+        }
+        if (mode === 'left' || mode === 'right') motion.leaves = point();
+        if (mode === 'shelf') motion.hasShelf = true;
+        if (mode === 'tree') motion.treeStyle = 2;
+        const slots = layoutShop(0, 0, height, {
+            ownedFurniture: ['furn_counter','furn_rug','furn_plant','furn_shelf','furn_cat_tree'],
+            unlockedCats: Object.keys(cats), furnitureStyleIndex: {furn_cat_tree:2},
+            furniturePos: mode === 'right' ? {furn_plant:{x:289,y:-height*.81,shopHeight:height}} : {},
+        });
+        const visitor = mode === 'right' || mode === 'shelf' ? 'cat_ragdoll' : 'cat_orange';
+        const expected = {solo:'furn_counter',left:'furn_plant',right:'furn_plant',shelf:'furn_shelf',tree:'furn_cat_tree'};
+        let walked = false, answered = false, passed = false, switched = false;
+        for (let i=0; i<500; i++) {
+            motion.update(1/25, slots);
+            if (motion.visit && motion.visit.start > 9) {
+                assert.equal(motion.visit.stop, "furn_counter");
+                switched = true;
+            } else if (motion.visit) {
+                assert.equal(motion.visit.stop,expected[mode]);
+                assert.equal(motion.visit.id,visitor);
+                walked ||= cats[visitor].key.startsWith('step');
+                const partner = visitor === 'cat_orange' ? cats.cat_ragdoll : cats.cat_orange;
+                answered ||= !!partner && partner.key.endsWith('Hi');
+            }
+            if (i===219) {
+                assert(!motion.visit);
+                assert(Math.abs(cats[visitor].node.position.x-slots[visitor].x)<1);
+            }
+            if (paired) {
+                passed ||= motion.spool.position.x < 0;
+                for (const cat of Object.values(cats)) {
+                    const n = cat.node;
+                    assert(Math.abs(n.position.x+n.wish.position.x) <= 268.01);
+                }
+            }
+        }
+        assert(walked && switched);
+        if (paired) assert(answered && passed);
+    }
+    assert.equal(writes,before,'Idle exploration must not grant rewards or write saves');
+    console.log('PASS stage 8: solo, moved plant, shelf, tree, return greeting, yarn relay, wish bounds, no idle writes');
+}
+
+// Stage 9: render drafts against a separate style map, including old profiles without a style key.
+{
+    const { ShopStylePreview } = modules.FurnishedShop;
+    const before = writes;
+    for (const f of FURNITURE_LIST.filter(f => f.zone === 'shop')) {
+        const data = structuredClone(profile);
+        data.furniturePos = { furn_plant:{x:-475,y:-1130,shopHeight:830}, furn_rug:{x:-360,y:-1210,shopHeight:830} };
+        const original = structuredClone(data);
+        const edits = new ShopEdits();
+        const draft = new ShopStylePreview(f, data);
+        assert(!draft.apply(data, edits));
+        for (const index of [1,2,0,2]) {
+            draft.index = index;
+            const view = draft.layoutData(data);
+            assert.equal(view.furnitureStyleIndex[f.id], index);
+            for (const height of [695, 902]) {
+                const output = layoutShop(-360,-469,height,view);
+                assert(Number.isFinite(output[f.id].x));
+                assert.deepEqual(data, original);
+            }
+        }
+        assert(!edits.canUndo);
+        assert(draft.apply(data, edits));
+        assert.equal(data.furnitureStyleIndex[f.id], 2);
+        assert(!draft.apply(data, edits));
+        assert(edits.reset(data, 'furn_plant'));
+        assert(!data.furniturePos.furn_plant);
+        assert.deepEqual(data.furniturePos.furn_rug,original.furniturePos.furn_rug);
+        assert.equal(data.furnitureStyleIndex[f.id], 2);
+        assert(edits.undo(data) && edits.undo(data));
+        assert.deepEqual(data, original);
+        assert(!edits.canUndo);
+        data.ownedFurniture = [];
+        assert(!draft.apply(data, edits));
+    }
+    assert.equal(writes,before);
+    console.log('PASS stage 9: six drafts, three styles, no preview writes, apply once, single-piece reset and undo');
+}
+
+// Feed the actual piece and map handlers one pointer stream. Only input, graphics and audio are doubles.
+{
+    const events = {TOUCH_START:'down', TOUCH_MOVE:'move', TOUCH_END:'up', TOUCH_CANCEL:'cancel', MOUSE_WHEEL:'wheel'};
+    const V = class {
+        constructor(x=0,y=0) { this.x=x; this.y=y; }
+        clone() { return new V(this.x,this.y); }
+        set(v) { this.x=v.x; this.y=v.y; }
+        subtract(v) { this.x-=v.x; this.y-=v.y; return this; }
+        length() { return Math.hypot(this.x,this.y); }
+        static distance(a,b) { return a.clone().subtract(b).length(); }
+    };
+    Object.assign(modules.cc,{Node:{EventType:events}, Tween:{stopAllByTarget(){}}, Vec2:V, Vec3:V});
+    modules.AudioManager.AudioManager = {instance:{playSfx(){}}};
+    Object.assign(modules.UIHelper,{gestureDistance:n=>n*2, spawnSparkles(){}});
+    const manager = SaveManager.instance;
+    const fixed = FURNITURE_LIST.find(f=>f.id==='furn_lamp');
+    function simulate(piece, action) {
+        manager.data = structuredClone(profile);
+        const old = structuredClone(manager.data);
+        const count = writes;
+        const home = Object.create(ShopHomeView.prototype);
+        const emitter = () => ({on(name,fn){this[name]=fn;},isValid:true});
+        const slots = layoutShop(-360,-469,810,manager.data);
+        const a = slots[piece.id];
+        const node = Object.assign(emitter(),{position:new V(a.x,a.y),setPosition(x,y){
+            this.position = typeof x==='number' ? new V(x,y) : x.clone();
+        }});
+        let edit, preview, menu;
+        Object.assign(home,{activeTouches:new Map(),panStart:new V(),catAgents:[],mapViewport:emitter(),
+            mapWorld:{scale:{x:1}}, mapCatLayer:{active:true},modalLayer:{children:[]},shopSlots:slots,
+            safeHalf:644,headerHeight:190,playHeight:135,dockHeight:130,guideHeight:112,
+            refreshRooms(){},selectShopPiece(){},showQuickDock(f,held){menu=held?'held':'tap';},
+            setDecorEditMode(on,f,history){edit=history;},previewStyle(f){preview=f;}});
+        home.bindMapPan();
+        home.bindShopPiece(piece,node);
+        function send(name,x=0,id=1) {
+            const e = {getID:()=>id,getUILocation:()=>new V(x,0)};
+            node[name](e);
+            if (!e.propagationStopped) home.mapViewport[name](e);
+        }
+        send('down');
+        if(action==='tap') {
+            send('up');
+            assert.equal(menu,'tap');
+        } else {
+            for(let i=0;i<10;i++) home.update(.05);
+            assert.equal(menu,'held');
+            assert(!home.mapCatLayer.active);
+            send('move',100);
+            if (piece.draggable) assert(node.position.x>a.x);
+            else assert.equal(node.position.x,a.x);
+            if(action==='interrupt') home.cancelGesture();
+            if(action==='pinch') {
+                send('down',160,2);
+                assert.equal(home.pinchStartDist,60);
+            }
+            send(action==='cancel'?'cancel':'up',100);
+            assert(home.mapCatLayer.active);
+        }
+        if(action==='drag') {
+            assert.equal(writes,count+1);
+            assert.equal(manager.data.furniturePos[piece.id].x, Math.round(node.position.x));
+            assert(edit.undo(manager.data));
+            // A committed move updates the save timestamp. Cancellation must leave it untouched.
+            assert(manager.data.lastOnlineTimestamp >= old.lastOnlineTimestamp);
+            old.lastOnlineTimestamp = JSON.parse(raw).lastOnlineTimestamp;
+        } else {
+            assert.equal(writes,count);
+            assert(!edit);
+            assert.equal(node.position.x,a.x);
+            assert.equal(preview,action==='fixed'?piece:undefined);
+        }
+        assert.deepEqual(manager.data,old);
+        assert(!home.shopPress);
+    }
+    for(const action of ['tap','cancel','interrupt','pinch','drag']) simulate(plant,action);
+    simulate(fixed,'fixed');
+    console.log('PASS stage 9 input: tap, hold-drag, single save, undo, cancel, interruption, pinch takeover and fixed furniture');
+}
+
+// Stage 11: camera changes only affect drawing, never ownership, depth order or rewards.
+{
+    const count = writes;
+    const home = Object.create(ShopHomeView.prototype);
+    const loads = [];
+    home.scenery = [0, 720, -720].map(x => ({
+        x, y: 0, root: {}, marker: x === -720, mount: () => loads.push(x),
+    }));
+    const roots = home.scenery.map(item => item.root);
+    const pan = (center, overview) => {
+        home.shopOverview = overview;
+        home.nearCamera = x => overview || Math.abs(x - center) < 500;
+        home.refreshScenery();
+        return roots.map(root => root.active);
+    };
+    assert.deepEqual(pan(0, false), [true, false, false]);
+    assert.deepEqual(loads, [0]);
+    assert.deepEqual(pan(0, true), [true, true, false]);
+    assert.deepEqual(pan(-720, false), [false, false, true]);
+    assert.deepEqual(pan(0, false), [true, false, false]);
+    assert.deepEqual(loads, [0, 720, -720]);
+    assert.deepEqual(home.scenery.map(item => item.root), roots);
+    const { CatAgent } = load('gameplay/CatAgent');
+    const visitor = Object.create(CatAgent.prototype);
+    const frames = [];
+    modules.AssetManager.AssetManager = {loadSpriteFrame: path => frames.push(path)};
+    Object.assign(visitor, {node: {position:{x:720,y:0}}, def: modules.GameConfig.CATS[4]});
+    home.refreshVisitor(visitor);
+    assert(!visitor.node.active && !frames.length);
+    pan(720, false);
+    home.refreshVisitor(visitor);
+    const loaded = frames.length;
+    assert(visitor.node.active && loaded > 0);
+    pan(0, false);
+    home.refreshVisitor(visitor);
+    pan(0, true);
+    home.refreshVisitor(visitor);
+    assert.equal(frames.length, loaded);
+    assert.equal(writes, count);
+    console.log('PASS stage 11: deferred scenery and visitor frames, panorama, marker visibility, return and no save writes');
+}
+
+// A late rush track must never replace the shop music after a fast return home.
+{
+    const queue = new Map();
+    modules.cc.resources = {load(path, type, done) {
+        assert(!queue.has(path), 'duplicate pending clip ' + path);
+        queue.set(path, done);
+    }};
+    const { AudioManager } = load('core/AudioManager');
+    const music = new AudioManager();
+    const source = {play(){this.playing = true;},stop(){this.playing = false;}};
+    music._bgmSource = source;
+    const prefs = SaveManager.instance.data;
+    prefs.asmrPureMode = false;
+    prefs.bgmEnabled = true;
+    music.preloadHomeAudio();
+    music.setBgmTrack('cozy');
+    assert(!queue.has('audio/bgm_rush'));
+    queue.get('audio/bgm_cozy')(null, 'home');
+    music.setBgmTrack('rush');
+    music.setBgmTrack('rush');
+    music.setBgmTrack('cozy');
+    queue.get('audio/bgm_rush')(null, 'rush');
+    assert.equal(source.clip, 'home');
+    music.setBgmTrack('rush');
+    assert.equal(source.clip, 'rush');
+    prefs.asmrPureMode = true;
+    music.refreshBgm();
+    assert(!source.playing);
+    console.log('PASS stage 11: lazy rush music, no duplicate loads, late completion, track switch and pure ASMR');
+}

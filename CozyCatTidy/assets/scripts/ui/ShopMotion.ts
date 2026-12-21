@@ -8,9 +8,12 @@ const JUMP_ROUTE = [0, 1, 2, 3, 2, 1, 0];
 const STEP_TIME = 0.87;
 const FLOOR_TIME = 1.94;
 const TRIP_TIME = 6 * STEP_TIME + FLOOR_TIME;
+const WALK = 1.25;
+const VISIT = 2 * WALK + 1.3;
+type Stop = 'furn_plant' | 'furn_counter' | 'furn_shelf' | 'furn_cat_tree';
 const ART = 'textures/shopHome/';
 const POSES: Record<string, string[]> = {
-    cat_orange: ['orangeOffer', 'orangeSit', 'orangeHi', 'orangeLean', 'orangeLoaf'],
+    cat_orange: ['orangeOffer', 'orangeSit', 'orangeHi', 'orangeLean', 'orangeLoaf', 'wave', 'blink'],
     cat_ragdoll: ['cloudSit', 'cloudHi', 'cloudLean', 'cloudBat'],
     cat_calico: ['calicoRest', 'calicoBlink', 'watch', 'reach', 'crouch', 'rise', 'leap', 'land'],
     cat_blue: ['blueNap', 'bluePeek', 'yawn', 'tuck'],
@@ -112,7 +115,10 @@ class Resident {
             }
         }
         const wish = this.node.getChildByName('CatWish');
-        if (wish) wish.active = !airborne;
+        if (wish) {
+            wish.active = !airborne;
+            wish.setScale(1 / scale, 1 / scale, 1);
+        }
     }
 
     swish(t: number): void {
@@ -125,6 +131,11 @@ class Resident {
 export class ShopMotion {
     private residents: Record<string, Resident> = {};
     private clock = 0;
+    private nextVisit = 4.7;
+    private lastStop?: Stop;
+    private visit?: { id: string; stop: Stop; start: number };
+    private blinkAt = 2.6;
+    private happyUntil = 0;
     private pairStart = 1.1;
     private playStart = 9.8;
     private pawStart = 6.6;
@@ -164,6 +175,7 @@ export class ShopMotion {
                 this.hasShelf = true;
                 break;
             case 'furn_cat_tree':
+                this.pom = null;
                 this.treeStyle = style;
                 if (style === 1) {
                     this.pom = part(art, 'pom', 48, 79, -77, 40, 1);
@@ -182,6 +194,7 @@ export class ShopMotion {
                 this.leaves = part(art, 'leaves', 314, 271, 0, -43, 0);
                 return [314, 456];
             case 'furn_counter':
+                this.bell = null;
                 if (style) {
                     this.register = art;
                     return null;
@@ -208,7 +221,7 @@ export class ShopMotion {
         this.pairStart = 1.54;
     }
 
-    pet(id: string): void {
+    pet(id: string, playBall = false): void {
         const cat = this.residents[id];
         if (!cat) return;
         const pos = cat.node.position;
@@ -217,19 +230,24 @@ export class ShopMotion {
         if (id === 'cat_calico' && !this.onTreeTrip) {
             this.pawStart = this.clock;
         }
-        if (id === 'cat_orange' || id === 'cat_ragdoll') this.greet();
+        if (id === 'cat_orange' || id === 'cat_ragdoll') {
+            if (playBall && this.spool) this.touch('yarn');
+            else this.greet();
+        }
     }
 
     private greet(): void {
-        this.pairStart = this.clock;
-        if (this.playStart < this.clock + 3.5) this.playStart = this.clock + 4.8;
+        // Finish the return stride before a requested greeting or ball pass.
+        this.pairStart = this.visit ? this.visit.start + VISIT : this.clock;
+        this.happyUntil = this.pairStart + 0.65;
+        if (this.playStart < this.pairStart + 3.5) this.playStart = this.pairStart + 4.8;
     }
 
     touch(id: string): void {
         switch (id) {
             case 'yarn':
-                this.playStart = this.clock;
-                if (this.pairStart < this.clock + 4) this.pairStart = this.clock + 5;
+                this.playStart = this.visit ? this.visit.start + VISIT : this.clock;
+                if (this.pairStart < this.playStart + 4) this.pairStart = this.playStart + 5;
                 AudioManager.instance.playSfx('sfx_bubble', 0.6);
                 break;
             case 'furn_counter':
@@ -263,7 +281,9 @@ export class ShopMotion {
         const play = t - this.playStart;
         const paw = t - this.pawStart;
         const jump = t - this.jumpStart;
+        this.planVisit(slots, greeting, play);
         this.rug(slots, greeting, play);
+        if (this.visit) this.explore(slots, last);
         if (this.residents.cat_calico) {
             if (this.treeStyle >= 0) this.tree(slots, paw, jump);
             else {
@@ -278,6 +298,7 @@ export class ShopMotion {
             this.residents.cat_orange && this.residents.cat_ragdoll) {
             heart(this.fx, slots.furn_rug.x, slots.cat_orange.y + slots.cat_orange.h * 0.4);
         }
+        this.layoutWishes(slots);
         // Each pendulum starts from its attachment point, with diminishing amplitude.
         const tap = t - this.tillStart;
         if (this.bell) {
@@ -290,27 +311,132 @@ export class ShopMotion {
         if (this.pom) this.pom.angle = Math.sin(t * 3) * 3 + (batting ? -39 * swing(paw - 0.7, 7.8, 1.72) : 0);
     }
 
+    private layoutWishes(slots: Record<string, ShopSlot>): void {
+        const cx = slots.furn_counter.x;
+        const paired = !!this.residents.cat_ragdoll;
+        let previous: { x: number; y: number } | undefined;
+        for (const id in this.residents) {
+            const node = this.residents[id].node;
+            const wish = node.getChildByName('CatWish');
+            if (!wish?.active) continue;
+            const { x, y } = node.position;
+            const scale = node.scale.x;
+            const height = node.getComponent(UITransform)!.height * scale;
+            const perch = id === 'cat_calico' || id === 'cat_blue';
+            const offset = perch ? (x < cx ? 1 : -1) * (slots[id].w / 2 + 68)
+                : paired ? (id === 'cat_orange' ? -17 : 17) : 0;
+            const tx = Math.max(cx - 268, Math.min(cx + 268, x + offset));
+            let ty = y + (perch ? 0 : height / 2 + 43) + Math.sin(this.clock * 3 + x * 0.002) * 4;
+            if (previous && Math.abs(tx - previous.x) < 156 && Math.abs(ty - previous.y) < 82) {
+                const top = slots.furn_lamp.y + slots.furn_lamp.h / 2;
+                ty = previous.y + (previous.y + 86 < top ? 86 : -86);
+            }
+            wish.setPosition((tx - x) / scale, (ty - y) / scale, 0);
+            previous = { x: tx, y: ty };
+        }
+    }
+
+    // Use gaps between the existing shared animations, never interrupt an arrival or a jump.
+    private planVisit(s: Record<string, ShopSlot>, meet: number, play: number): void {
+        if (this.visit && this.clock >= this.visit.start + VISIT) this.visit = undefined;
+        if (this.visit || this.clock < this.nextVisit || this.entering) return;
+        if (this.spool && ((meet > -VISIT && meet < 3.2) || (play > -VISIT && play < 3.6))) return;
+        if (this.treeStyle >= 0 && this.residents.cat_calico &&
+            (this.onTreeTrip || (this.jumpStart > this.clock && this.jumpStart - this.clock < VISIT))) return;
+        const stops: Stop[] = [];
+        if (this.leaves) stops.push('furn_plant');
+        if (this.hasShelf) stops.push('furn_shelf');
+        if (this.treeStyle >= 0) stops.push('furn_cat_tree');
+        if (this.register) stops.push('furn_counter');
+        if (!stops.length) return;
+        if (stops.length > 1 && this.lastStop && stops.includes(this.lastStop)) stops.splice(stops.indexOf(this.lastStop), 1);
+        const stop = this.lastStop ? stops[Math.floor(Math.random() * stops.length)] : stops[0];
+        const id = this.residents.cat_ragdoll && stop !== 'furn_counter' &&
+            s[stop].x > s.furn_rug.x ? 'cat_ragdoll' : 'cat_orange';
+        if (!this.residents[id]) return;
+        this.lastStop = stop;
+        this.visit = { id, stop, start: this.clock };
+        this.nextVisit = this.clock + VISIT + 5 + Math.random() * 5;
+    }
+
+    private explore(s: Record<string, ShopSlot>, last: number): void {
+        const { id, stop, start } = this.visit!;
+        const t = this.clock - start;
+        const a = s[id], target = s[stop], cx = s.furn_counter.x;
+        const cloud = id === 'cat_ragdoll';
+        const left = stop === 'furn_counter' || target.x < a.x;
+        const feet = a.y - a.h / 2;
+        const depth = ease(Math.min(t, VISIT - t) / WALK);
+        const atStop = t >= WALK && t <= VISIT - WALK;
+        const sniff = pulse(t - WALK, 0.84);
+        const h = a.h * (1 - 0.21 * depth);
+        // Recompute against current slots after resizing. Stay on the visitor's side of the pair.
+        const pad = target.w * 0.32 + h * 0.25;
+        let x = target.x + (left ? pad : -pad);
+        if (stop === 'furn_counter') x = cx - target.w * 0.21;
+        if (this.spool) x = cloud ? Math.max(x, a.x) : Math.min(x, a.x);
+        x = Math.max(cx - 342 + h / 2, Math.min(cx + 342 - h / 2, x));
+        const y = Math.max(feet, Math.min(feet + a.h * 1.25, target.y - target.h / 2 - h * 0.13));
+        const stride = Math.sin(depth * Math.PI * 6);
+        const key = atStop ? (cloud ? 'cloudHi' : 'orangeHi') : stride > 0 ? 'step_a' : 'step_b';
+        this.residents[id].pose(key, a.x + (x - a.x) * depth + (left ? -1 : 1) * sniff * 7,
+            feet + (y - feet) * depth + h / 2 + Math.abs(stride) * 6 - sniff * 5,
+            h * (atStop ? 0.95 : 1), h, (left ? 1 : -1) * sniff * 7,
+            atStop ? left !== cloud : (x < a.x) !== (t > VISIT / 2));
+        if (last < start + WALK + 0.35 && t >= WALK + 0.35) {
+            if (stop === 'furn_plant') this.leafStart = this.clock;
+            if (stop === 'furn_counter') this.tillStart = this.clock;
+            if (stop === 'furn_shelf') this.sleepStart = this.clock;
+            if (stop === 'furn_cat_tree') this.pawStart = this.clock;
+        }
+        const friend = this.residents[cloud ? 'cat_orange' : 'cat_ragdoll'];
+        if (friend && t > VISIT - 0.85) {
+            const b = s[friend.id];
+            const answer = pulse(t - VISIT + 0.85, 0.85);
+            friend.pose(cloud ? 'orangeHi' : 'cloudHi', b.x, b.y + answer * 7, b.w, b.h, (cloud ? -5 : 5) * answer);
+            if (last < start + VISIT - 0.35 && t >= VISIT - 0.35) heart(this.fx, s.furn_rug.x, b.y + b.h * 0.46);
+        }
+    }
+
     private rug(s: Record<string, ShopSlot>, meet: number, play: number): void {
         const orange = this.residents.cat_orange;
         const cloud = this.residents.cat_ragdoll;
-        if (!this.spool) return;
         const t = this.clock;
+        if (!this.spool) {
+            if (orange && !this.visit) {
+                const a = s.cat_orange;
+                if (t > this.blinkAt + 0.16) this.blinkAt = t + 2.7 + Math.random() * 2.6;
+                const h = a.h * (1 + Math.sin(t * 2.2) * 0.012);
+                const hop = pulse(t - this.happyUntil + 0.65, 0.4) * a.h * 0.075;
+                orange.pose(t >= this.blinkAt || t < this.happyUntil ? 'blink' : 'wave',
+                    a.x, a.y + (h - a.h) / 2 + hop, a.w, h, Math.sin(t * 1.6) * 1.15);
+            }
+            return;
+        }
         const yarn = s.yarn;
         const roll = cloud ? ease((play - 1.04) / 0.58) - ease((play - 1.62) / 1.44) : 0;
         const bx = yarn.x - yarn.w * 0.175;
         const by = yarn.y + 0.14 * yarn.h;
         const radius = 0.249 * yarn.w;
-        const distance = roll * yarn.w * 0.33;
-        this.spool.setPosition(bx + distance, by + 4 * roll, 0);
+        // Cloud rolls the ball to Orange, who nudges it back.
+        const pass = cloud && orange ? ease((play - 1.64) / 0.73) - ease((play - 2.44) / 0.94) : 0;
+        const contact = s.cat_orange.x + s.cat_orange.w * 0.34;
+        const pawY = s.cat_orange.y - s.cat_orange.h / 2 - radius * 0.65;
+        const distance = roll * yarn.w * 0.33 + pass * (contact - bx);
+        const bounce = Math.abs(Math.sin(Math.PI * pass * 2)) * radius * 0.28;
+        this.spool.setPosition(bx + distance, by + 4 * roll + bounce + pass * (pawY - by), 0);
         this.spool.setScale(radius / 45, radius / 45, 1);
         this.spool.angle = -distance / radius * 180 / Math.PI;
-        this.strand.setPosition(yarn.x + yarn.w * 0.24 + distance * 0.5, yarn.y - yarn.h * 0.26, 0);
-        this.strand.setScale(0.53 * yarn.w - distance, 0.48 * yarn.h, 1);
+        // Let the loose end trail behind the rolling ball instead of stretching it across the rug.
+        const slack = Math.max(-0.34 * yarn.w, distance);
+        this.strand.setPosition(yarn.x + yarn.w * 0.24 + distance - slack * 0.5,
+            yarn.y - yarn.h * 0.26 + pass * (pawY - by), 0);
+        this.strand.setScale(0.53 * yarn.w - slack, 0.48 * yarn.h, 1);
 
         const lean = ease((meet - 1.1) / 0.48) - ease((meet - 2.45) / 0.55);
         const cuddling = meet > 1.33 && meet < 2.72;
         const batting = play >= 0 && play < 3.55;
-        if (orange) {
+        if (orange && this.visit?.id !== orange.id) {
             const a = s.cat_orange;
             const loaf = batting && play > 0.34 && play < 3.06;
             const wave = meet >= 0 && meet < 1.1;
@@ -320,9 +446,11 @@ export class ShopMotion {
             const h = a.h * (loaf ? 0.725 : cuddling ? 0.91 : 1) + 2.2 * Math.sin(2.6 * t);
             const w = loaf ? h * 1.35 : cuddling ? h * 1.01 : a.w;
             const angle = wave ? -5 * Math.sin(meet * 7) : -2.5 * lean + Math.sin(t * 1.6);
-            orange.pose(key, a.x + a.h * 0.024 * lean, a.y + (h - a.h) / 2, w, h, angle);
+            const push = pulse(play - 2.19, 0.51);
+            orange.pose(key, a.x + a.h * (0.024 * lean + 0.072 * push),
+                a.y + (h - a.h) / 2 - 6 * push, w, h, angle - 6 * push);
         }
-        if (!cloud) return;
+        if (!cloud || this.visit?.id === cloud.id) return;
         const a = s.cat_ragdoll;
         if (this.entering && t < 1.74) {
             const progress = Math.max(0, (t - 0.58) / 1.16);

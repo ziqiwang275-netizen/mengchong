@@ -6,7 +6,7 @@ export class AudioManager {
     private _bgmSource: AudioSource | null = null;
     private _sfxSource: AudioSource | null = null;
     private _clips: Map<string, AudioClip> = new Map();
-    private _bgmStarted = false;
+    private loading = new Set<string>();
     private _activeBgmName: 'bgm_cozy' | 'bgm_rush' = 'bgm_cozy';
 
     public static get instance(): AudioManager {
@@ -28,13 +28,12 @@ export class AudioManager {
         this._sfxSource = sfxNode.addComponent(AudioSource);
         this._sfxSource.volume = 0.85;
 
-        this.preloadAll();
+        this.preloadHomeAudio();
     }
 
-    private preloadAll(): void {
+    private preloadHomeAudio(): void {
         const names = [
             'bgm_cozy',
-            'bgm_rush',
             'sfx_pickup',
             'sfx_place',
             'sfx_btn',
@@ -54,22 +53,28 @@ export class AudioManager {
             'sfx_hammer',
             'sfx_harvest',
         ];
-        for (const name of names) {
-            resources.load(`audio/${name}`, AudioClip, (err, clip) => {
-                if (!err && clip) {
-                    this._clips.set(name, clip);
-                    if (name === this._activeBgmName && !this._bgmStarted) {
-                        this.refreshBgm();
-                    }
-                }
-            });
-        }
+        for (const name of names) this.loadClip(name);
+    }
+
+    private loadClip(name: string): void {
+        if (this._clips.has(name) || this.loading.has(name)) return;
+        this.loading.add(name);
+        resources.load(`audio/${name}`, AudioClip, (err, clip) => {
+            this.loading.delete(name);
+            if (err || !clip) return;
+            this._clips.set(name, clip);
+            if (name === this._activeBgmName || (name === 'bgm_cozy' && !this._clips.has(this._activeBgmName))) {
+                this.refreshBgm();
+            }
+        });
     }
 
     public setBgmTrack(track: 'cozy' | 'rush'): void {
         const nextName: 'bgm_cozy' | 'bgm_rush' = track === 'rush' ? 'bgm_rush' : 'bgm_cozy';
-        if (this._activeBgmName === nextName && this._bgmSource?.playing) return;
+        if (this._activeBgmName === nextName && this._bgmSource?.playing
+            && this._bgmSource.clip === this._clips.get(nextName)) return;
         this._activeBgmName = nextName;
+        this.loadClip(nextName);
         this.refreshBgm();
     }
 
@@ -78,16 +83,17 @@ export class AudioManager {
         const save = SaveManager.instance.data;
         const shouldPlay = save.bgmEnabled && !save.asmrPureMode;
         const clip = this._clips.get(this._activeBgmName) || this._clips.get('bgm_cozy');
-        if (!clip) return;
+        if (!clip) {
+            if (!shouldPlay) this._bgmSource.stop();
+            return;
+        }
         if (shouldPlay) {
             if (this._bgmSource.clip !== clip) {
                 this._bgmSource.stop();
                 this._bgmSource.clip = clip;
                 this._bgmSource.play();
-                this._bgmStarted = true;
             } else if (!this._bgmSource.playing) {
                 this._bgmSource.play();
-                this._bgmStarted = true;
             }
         } else {
             this._bgmSource.stop();

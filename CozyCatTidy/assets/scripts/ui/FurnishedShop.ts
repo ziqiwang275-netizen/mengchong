@@ -1,4 +1,4 @@
-import type { SaveData } from '../core/Types';
+import type { FurnitureDef, SaveData } from '../core/Types';
 
 // Each piece is optional. Ownership and cat unlocks are independent.
 export const SHOP_SET: Record<string, string> = {
@@ -115,6 +115,28 @@ export function layoutShop(cx: number, top: number, height: number, data: ShopDa
     return slots;
 }
 
+// A preview owns no save references. Re-layout and unrelated saves see separate style maps.
+export class ShopStylePreview {
+    index: number;
+    constructor(readonly piece: FurnitureDef, data: ShopData) {
+        const i = data.furnitureStyleIndex[piece.id];
+        this.index = piece.styles[i] ? i : 0;
+    }
+
+    layoutData(data: ShopData): ShopData {
+        return { ...data, furnitureStyleIndex: { ...data.furnitureStyleIndex, [this.piece.id]: this.index } };
+    }
+
+    apply(data: ShopData, edits?: ShopEdits): boolean {
+        const { id, styles } = this.piece;
+        if (!styles[this.index] || !data.ownedFurniture.includes(id) ||
+            (data.furnitureStyleIndex[id] || 0) === this.index) return false;
+        edits?.remember(data, [id]);
+        data.furnitureStyleIndex[id] = this.index;
+        return true;
+    }
+}
+
 // Snapshots contain only the active room's placement and style, never rewards or unlocks.
 type ShopChange = { id: string; pos?: SaveData['furniturePos'][string]; style?: number };
 export class ShopEdits {
@@ -127,8 +149,8 @@ export class ShopEdits {
         if (this.history.length > 40) this.history.shift();
     }
 
-    reset(data: ShopData): boolean {
-        const ids = Object.keys(SHOP_SET).filter(id => data.furniturePos[id] && data.ownedFurniture.indexOf(id) >= 0);
+    reset(data: ShopData, only?: string): boolean {
+        const ids = Object.keys(SHOP_SET).filter(id => (!only || id === only) && data.furniturePos[id] && data.ownedFurniture.indexOf(id) >= 0);
         if (!ids.length) return false;
         this.remember(data, ids);
         for (const id of ids) delete data.furniturePos[id];
