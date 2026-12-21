@@ -311,9 +311,8 @@ export class SaveManager {
 
         this.data.fish += total;
         this.data.stars += earnedStars;
-        if (firstClear && levelId % 5 === 0) {
-            this.data.gems += 5; // Milestone level gem bonus!
-        }
+        const earnedGems = firstClear && levelId % 5 === 0 ? 5 : 0;
+        this.data.gems += earnedGems;
         this.data.winStreak += 1;
         if (this.data.winStreak > this.data.bestWinStreak) {
             this.data.bestWinStreak = this.data.winStreak;
@@ -345,7 +344,7 @@ export class SaveManager {
         }
 
         this.save();
-        return { streakBonus, zoneBonus, gardenMatured, earnedStars, firstParty, newPartyCat };
+        return { streakBonus, zoneBonus, gardenMatured, earnedStars, earnedGems, firstParty, newPartyCat };
     }
 
     public get needsFirstRug(): boolean {

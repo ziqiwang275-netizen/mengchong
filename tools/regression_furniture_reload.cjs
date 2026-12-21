@@ -299,6 +299,49 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
         assert(walked && switched);
         if (paired) assert(answered && passed);
     }
+    for (const height of [695,902]) for (const id of ['furn_rug','furn_plant','furn_lamp','furn_shelf','furn_cat_tree']) {
+        const motion = new ShopMotion({});
+        const cats = motion.residents;
+        for (const key of ['cat_orange','cat_ragdoll','cat_blue','cat_calico']) cats[key] = actor(key);
+        motion.spool = point(); motion.strand = point();
+        motion.leaves = point(); motion.lamp = point(); motion.register = point();
+        motion.treeStyle = 1; motion.hasShelf = true;
+        const slots = layoutShop(-360,-460,height,{
+            ownedFurniture:['furn_counter','furn_rug','furn_plant','furn_shelf','furn_cat_tree','furn_lamp'],
+            unlockedCats:Object.keys(cats), furnitureStyleIndex:{furn_cat_tree:1},
+            furniturePos:{furn_rug:{x:-405,y:-1250,shopHeight:902}},
+        });
+        if (id === 'furn_rug') motion.welcomeCloud();
+        else motion.furnished(id);
+        const keys = new Set();
+        let beats = 0;
+        for (let i=0; i<220; i++) {
+            const last = motion.leafStart;
+            motion.update(.04,slots);
+            if (motion.leafStart !== last) beats++;
+            for (const c of Object.values(cats)) keys.add(c.key);
+            if (/^cloud(Press|Lift|Curl)$/.test(cats.cat_ragdoll.key)) {
+                const n = cats.cat_ragdoll.node, a = slots.cat_ragdoll;
+                assert(Math.abs(n.position.y-n.height/2-(a.y-a.h/2))<.01);
+                assert(!motion.visit && !motion.entering);
+            }
+            if (id==='furn_rug' && i<110) assert(!keys.has('cloudPress'));
+            if (id==='furn_rug' && i===189) {
+                assert.equal(cats.cat_ragdoll.key,'cloudCurl');
+                motion.pet('cat_ragdoll');
+            }
+        }
+        if (id==='furn_rug') {
+            for (const k of ['cloudLean','cloudPress','cloudLift','cloudCurl','cloudHi']) assert(keys.has(k),k);
+            assert.equal(cats.cat_ragdoll.key,'cloudHi');
+        }
+        if (id==='furn_plant') assert(keys.has('orangeSniff') && beats===2);
+        if (id==='furn_lamp') assert(keys.has('orangeLook'));
+        if (id==='furn_shelf') assert(keys.has('bluePeek') && keys.has('yawn') && keys.has('tuck'));
+        if (id==='furn_cat_tree') assert(keys.has('reach'));
+        assert(Object.values(cats).every(c=>c.node.active));
+    }
+    console.log('PASS resident responses: rug arrival, kneading, pet interruption, two sniffs, lamp, shelf and tree');
     assert.equal(writes,before,'Idle exploration must not grant rewards or write saves');
     console.log('PASS stage 8: solo, moved plant, shelf, tree, return greeting, yarn relay, wish bounds, no idle writes');
 }
@@ -462,6 +505,41 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
     assert.equal(frames.length, loaded);
     assert.equal(writes, count);
     console.log('PASS stage 11: deferred scenery and visitor frames, panorama, marker visibility, return and no save writes');
+}
+
+// A purchase can attract a nearby cat, never one through the wall or across floors.
+{
+    const {CatAgent} = load('gameplay/CatAgent');
+    const before = writes;
+    const sofa = FURNITURE_LIST.find(f=>f.id==='furn_sofa');
+    const seat = {x:sofa.defaultX,y:sofa.defaultY};
+    const visitor = (x,y) => Object.assign(Object.create(CatAgent.prototype),{
+        def:{id:'cat_tuxedo'},state:'sit',targetPos:{set(x,y){this.x=x;this.y=y;}},
+        node:{position:{x,y},setPosition(x,y){this.position={x,y};}},
+    });
+    assert(!visitor(-250,-925).noticeFurniture(sofa,seat));
+    assert(!visitor(-800,-255).noticeFurniture(sofa,seat));
+    assert(!CatAgent.canUseFurniture('furn_vinyl'));
+    const cat=visitor(-225,-255);
+    assert(cat.noticeFurniture(sofa,seat));
+    assert.equal(cat.state,'walk');
+    assert.equal(cat.pendingFurnInteract.spec.mode,'lounge');
+    assert.equal(cat.targetPos.x,seat.x);
+    assert(Math.abs(cat.node.position.x-seat.x)>100);
+    assert(!cat.noticeFurniture(sofa,seat));
+    const rose=visitor(1050,-1190);
+    assert(rose.noticeFurniture(FURNITURE_LIST.find(f=>f.id==='furn_birdbath'),{x:935,y:-1155}));
+    assert.equal(rose.pendingFurnInteract.spec.mode,'soak');
+    const guest = visitor(980,-1210);
+    Object.assign(guest,{currentZone:'flower_shop',getUnlockedZones:()=>['flower_shop'],
+        getOtherCats:()=>[guest,rose],clearThought(){}});
+    guest.pickNextDecision();
+    assert(Math.hypot(guest.targetPos.x-935,guest.targetPos.y+1155)>=144);
+    Object.assign(rose,{getUnlockedZones:()=>['flower_shop'],getOtherCats:()=>[guest,rose],clearThought(){}});
+    rose.pickNextDecision();
+    assert(!rose.tryingNew);
+    assert.equal(writes,before);
+    console.log('PASS furniture invitation: local, reachable, single approach, sofa and bath, no save writes');
 }
 
 // A late rush track must never replace the shop music after a fast return home.

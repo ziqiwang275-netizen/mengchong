@@ -78,6 +78,51 @@ reload();
 assert(!save.needsFirstRug && save.data.fish === 92);
 console.log('PASS first rug: three styles, skip, reload, doubled balance, insufficient funds, existing cat, legacy save');
 
+for (const bought of [false, true]) {
+    reset();
+    if (bought) {
+        save.addFish(105);
+        assert(save.buyFurniture('furn_plant', 2).ok);
+    }
+    const calls = [];
+    const game = Object.assign(Object.create(AsmrBonusGame.prototype), {
+        level: getLevelConfig(3), cbs: { onWin: bonus => calls.push(bonus) }, cancelGesture: noop,
+        toolDescLabel: { string: '' },
+    });
+    game.finishLevel();
+    game.finishLevel();
+    reload();
+    assert.deepEqual(calls, [12]);
+    assert.match(game.toolDescLabel.string, bought ? /已经有/ : /新家具/);
+    assert.equal(save.data.ownedFurniture.filter(id => id === 'furn_plant').length, 1);
+    assert.equal(save.data.furnitureStyleIndex.furn_plant, bought ? 2 : 0);
+    assert.equal(save.data.fish, 50);
+}
+console.log('PASS level 3 unboxing: new vs owned, retained style, no second grant');
+
+for (const archFirst of [false, true]) {
+    reset();
+    save.data.ownedFurniture = FURNITURE_LIST.slice(0, 29).map(f => f.id);
+    save.addFish(1200);
+    if (archFirst) assert(save.buyFurniture('furn_rose_arch', 2).ok);
+    const balance = save.data.fish;
+    const calls = [];
+    for (const first of [true, false]) {
+        const game = Object.assign(Object.create(AsmrBonusGame.prototype), {
+            level: getLevelConfig(35), illustrated: true, stageTitleLabel: {}, toolDescLabel: {},
+            cbs: { onWin: (...args) => calls.push(args) },
+        });
+        game.finishLevel();
+        game.finishLevel();
+        reload();
+        assert.match(game.toolDescLabel.string, first && !archFirst ? /新伙伴蔷薇/ : /熟悉的花香/);
+        assert.equal(save.data.fish, balance);
+        assert.equal(save.data.unlockedCats.filter(id => id === 'cat_rose').length, 1);
+    }
+    assert.deepEqual(calls, [[12, archFirst ? undefined : 'cat_rose'], [12, undefined]]);
+}
+console.log('PASS rose cat: first bloom, existing arch, replay, reload, no duplicate adoption');
+
 function spa(level, expectedId, newCat) {
     const cat = getSpaCat(level);
     assert.equal(cat.id, expectedId);
@@ -163,7 +208,8 @@ function replay(Shelf, verifyHUD) {
         assert.equal(game.rewardPill.active, i !== 5);
     }
     if (verifyHUD) {
-        assert(!game.rewardPill.active && !game.notice.string);
+        assert(!game.rewardPill.active);
+        assert.equal(game.notice.string, '全部打包好啦！');
         game.updateFeedback(1);
         assert(!game.rewardPill.active);
         game.showReward(2);

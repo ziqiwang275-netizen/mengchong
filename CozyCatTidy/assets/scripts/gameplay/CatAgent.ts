@@ -3,7 +3,7 @@ import type { ShopMotion } from '../ui/ShopMotion';
 import { AssetManager } from '../core/AssetManager';
 import { CAT_HATS, FURNITURE_LIST, MANOR_ZONES } from '../core/GameConfig';
 import { SaveManager } from '../core/SaveManager';
-import { CatDef, ManorZoneId } from '../core/Types';
+import { CatDef, FurnitureDef, ManorZoneId } from '../core/Types';
 import {
     COLORS,
     createLabel,
@@ -50,10 +50,16 @@ const SHOP_FIT: Record<string, number[]> = {
     orangeHi:    [.53, .13, .68, .36, .55, 12],
     orangeLean:  [.61, .15, .82, .44, .48, 17],
     orangeLoaf:  [.56, .22, .71, .58, .49, 12],
+    orangeStep:  [.62, .21, .76, .44, .49, 12],
+    orangeSniff: [.57, .16, .76, .36, .47, 18],
+    orangeLook:  [.48, .13, .64, .29, .56, 20],
     cloudSit:    [.49, .15, .33, .40, .58, -16],
     cloudHi:     [.50, .15, .36, .37, .58, -16],
     cloudLean:   [.38, .13, .21, .44, .49, -18],
     cloudBat:    [.60, .26, .71, .60, .46, 17],
+    cloudPress:  [.33, .25, .32, .54, .52, 14],
+    cloudLift:   [.33, .25, .31, .52, .52, 14],
+    cloudCurl:   [.32, .31, .34, .66, .51, 15],
     calicoRest:  [.62, .16, .72, .39, .49, 9],
     calicoBlink: [.62, .16, .72, .39, .49, 9],
     watch:       [.64, .29, .65, .66, .51, 10],
@@ -91,7 +97,7 @@ const INTERACTIVE_FURNITURE: Record<string, FurnitureInteractSpec> = {
     furn_cafe_rug: { dx: 0, dy: 8, surface: -12, mode: 'lounge', bubble: '🎵 听黑胶打滚~' },
     furn_rainbow_slide: { dx: 0, dy: 10, surface: -2, mode: 'slide', bubble: '🌈 滑滑梯咻——!' },
     // v7.0 Zones 7~12 interactive furniture!
-    furn_birdbath: { dx: 0, dy: 12, surface: 9, mode: 'soak', bubble: '💐 花瓣清凉浴~' },
+    furn_birdbath: { dx: 0, dy: 12, surface: 34, mode: 'soak', bubble: '💐 花瓣清凉浴~' },
     furn_grand_piano: { dx: -20, dy: 28, surface: -12, mode: 'perch', bubble: '🎹 踩出圆舞曲喵!' },
     furn_velvet_chair: { dx: 0, dy: 12, surface: -22, mode: 'lounge', bubble: '🎵 听古典乐打盹~' },
     furn_cinema_sofa: { dx: 0, dy: 14, surface: -28, mode: 'lounge', bubble: '🍿 电影太好看啦!' },
@@ -163,6 +169,9 @@ export class CatAgent {
     public activeWish: string | null = null;
     public occupiedFurnId: string | null = null;
     private pendingFurnInteract: { id: string; x: number; y: number; spec: FurnitureInteractSpec } | null = null;
+    private noticeTime = 0;
+    private tryingNew?: { x: number; y: number };
+    private settlingTime = 0;
     private activeInteractMode: InteractMode | null = null;
     private interactFxCooldown = 0;
     private currentZone: ManorZoneId;
@@ -401,7 +410,7 @@ export class CatAgent {
         const phase = this.walkCycle;
         const id = this.occupiedFurnId!;
         const sliding = mode === 'slide';
-        const bathing = id === 'furn_onsen_pool' || id === 'furn_wooden_tub' || id === 'furn_splash_pool';
+        const bathing = id === 'furn_onsen_pool' || id === 'furn_wooden_tub' || id === 'furn_splash_pool' || id === 'furn_birdbath';
         const swing = mode === 'swing' ? Math.sin(phase * 1.15) : 0;
         // The right half of the cafe rug tucks under the sofa. Keep the nap and its shadow on the exposed half.
         const cafeRug = id === 'furn_cafe_rug';
@@ -439,8 +448,12 @@ export class CatAgent {
             this.visualNode.setScale(this.facingSign * s, s, 1);
             return;
         }
-        this.showPose(drape ? 'drape' : mode === 'lounge' ? 'nap' : jumping ? 'jump' : sliding ? 'happy' : 'sit');
-        this.visualNode.angle = 6 * swing - (sliding && !jumping ? 10 : 0);
+        const lounge = mode === 'lounge';
+        const curl = lounge && this.settlingTime <= 0 && this.stateTimer > 0.62;
+        const settle = lounge ? Math.sin(Math.PI * this.settlingTime / 1.1) : 0;
+        if (lounge) x += this.facingSign * settle * 5;
+        this.showPose(drape ? 'drape' : curl ? 'nap' : jumping ? 'jump' : sliding ? 'happy' : 'sit');
+        this.visualNode.angle = 6 * swing - (sliding && !jumping ? 10 : 0) - this.facingSign * settle * 5;
         // Fixed left paw reaches down toward the tree's pompom.
         this.visualNode.setScale((drape ? 1 : this.facingSign) * scale, sy, 1);
         if (bathing) {
@@ -479,6 +492,39 @@ export class CatAgent {
         }
     }
 
+    static canUseFurniture(id: string): boolean {
+        return !!INTERACTIVE_FURNITURE[id];
+    }
+
+    // Called once on the newly rendered room. Invite one local cat, only if it
+    // can reach the piece on this floor. Petting cancels the invitation.
+    public noticeFurniture(f: FurnitureDef, pos: { x: number; y: number }): boolean {
+        const spec = INTERACTIVE_FURNITURE[f.id];
+        if (!spec || this.shopSeat || this.greeting || this.state !== 'sit') return false;
+        const room = MANOR_ZONES.find(z => z.id === f.zone);
+        const p = this.node.position;
+        if (!room || Math.abs(p.x - room.centerX) > 360 || Math.abs(p.y - room.centerY) > 460 ||
+            Math.hypot(pos.x - p.x, pos.y - p.y) > 360) return false;
+        this.currentZone = f.zone;
+        // New residents often spawn at the centre of their own chair or bed.
+        // Start them in the aisle, with room to approach before jumping up.
+        if (f.attractCatId === this.def.id && Math.hypot(p.x - pos.x, p.y - pos.y) < 90) {
+            const side = Math.abs(pos.x - room.centerX) < 160
+                ? (pos.x < room.centerX ? -1 : 1) : (pos.x < room.centerX ? 1 : -1);
+            this.node.setPosition(pos.x + side * 112,
+                Math.max(room.centerY - 340, Math.min(room.centerY - 110, pos.y - 64)), 0);
+        }
+        this.facingSign = pos.x >= this.node.position.x ? 1 : -1;
+        this.pendingFurnInteract = { id: f.id, x: pos.x, y: pos.y, spec };
+        this.tryingNew = pos;
+        this.targetPos.set(Math.max(room.centerX - 275, Math.min(room.centerX + 275, pos.x)),
+            Math.max(room.centerY - 355, Math.min(room.centerY - 70, pos.y - 26)));
+        this.noticeTime = 0.62;
+        this.greetCooldown = 9;
+        this.state = 'walk';
+        return true;
+    }
+
     /** Use the real agent so the player can pet the newcomer as soon as it arrives. */
     public welcome(x: number, y: number, walkToRug: boolean): void {
         // Other cats may have been standing on the unopened rug carton.
@@ -511,6 +557,9 @@ export class CatAgent {
             if (isWish) spawnSparkles(this.fxLayer, this.node.position.x, this.node.position.y + 40, 9, '#FFD452');
             return;
         }
+        this.noticeTime = 0;
+        this.tryingNew = undefined;
+        if (this.mountTime > 0) Tween.stopAllByTarget(this.node);
         if (this.arrivingAtRug) {
             this.arrivingAtRug = false;
             this.node.setPosition(this.targetPos.x, this.targetPos.y, 0);
@@ -539,6 +588,7 @@ export class CatAgent {
     }
 
     public triggerSocialGreet(partnerX: number): void {
+        this.tryingNew = undefined;
         this.greetCooldown = 14 + Math.random() * 8;
         this.occupiedFurnId = null;
         this.pendingFurnInteract = null;
@@ -589,6 +639,7 @@ export class CatAgent {
             const mode = this.activeInteractMode || 'lounge';
 
             this.mountTime = Math.max(0, this.mountTime - dt);
+            if (!this.mountTime) this.settlingTime = Math.max(0, this.settlingTime - dt);
             if (mode === 'slide' && !this.mountTime) this.slideElapsed += dt;
             this.onFurniture(mode);
             if (mode === 'soak') {
@@ -618,6 +669,13 @@ export class CatAgent {
         }
 
         if (this.state === 'walk') {
+            if (this.noticeTime > 0) {
+                this.noticeTime = Math.max(0, this.noticeTime - dt);
+                this.showPose(this.noticeTime < 0.34 ? 'happy' : 'sit');
+                this.visualNode.setScale(this.facingSign, 1, 1);
+                this.visualNode.angle = -this.facingSign * 7 * Math.sin(Math.PI * this.noticeTime / 0.62);
+                return;
+            }
             const cur = this.node.position;
             const dx = this.targetPos.x - cur.x;
             const dy = this.targetPos.y - cur.y;
@@ -771,6 +829,7 @@ export class CatAgent {
                 this.stateTimer = 5.0 + Math.random() * 3.0;
                 this.interactFxCooldown = 0.4;
                 this.mountTime = 0.36;
+                this.settlingTime = 1.1;
 
                 // Springy hop onto the furniture mount point!
                 const mx = info.x + info.spec.dx;
@@ -802,6 +861,7 @@ export class CatAgent {
 
     private pickNextDecision(): void {
         this.clearThought();
+        this.tryingNew = undefined;
         this.occupiedFurnId = null;
         this.pendingFurnInteract = null;
         this.activeInteractMode = null;
@@ -811,7 +871,12 @@ export class CatAgent {
 
         // Only stroll across rooms on the SAME floor level (passing through archways, never floating across windows!)
         const curZoneDef = MANOR_ZONES.find(z => z.id === this.currentZone) || MANOR_ZONES[0];
+        // During the first approach and use, keep incoming visitors out of
+        // the shot. The reservation belongs to this animation, never the save.
+        const others = this.getOtherCats();
+        const host = others.find(c => c.tryingNew);
         const sameFloorUnlocked = unlockedZones.filter(zid => {
+            if (host && zid === host.currentZone && zid !== this.currentZone) return false;
             const zd = MANOR_ZONES.find(z => z.id === zid);
             return zd && Math.abs(zd.centerY - curZoneDef.centerY) < 50;
         });
@@ -826,15 +891,13 @@ export class CatAgent {
 
         const zoneDef = MANOR_ZONES.find(z => z.id === targetZoneId)!;
         const save = SaveManager.instance.data;
-        const others = this.getOtherCats();
-
         // 55% chance to hop onto an unoccupied interactive furniture piece in this room!
         const interactableOwned = FURNITURE_LIST.filter(
             f =>
                 f.zone === targetZoneId &&
                 save.ownedFurniture.indexOf(f.id) !== -1 &&
                 !!INTERACTIVE_FURNITURE[f.id] &&
-                !others.some(c => c !== this && c.occupiedFurnId === f.id)
+                !others.some(c => c !== this && (c.occupiedFurnId === f.id || c.pendingFurnInteract?.id === f.id))
         );
 
         let tx: number;
@@ -873,6 +936,11 @@ export class CatAgent {
             }
         }
 
+        const space = host?.tryingNew;
+        if (space && targetZoneId === host.currentZone && Math.hypot(tx - space.x, ty - space.y) < 144) {
+            this.pendingFurnInteract = null;
+            tx = space.x + (space.x > zoneDef.centerX ? -160 : 160);
+        }
         this.targetPos.set(tx, ty);
         this.state = 'walk';
     }

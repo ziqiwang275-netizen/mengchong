@@ -54,7 +54,7 @@ const modules = {
         COLORS: {}, createUINode: node, createLabel: (_, string) => ({ string }),
         createCozyButton(_, title, w, h, color, action) { buttons.set(title, action); return node(title); },
         pin: noop, gestureDistance: px => px * 2, drawRoundedPanel: noop, drawPaperPanel: noop, createLevelHeading: noop,
-        createSpriteNode: noop, ensureUITransform: noop, createGuideHand: () => null,
+        createSpriteNode: (_, texture) => node(texture), ensureUITransform: noop, createGuideHand: () => null,
         spawnSparkles: noop, spawnFloatText: noop,
     },
 };

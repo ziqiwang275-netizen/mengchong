@@ -11,11 +11,21 @@ export class AssetManager {
     // textures shared with another Cocos owner or the outgoing frame.
     public static beginView(): void {
         this.view++;
+        // A shared in-flight request may be adopted by the next view. Only its
+        // new listeners should run, even if the previous nodes are still fading.
+        for (const batch of this.pending.values()) batch.callbacks.length = 0;
         this.frames.forEach(({ frame, view }, path) => {
             if (view >= this.view - 1) return;
             this.frames.delete(path);
             if (frame.isValid) frame.decRef();
         });
+    }
+
+    public static get viewReady(): boolean {
+        for (const batch of this.pending.values()) {
+            if (batch.view === this.view) return false;
+        }
+        return true;
     }
 
     private static complete(path: string, frame: SpriteFrame | null): void {

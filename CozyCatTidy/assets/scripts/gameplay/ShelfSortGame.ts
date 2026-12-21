@@ -5,6 +5,7 @@ import {
     Label,
     Node,
     Sprite,
+    Tween,
     tween,
     UIOpacity,
     UITransform,
@@ -93,6 +94,7 @@ export class ShelfSortGame {
     private history: BoardSnapshot[] = [];
     private selected: { slotIdx: number; posIdx: number } | null = null;
     private draggingNode: Node | null = null;
+    private lifted?: { node: Node; y: number };
     private press: { id: number; start: Vec2; slot: SlotData; pos: number; moved: boolean } | null = null;
 
     private combo = 0;
@@ -490,12 +492,20 @@ export class ShelfSortGame {
         if (!pickId) return false;
 
         const targets = counts[pickId].slice(0, 3);
+        const last = this.countRemainingItems() === 3;
         const affectedSlots = new Set<SlotData>();
 
         // PHASE 1: Null out all 3 exact coordinates BEFORE any layer promotion!
         for (const t of targets) {
             t.slot.layers[t.layer][t.pos] = null;
-            if (t.layer === 0) t.slot.mysteryMask[t.pos] = false;
+            if (t.layer === 0) {
+                t.slot.mysteryMask[t.pos] = false;
+                const item = t.slot.frontNodes?.[t.pos];
+                if (item) {
+                    t.slot.frontNodes[t.pos] = null;
+                    this.packItem(item, last);
+                }
+            }
             affectedSlots.add(t.slot);
             spawnSparkles(this.fxLayer, t.slot.x, t.slot.y, 8, sparkleColor);
         }
@@ -807,6 +817,12 @@ export class ShelfSortGame {
         plaque.setPosition(0, cabinetH / 2 - 9, 0);
         drawRoundedPanel(plaque, 230, 36, 16, COLORS.cream, COLORS.binding, 2.5, false);
         createLabel(plaque, this.illustrated ? this.theme.name.replace(/^\S+\s+/, '') : this.theme.name, this.illustrated ? 22 : 18, COLORS.textDark, 0, 0, true, 186);
+        if (stageArt(this.level)?.flowerShop) {
+            for (const side of [-1, 1]) {
+                const bud = createSpriteNode(plaque, 'textures/a6/rose', 40, 40, 100 * side, 3);
+                bud.angle = -18 * side;
+            }
+        }
         if (this.cfg.hasConveyor) {
             this.conveyorWarning = createUINode('ConveyorWarning', cabinet);
             this.conveyorWarning.setPosition(0, cabinetH / 2 - 9, 0);
@@ -1112,8 +1128,8 @@ export class ShelfSortGame {
             // parent and pick coordinates fixed while aligning the painted feet.
             holder.setPosition(ix, deepShelf ? -12 : -6, 0);
             const foot = this.illustrated ? -slot.h / 2 + 18 - holder.position.y : 0;
-            const inset = this.illustrated && !isMystery && tex.startsWith('textures/a5/goods_')
-                ? GOODS_BOTTOM_PADDING[id] ?? 5 : 5;
+            const inset = tex.startsWith('textures/a6/') ? (id === 'paw_cup' ? 23 : id === 'coffee_pot' ? 16 : 5)
+                : tex.startsWith('textures/a5/goods_') ? GOODS_BOTTOM_PADDING[id] ?? 5 : 5;
             const centerY = this.illustrated ? foot + itemSize * (0.5 - inset / 160) : 0;
 
             if (this.illustrated) {
@@ -1210,6 +1226,9 @@ export class ShelfSortGame {
                     g.moveTo(-14, 14); g.lineTo(14, -14);
                     g.stroke();
                 } else if (pos >= 0 && !s.layers[0][pos]) {
+                    g.fillColor = new Color(133, 226, 174, 86);
+                    g.roundRect(x - width / 2, y, width, height, 12);
+                    g.fill();
                     g.moveTo(x - 12, y + height / 2); g.lineTo(x + 12, y + height / 2);
                     g.moveTo(x, y + height / 2 - 12); g.lineTo(x, y + height / 2 + 12);
                     g.stroke();
@@ -1313,7 +1332,14 @@ export class ShelfSortGame {
             if (orig) (orig.getComponent(UIOpacity) || orig.addComponent(UIOpacity)).opacity = 80;
             const texture = slot.mysteryMask[pos] ? 'textures/items/mystery_box' : this.displayItem(id).texture;
             const size = Math.min(106, slot.w * 0.42);
-            this.draggingNode = createSpriteNode(this.dragLayer, texture, size, size);
+            this.draggingNode = createUINode('Lift', this.dragLayer);
+            const shadow = this.draggingNode.addComponent(Graphics);
+            shadow.fillColor = COLORS.shadow;
+            shadow.ellipse(0, -size * 0.51, size * 0.32, size * 0.065);
+            shadow.fill();
+            const goods = createSpriteNode(this.draggingNode, texture, size, size);
+            goods.setScale(0.86, 0.86, 1);
+            tween(goods).to(0.1, { scale: new Vec3(1, 1, 1) }, { easing: 'quadOut' }).start();
         }
         this.draggingNode.setPosition(pt.x, pt.y + gestureDistance(38), 0);
         const hover = this.findSlotAt(pt);
@@ -1344,6 +1370,14 @@ export class ShelfSortGame {
         if (!moved) {
             if (selected?.slotIdx === slot.index && selected.posIdx === pos) return;
             this.selected = { slotIdx: slot.index, posIdx: pos };
+            const holder = slot.frontNodes?.[pos];
+            if (holder) {
+                const y = holder.position.y;
+                this.lifted = { node: holder, y };
+                Tween.stopAllByTarget(holder);
+                holder.setScale(1, 1, 1);
+                tween(holder).to(0.11, { position: new Vec3(holder.position.x, y + 9, 0) }, { easing: 'quadOut' }).start();
+            }
             this.setSlotHighlight(slot, pos);
             return;
         }
@@ -1363,6 +1397,14 @@ export class ShelfSortGame {
     }
 
     public cancelGesture(): void {
+        if (this.lifted) {
+            const { node, y } = this.lifted;
+            this.lifted = undefined;
+            if (node.isValid) {
+                Tween.stopAllByTarget(node);
+                node.setPosition(node.position.x, y, 0);
+            }
+        }
         if (!this.press && !this.selected && !this.draggingNode) return;
         if (this.press && this.draggingNode) {
             const orig = this.press.slot.frontNodes[this.press.pos];
@@ -1425,7 +1467,7 @@ export class ShelfSortGame {
 
         const placedNode = toSlot.frontNodes[toPos];
         if (placedNode) {
-            placedNode.setScale(0.75, 1.2, 1);
+            placedNode.setScale(1.09, 0.88, 1);
             tween(placedNode).to(0.16, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
         }
 
@@ -1439,6 +1481,14 @@ export class ShelfSortGame {
         }
 
         this.checkWinOrDeadlock();
+    }
+
+    private packItem(item: Node, last: boolean): void {
+        Tween.stopAllByTarget(item);
+        tween(item).to(last ? 0.14 : 0.07, { scale: new Vec3(1, 1, 1) })
+            .delay(last ? 0.09 : 0)
+            .to(last ? 0.19 : 0.11, { position: new Vec3(0, 22, 0), scale: new Vec3(0.08, 0.08, 1) }, { easing: 'quadIn' })
+            .call(() => item.destroy()).start();
     }
 
     private checkSlotMatch(slot: SlotData): void {
@@ -1461,18 +1511,26 @@ export class ShelfSortGame {
         this.lastMatchTime = now;
         this.comboLabel.string = this.combo > 1 ? `连击 ×${this.combo}` : '';
         this.promoteBackLayersCleanly(slot);
-        this.renderSlot(slot);
-
         this.syncRemainingTriples();
+        // The old trio is visual only. New stock is immediately playable.
+        const packed = slot.frontNodes;
+        slot.frontNodes = [null, null, null];
+        this.renderSlot(slot);
+        for (const item of packed) if (item) this.packItem(item, !this.remainingTriples);
+        for (const item of slot.frontNodes) {
+            if (!item) continue;
+            item.setScale(0.68, 0.68, 1);
+            tween(item).to(0.21, { scale: new Vec3(1, 1, 1) }, { easing: 'quadInOut' }).start();
+        }
         SaveManager.instance.recordMatch(1);
 
         const isGolden = this.goldenItemIds.has(matchedId);
         if (this.illustrated) {
-            const stamp = createSpriteNode(this.fxLayer, 'textures/a2/ticket', 66, 66, slot.x, slot.y);
+            const stamp = createSpriteNode(this.fxLayer, 'textures/a2/ticket', 46, 46, slot.x, slot.y + 29);
             tween(stamp).to(0.22, { position: new Vec3(slot.x, slot.y + 44, 0), scale: new Vec3(0.1, 0.1, 1) })
                 .call(() => stamp.destroy()).start();
         }
-        this.playBoardMicroShake(this.combo >= 3 || this.feverTimeLeft > 0 || isGolden ? 7 : 4);
+        this.playBoardMicroShake(this.combo >= 3 || this.feverTimeLeft > 0 || isGolden ? 4 : 2);
         AudioManager.instance.playMatchCombo(this.combo);
         spawnSparkles(this.fxLayer, slot.x, slot.y, isGolden || this.feverTimeLeft > 0 ? 20 : 12, isGolden ? '#FFD452' : (ITEM_MAP[matchedId]?.tintHex || '#FFD452'));
 
@@ -1629,9 +1687,8 @@ export class ShelfSortGame {
         if (rowSlots.some(s => s.taped || s.pawBlocked || s.lockCount > 0)) return;
 
         // Clear selection & undo history so indices never desync after conveyor shift
-        this.selected = null;
+        this.cancelGesture();
         this.history = [];
-        this.setSlotHighlight(null);
 
         const lastLayers = rowSlots[cols - 1].layers;
         const lastMask = rowSlots[cols - 1].mysteryMask;
@@ -1682,7 +1739,7 @@ export class ShelfSortGame {
 
     private playBoardMicroShake(amp = 5): void {
         if (!this.boardLayer || !this.boardLayer.isValid) return;
-        tween(this.boardLayer).stop();
+        Tween.stopAllByTarget(this.boardLayer);
         tween(this.boardLayer)
             .to(0.035, { position: new Vec3(amp, -amp * 0.6, 0) })
             .to(0.035, { position: new Vec3(-amp * 0.8, amp * 0.5, 0) })
@@ -1696,7 +1753,11 @@ export class ShelfSortGame {
         if (leftCount === 0) {
             this.finished = true;
             this.clearFeedback();
-            AudioManager.instance.playSfx('sfx_win');
+            if (this.notice) {
+                this.notice.string = '全部打包好啦！';
+                this.notice.color = COLORS.leafInk;
+            }
+            tween(this.root).delay(0.29).call(() => AudioManager.instance.playSfx('sfx_win')).start();
             this.cbs.onWin(this.orderBonusFish + this.feverBonusFish + this.extraBonusFish);
             return;
         }

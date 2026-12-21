@@ -30,7 +30,6 @@ import {
     createLevelHeading,
     drawRoundedPanel,
     ensureUITransform,
-    spawnFloatText,
     spawnSparkles,
 } from '../ui/UIHelper';
 import { GameplayCallbacks } from './ShelfSortGame';
@@ -99,6 +98,7 @@ export class AsmrBonusGame {
     private completedWorkUnits = 0;
 
     private lastSfxTime = 0;
+    private lastFinishSound = 0;
     private lastHintTime = 0;
     private stroke: { id: number; point: Vec2; worked: boolean } | null = null;
     private tipTime = 0;
@@ -309,11 +309,7 @@ export class AsmrBonusGame {
         const op = this.toolCursorNode.addComponent(UIOpacity);
         op.opacity = 195;
         this.toolCursorNode.active = false;
-        if (this.illustrated && showToast) this.updateProgressUI();
-
-        if (showToast && !this.illustrated) {
-            spawnFloatText(this.fxLayer, `切换工具：${spec.name}`, 0, -370, COLORS.textDark, 21);
-        }
+        if (showToast) this.updateProgressUI();
     }
 
     private buildStageAndPuzzleTargets(): void {
@@ -348,6 +344,14 @@ export class AsmrBonusGame {
             this.mainSubjectNode = this.illustrated
                 ? createSpriteNode(this.stageLayer, 'textures/a5/seedbed', 568, 568, 0, -15)
                 : createSpriteNode(this.stageLayer, 'textures/garden/crop_sprout', 330, 330, 0, -25);
+            if (stageArt(this.level)?.flowerShop) {
+                const plate = createUINode('RoseLabel', this.stageLayer);
+                // Leave the upper rail clear for both the opening and the manual hint.
+                plate.setPosition(0, -245, 0);
+                drawRoundedPanel(plate, 256, 50, 21, COLORS.cream, COLORS.binding, 3, false);
+                createSpriteNode(plate, 'textures/a6/rose', 47, 47, -93, 2);
+                createLabel(plate, '玫瑰星愿花', 27, COLORS.textDark, 16, 0, true);
+            }
             this.buildGardenPuzzle();
         } else if (this.level.mode === 'asmr_cake') {
             if (this.rainbowCake) {
@@ -603,10 +607,20 @@ export class AsmrBonusGame {
     }
 
     private renderTargetVisual(t: PuzzleTarget): void {
+        if (t.done) {
+            t.ringGfx?.clear();
+            const strip = t.kind === 'tape' || t.kind === 'ribbon';
+            const opacity = t.node.addComponent(UIOpacity);
+            tween(opacity).to(0.15, { opacity: 0 }).start();
+            tween(t.node).to(0.16, {
+                position: new Vec3(t.x + (strip ? 68 : 0), t.y + 14, 0),
+                scale: strip ? new Vec3(0.48, 0.95, 1) : new Vec3(0.55, 0.55, 1),
+            }, { easing: 'quadOut' }).call(() => t.node.destroyAllChildren()).start();
+            return;
+        }
         t.node.destroyAllChildren();
         t.node.removeAllChildren();
         t.ringGfx = undefined;
-        if (t.done) return;
 
         const blocked = this.isTargetBlocked(t);
         const pct = Math.max(0.15, t.hp / t.maxHp);
@@ -623,7 +637,9 @@ export class AsmrBonusGame {
             const art = t.kind === 'polish' ? 'wax' : t.kind === 'shine' ? 'glint' : t.kind;
             const path = garden ? 'textures/a5/' + garden[0] : tangle ? 'textures/a5/tangle' : 'textures/a2/' + art;
             const size = garden || t.kind === 'fur' || t.kind === 'foam' ? 104 : 89;
-            createSpriteNode(t.node, path, size, size);
+            const material = createSpriteNode(t.node, path, size, size);
+            material.setScale(0.78, 0.78, 1);
+            tween(material).to(0.16, { scale: Vec3.ONE }, { easing: 'backOut' }).start();
             const captions: Record<string, string> = {
                 fur: '毛团', mud: '污垢', foam: '冲洗', water: '吹干',
                 screw: '敲紧', polish: '涂蜡', shine: '抛光',
@@ -746,19 +762,36 @@ export class AsmrBonusGame {
         if (!t.ringGfx) t.ringGfx = createUINode('ProgressRing', t.node).addComponent(Graphics);
         const ring = t.ringGfx;
         const fraction = 1 - t.hp / t.maxHp;
-        const scale = 1 - fraction * 0.18;
+        const strip = t.kind === 'tape' || t.kind === 'ribbon';
+        const scale = strip ? 1 : 1 - fraction * 0.09;
         t.node.setScale(scale, scale, 1);
         ring.clear();
-        ring.strokeColor = new Color(28, 133, 102);
+        const ink = strip ? new Color(166, 82, 39) : t.kind === 'foam' || t.kind === 'water'
+            ? new Color(37, 126, 165) : new Color(28, 133, 102);
+        ring.strokeColor = ink;
         ring.lineWidth = 7;
-        if (t.kind === 'tape' || t.kind === 'ribbon') {
+        let x: number, y: number;
+        if (strip) {
             const width = t.kind === 'tape' ? 316 : 128;
-            ring.moveTo(-width / 2, -24);
-            ring.lineTo(width * (fraction - 0.5), -24);
+            x = width * (fraction - 0.5);
+            y = t.kind === 'tape' ? -26 : -41;
+            ring.moveTo(-width / 2, y);
+            ring.lineTo(x, y);
         } else {
-            ring.arc(0, 0, 50, Math.PI / 2, Math.PI / 2 - Math.PI * 2 * fraction, false);
+            // Leave the bottom of the dial open for the material label.
+            const start = -Math.PI * 0.83;
+            const angle = start - Math.PI * 1.34 * fraction;
+            x = 50 * Math.cos(angle);
+            y = 50 * Math.sin(angle);
+            ring.arc(0, 0, 50, start, angle, false);
         }
         ring.stroke();
+        ring.fillColor = ink;
+        ring.circle(x, y, 7);
+        ring.fill();
+        ring.fillColor = COLORS.cream;
+        ring.circle(x, y, 3.5);
+        ring.fill();
     }
 
     private bindTouch(): void {
@@ -853,11 +886,15 @@ export class AsmrBonusGame {
         }
         target.hp = Math.max(0, target.hp - power);
         const now = Date.now();
-        if (now - this.lastSfxTime > 240) {
-            this.lastSfxTime = now;
-            const spec = this.tools.find(s => s.id === this.selectedTool);
-            if (spec) AudioManager.instance.playSfx(spec.sfx, 0.85);
-            spawnSparkles(this.fxLayer, x, y, 3, target.kind === 'foam' ? '#BAE4FC' : '#FFE082');
+        if (now - this.lastSfxTime > 200) {
+            const spec = this.tools.find(s => s.id === this.selectedTool)!;
+            const sustained = spec.sfx === 'sfx_water' || spec.sfx === 'sfx_dryer' || spec.sfx === 'sfx_bubble';
+            const interval = sustained ? 420 : spec.sfx === 'sfx_hammer' ? 200 : 290;
+            if (now - this.lastSfxTime >= interval) {
+                this.lastSfxTime = now;
+                AudioManager.instance.playSfx(spec.sfx, sustained ? 0.52 : 0.68);
+                spawnSparkles(this.fxLayer, x, y, 2, target.kind === 'foam' ? '#BAE4FC' : '#FFE082');
+            }
         }
         if (target.hp <= 0) this.advanceTargetStage(target);
         else if (dirty) dirty.add(target);
@@ -867,8 +904,12 @@ export class AsmrBonusGame {
     private advanceTargetStage(t: PuzzleTarget): void {
         if (this.partyCake) decorateCake(this.partyCake, t.x, t.y, t.kind, this.rainbowCake);
         this.completedWorkUnits++;
-        AudioManager.instance.playMatchCombo(Math.min(6, (this.completedWorkUnits % 6) + 1));
-        spawnSparkles(this.fxLayer, t.x, t.y, 12, '#FFD452');
+        const now = Date.now();
+        if (!t.nextStage && now - this.lastFinishSound > 320 && this.completedWorkUnits < this.totalWorkUnits) {
+            this.lastFinishSound = now;
+            AudioManager.instance.playMatchCombo(1);
+        }
+        spawnSparkles(this.fxLayer, t.x, t.y, t.nextStage ? 3 : 7, '#FFD452');
 
         if (t.nextStage) {
             // Transform into next cleaning stage (mud -> foam -> water!)
@@ -915,7 +956,10 @@ export class AsmrBonusGame {
             // A finished spot stays on the mat even if the player alternates tools.
             if (this.illustrated && t.kind === 'water') {
                 if (this.level.mode === 'asmr_garden') {
-                    const flower = createSpriteNode(this.stageLayer, 'textures/a5/starflower', 134, 134, t.x, t.y + 9);
+                    const rose = stageArt(this.level)?.flowerShop;
+                    const flower = createSpriteNode(this.stageLayer, rose ? 'textures/a6/rose' : 'textures/a5/starflower',
+                        134, 134, t.x, t.y + 9);
+                    if (rose) flower.angle = -Math.sign(t.x) * 9;
                     flower.setScale(0.4, 0.4, 1);
                     tween(flower).to(0.24, { scale: Vec3.ONE }, { easing: 'backOut' }).start();
                 } else if (this.level.mode === 'asmr_onsen') {
@@ -940,7 +984,6 @@ export class AsmrBonusGame {
                         ensureUITransform(this.mainSubjectNode!, this.illustrated ? 394 : 300, this.illustrated ? 388 : 380);
                     }
                 });
-                spawnFloatText(this.fxLayer, '📦 快递箱打开啦！快换【拧紧锤】组装零件~', 0, 260, COLORS.textDark, 23);
             }
         }
 
@@ -996,20 +1039,20 @@ export class AsmrBonusGame {
             if (hasMatchForCurTool) {
                 const count = activeSpots.filter(t => t.requiredTool === this.selectedTool).length;
                 const spec = this.tools.find(x => x.id === this.selectedTool)!;
-                if (this.illustrated && this.toolDescLabel) this.toolDescLabel.string = spec.role;
+                if (this.toolDescLabel) this.toolDescLabel.string = spec.role;
                 if (activeSpots[0].kind === 'tape') {
                     this.stageTitleLabel.string = `拆箱刀 · 横划 ${activeSpots[0].orderBadge} 号胶带`;
                     return;
                 }
-                this.stageTitleLabel.string = this.illustrated
-                    ? `${spec.name} · 来回滑动，还剩 ${count} 处`
-                    : `✨ 当前【${spec.name}】可处理 ${count} 处目标，请细心打圈擦拭~`;
+                const kind = activeSpots.find(t => t.requiredTool === this.selectedTool)!.kind;
+                const action = kind === 'ribbon' ? '横划系好' : kind === 'screw' ? '轻敲或滑动'
+                    : kind === 'cream' ? '打圈挤满' : kind === 'foam' ? '来回浇淋'
+                    : kind === 'water' ? '缓缓扫过' : '来回滑动';
+                this.stageTitleLabel.string = `${spec.name} · ${action}，还剩 ${count} 处`;
             } else {
                 const neededTool = this.tools.find(x => x.id === activeSpots[0].requiredTool);
-                this.stageTitleLabel.string = this.illustrated
-                    ? `下一步，换用【${neededTool?.name || '合适工具'}】`
-                    : `🧩 这一阶段清理完毕！请思考并切换下方【${neededTool?.name || '合适工具'}】~`;
-                if (this.illustrated && this.toolDescLabel && neededTool) {
+                this.stageTitleLabel.string = `下一步，换用【${neededTool?.name || '合适工具'}】`;
+                if (this.toolDescLabel && neededTool) {
                     this.toolDescLabel.string = neededTool.role;
                 }
             }
@@ -1109,12 +1152,10 @@ export class AsmrBonusGame {
         if (this.finished) return;
         this.finished = true;
         this.cancelGesture();
-        AudioManager.instance.playSfx('sfx_win');
-        AudioManager.instance.playSfx('sfx_meow');
-        spawnSparkles(this.fxLayer, 0, 0, 26, '#FFD452');
 
         // Only the first party uses the special win path. Level 30 keeps its normal cat reward.
         if (this.partyCake && this.level.id === PARTY_LEVEL) {
+            AudioManager.instance.playSfx('sfx_win');
             this.targetLayer.active = false;
             if (this.toolCursorNode) this.toolCursorNode.active = false;
             tween(this.hudLayer.addComponent(UIOpacity)).to(0.65, { opacity: 0 }).start();
@@ -1122,7 +1163,10 @@ export class AsmrBonusGame {
             return;
         }
 
-        let bonusMsg = '✨ 深度精细护理 100% 焕然一新！';
+        let bonusMsg = this.level.mode === 'asmr_clean' ? '玻璃擦得亮晶晶！'
+            : this.level.mode === 'asmr_garden' ? '星愿花开了！'
+            : this.level.mode === 'asmr_onsen' ? '温泉准备好了！'
+            : this.level.mode === 'asmr_cake' ? '蛋糕做好啦！' : '每一处都打磨好啦！';
         let adoptedCatId: string | undefined;
         if (this.level.asmr?.rewardCatId) {
             if (SaveManager.instance.unlockCat(this.level.asmr.rewardCatId)) {
@@ -1131,25 +1175,23 @@ export class AsmrBonusGame {
             }
         }
         if (this.rainbowCake) {
-            if (this.toolCursorNode) this.toolCursorNode.active = false;
             if (this.stageTitleLabel) this.stageTitleLabel.string = '彩虹庆典蛋糕完成！';
-            if (this.toolDescLabel) this.toolDescLabel.string = '草莓、焦糖奶油和红丝带都准备好了';
             bonusMsg = adoptedCatId ? '薄荷糖来参加庆典啦！' : '彩虹蛋糕做好啦！';
         } else if (this.illustratedBathOrGarden) {
             const bath = this.level.mode === 'asmr_onsen';
-            if (this.toolCursorNode) this.toolCursorNode.active = false;
             if (bath) this.showBathGuest();
             const guest = bath ? getSpaCat(this.level).name : '';
             bonusMsg = bath ? `${guest}来泡温泉啦！` : '五朵星愿花都开了！';
             if (this.stageTitleLabel) this.stageTitleLabel.string = bath ? '樱花温泉准备好了' : '星愿花培育完成';
-            if (this.toolDescLabel) this.toolDescLabel.string = bath ? '泉水清澈，花瓣飘香' : '暖阳照亮了整座花房';
+            if (stageArt(this.level)?.flowerShop) {
+                if (this.stageTitleLabel) this.stageTitleLabel.string = '五朵玫瑰星愿花都开了！';
+                bonusMsg = adoptedCatId ? '花香引来了新伙伴蔷薇！' : '蔷薇又闻到熟悉的花香啦！';
+            }
         }
         if (this.level.mode === 'asmr_spa' && this.mainSubjectNode) {
             const cat = getSpaCat(this.level);
-            bonusMsg = `${cat.name}洗香香啦！`;
+            bonusMsg = `${cat.name}的毛又干净又蓬松！`;
             if (this.stageTitleLabel) this.stageTitleLabel.string = '全部洗护工序已完成';
-            if (this.toolDescLabel) this.toolDescLabel.string = `${cat.name}的毛又干净又蓬松！`;
-            if (this.toolCursorNode) this.toolCursorNode.active = false;
             tween(this.mainSubjectNode)
                 .to(0.12, { scale: new Vec3(1.05, 0.94, 1) })
                 .to(0.22, { position: new Vec3(0, 9, 0), scale: new Vec3(0.97, 1.04, 1) }, { easing: 'quadOut' })
@@ -1163,11 +1205,22 @@ export class AsmrBonusGame {
             tween(flowers).to(0.28, { scale: Vec3.ONE }, { easing: 'backOut' }).start();
         }
         if (this.level.asmr?.rewardFurnitureId) {
-            SaveManager.instance.grantFurnitureFree(this.level.asmr.rewardFurnitureId);
-            bonusMsg = '🎉 新家具已免费送进你的庄园！';
+            const id = this.level.asmr.rewardFurnitureId;
+            const owned = SaveManager.instance.data.ownedFurniture.includes(id);
+            SaveManager.instance.grantFurnitureFree(id);
+            bonusMsg = owned ? '组装完成！庄园里已经有这件家具啦' : '🎉 新家具已免费送进你的庄园！';
         }
 
-        spawnFloatText(this.fxLayer, bonusMsg, 0, 200, COLORS.textDark, 26);
-        tween(this.root).delay(0.95).call(() => this.cbs.onWin(12, adoptedCatId)).start();
+        if (this.toolDescLabel) this.toolDescLabel.string = bonusMsg;
+        if (this.level.mode === 'asmr_clean') {
+            for (const side of [-1, 1]) {
+                const shine = createSpriteNode(this.stageLayer, 'textures/a2/glint', 76, 76, side * 128, side * 92);
+                shine.setScale(0, 0, 1);
+                tween(shine).delay(side < 0 ? 0.1 : 0.28).to(0.16, { scale: Vec3.ONE })
+                    .to(0.27, { scale: new Vec3(0, 0, 1) }).call(() => shine.destroy()).start();
+            }
+        }
+        tween(this.root).delay(0.24).call(() => AudioManager.instance.playSfx('sfx_win', 0.78))
+            .delay(0.71).call(() => this.cbs.onWin(12, adoptedCatId)).start();
     }
 }

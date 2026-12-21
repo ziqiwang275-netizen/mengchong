@@ -180,14 +180,15 @@ export class PackingGame {
                 this.finished = true;
                 this.cbs.onLose('快递车要发车啦，再来整理一次吧~');
             }
-            if (this.timerLabel && this.displayedSecond !== Math.ceil(this.timeLeft)) {
-                const sec = Math.ceil(this.timeLeft);
-                this.displayedSecond = sec;
-                const mm = Math.floor(sec / 60);
-                const ss = sec % 60;
-                this.timerLabel.string = `⏱ ${mm}:${ss < 10 ? '0' : ''}${ss}`;
-            }
+            this.refreshClock();
         }
+    }
+
+    private refreshClock(): void {
+        const sec = Math.ceil(this.timeLeft);
+        if (!this.timerLabel || this.displayedSecond === sec) return;
+        this.displayedSecond = sec;
+        this.timerLabel.string = `⏱ ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
     }
 
     private buildHUD(): void {
@@ -196,7 +197,9 @@ export class PackingGame {
         pin(topPanel, 0.95);
         drawPaperPanel(topPanel, 686, 108);
 
-        createCozyButton(topPanel, '返回', 98, 70, COLORS.pinkSoft, () => this.cbs.onBackHome(), -272, 0, 26);
+        createCozyButton(topPanel, '返回', 98, 70, COLORS.pinkSoft, () => {
+            if (!this.finished) this.cbs.onBackHome();
+        }, -272, 0, 26);
         createLevelHeading(topPanel, this.level.title);
         this.progressLabel = createLabel(topPanel, '已装入：0 / 5 件 · 轻点旋转', 26, COLORS.textMuted, -20, -18, true, 356);
 
@@ -204,7 +207,8 @@ export class PackingGame {
             const tBg = createUINode('Timer', topPanel);
             tBg.setPosition(252, 0, 0);
             drawRoundedPanel(tBg, 140, 56, 23, new Color(255, 236, 203), COLORS.woodDark, 2.5, false);
-            this.timerLabel = createLabel(tBg, '⏱ 2:00', 30, COLORS.textDark, 0, 0, true);
+            this.timerLabel = createLabel(tBg, '', 30, COLORS.textDark, 0, 0, true);
+            this.refreshClock();
         } else {
             const tBg = createUINode('Relax', topPanel);
             tBg.setPosition(252, 0, 0);
@@ -328,7 +332,12 @@ export class PackingGame {
         drawRoundedPanel(tray, 668, 390, 28, new Color(255, 250, 240, 230), COLORS.outline, 3.5, true);
 
         if (this.illustrated) {
-            if (this.boxArt?.silk) {
+            if (stageArt(this.level)?.flowerShop) {
+                for (const side of [-1, 1]) {
+                    const rose = createSpriteNode(tray, 'textures/a6/rose', 50, 50, 300 * side, 164);
+                    rose.angle = -side * 25;
+                }
+            } else if (this.boxArt?.silk) {
                 for (const x of [-302, 302]) createSpriteNode(tray, 'textures/a5/petal', 46, 46, x, 163);
             } else if (!this.boxArt) {
                 for (const x of [-304, 304]) createSpriteNode(tray, 'textures/a2/bow', 54, 54, x, 163);
@@ -669,8 +678,8 @@ export class PackingGame {
         if (!snap) return;
         const ok = this.canPlace(piece, snap.col, snap.row);
         this.previewGfx.strokeColor = ok ? new Color(27, 132, 96) : new Color(190, 50, 44);
-        this.previewGfx.lineWidth = 4;
-        this.previewGfx.fillColor = ok ? new Color(138, 218, 168, 60) : new Color(242, 118, 118, 88);
+        this.previewGfx.lineWidth = 5;
+        this.previewGfx.fillColor = ok ? new Color(138, 218, 168, 104) : new Color(242, 118, 118, 88);
 
         for (let r = 0; r < piece.shape.length; r++) {
             for (let c = 0; c < piece.shape[0].length; c++) {
@@ -683,7 +692,13 @@ export class PackingGame {
                 this.previewGfx.roundRect(x + 5, y + 5, this.cellSize - 10, this.cellSize - 10, 10);
                 this.previewGfx.fill();
                 this.previewGfx.stroke();
-                if (!ok) {
+                if (ok) {
+                    const mx = x + this.cellSize / 2, my = y + this.cellSize / 2;
+                    this.previewGfx.moveTo(mx - 11, my);
+                    this.previewGfx.lineTo(mx - 3, my - 8);
+                    this.previewGfx.lineTo(mx + 12, my + 9);
+                    this.previewGfx.stroke();
+                } else {
                     const mx = x + this.cellSize / 2, my = y + this.cellSize / 2;
                     this.previewGfx.moveTo(mx - 10, my - 10);
                     this.previewGfx.lineTo(mx + 10, my + 10);
@@ -710,18 +725,17 @@ export class PackingGame {
             this.placedHistory = this.placedHistory.filter(p => p !== piece);
             this.placedHistory.push(piece);
             this.updateProgressLabel();
-            AudioManager.instance.playSfx('sfx_place');
-            spawnSparkles(this.fxLayer, targetX, targetY, 8, piece.def.colorHex);
-            tween(this.gridLayer)
-                .to(0.04, { position: new Vec3(0, -4, 0) })
-                .to(0.06, { position: new Vec3(0, 0, 0) })
-                .start();
         };
         // A manual drop reserves its cells immediately. A hint is input-locked until it lands.
         if (!onSettled) land();
         tween(piece.node)
-            .to(onSettled ? 0.24 : 0.1, { position: new Vec3(targetX, targetY, 0), scale: new Vec3(0.92, 1.08, 1) })
-            .call(() => { if (onSettled) land(); })
+            .to(onSettled ? 0.24 : 0.1, { position: new Vec3(targetX, targetY, 0), scale: new Vec3(1.035, 0.96, 1) }, { easing: 'quadIn' })
+            .call(() => {
+                if (this.finished) return;
+                if (onSettled) land();
+                AudioManager.instance.playSfx('sfx_place', 0.85);
+                spawnSparkles(this.fxLayer, targetX, targetY, 5, piece.def.colorHex);
+            })
             .to(onSettled ? 0.16 : 0.1, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' })
             .call(() => onSettled?.())
             .start();
@@ -748,12 +762,15 @@ export class PackingGame {
         this.previewGfx.clear();
         this.hintGfx.clear();
 
-        AudioManager.instance.playSfx('sfx_win', 0.65);
-        spawnSparkles(this.fxLayer, 0, this.BOX_CENTER_Y, 20, '#FFD452');
-        if (!this.illustrated) {
-            spawnFloatText(this.fxLayer, '✨ 严丝合缝！快滑动或点击封箱贴贴纸！', 0,
-                this.BOX_CENTER_Y + this.boxH / 2 + 60, COLORS.textDark, 23);
-        }
+        if (this.progressLabel) this.progressLabel.string = `${this.pieces.length} 件物品都装好啦！`;
+        // The timer has stopped. Let the final piece settle before covering the grid.
+        tween(this.root).delay(0.38).call(() => this.foldFlaps()).start();
+    }
+
+    private foldFlaps(): void {
+        if (this.finished) return;
+        AudioManager.instance.playSfx('sfx_place', 0.55);
+        if (this.progressLabel) this.progressLabel.string = '轻划或点击胶带封箱';
 
         const overlay = createUINode('SealCeremony', this.fxLayer);
         overlay.setPosition(0, this.BOX_CENTER_Y, 0);
@@ -763,13 +780,13 @@ export class PackingGame {
 
         // Top & bottom cardboard flaps fold shut smoothly!
         const topFlap = createUINode('TopFlap', overlay);
-        topFlap.setPosition(0, flapH / 2 + 24, 0);
+        topFlap.setPosition(0, flapH * 0.925 - 2, 0);
         drawRoundedPanel(topFlap, flapW, flapH, 16, new Color(236, 198, 152, 230), COLORS.outline, 4, false);
         topFlap.setScale(1, 0.15, 1);
         tween(topFlap).to(0.28, { position: new Vec3(0, flapH / 2 - 2, 0), scale: new Vec3(1, 1, 1) }, { easing: 'quadOut' }).start();
 
         const botFlap = createUINode('BotFlap', overlay);
-        botFlap.setPosition(0, -flapH / 2 - 24, 0);
+        botFlap.setPosition(0, -flapH * 0.925 + 2, 0);
         drawRoundedPanel(botFlap, flapW, flapH, 16, new Color(228, 188, 142, 230), COLORS.outline, 4, false);
         botFlap.setScale(1, 0.15, 1);
         tween(botFlap).to(0.28, { position: new Vec3(0, -flapH / 2 + 2, 0), scale: new Vec3(1, 1, 1) }, { easing: 'quadOut' }).start();
@@ -792,19 +809,19 @@ export class PackingGame {
             if (seam.isValid) seam.destroy();
 
             AudioManager.instance.playSfx('sfx_tape');
+            if (this.progressLabel) this.progressLabel.string = '封箱完成';
 
             // Roll golden sealing tape strip cleanly across box!
             const tape = createSpriteNode(overlay, 'textures/asmr/tape_strip', flapW + 24, 54, 0, 0);
+            tape.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+            tape.setPosition(-(flapW + 24) / 2, 0, 0);
             tape.setScale(0.05, 1, 1);
             tween(tape).to(0.24, { scale: new Vec3(1, 1, 1) }, { easing: 'quadOut' }).start();
 
             // Stamp adorable Cat-Paw Certified Seal Sticker!
             tween(overlay)
-                .delay(0.22)
+                .delay(0.24)
                 .call(() => {
-                    AudioManager.instance.playSfx('sfx_place');
-                    AudioManager.instance.playSfx('sfx_meow');
-                    AudioManager.instance.playSfx('sfx_win');
                     if (lid) {
                         tape.active = false;
                         lid.active = true;
@@ -816,10 +833,13 @@ export class PackingGame {
                     drawRoundedPanel(sticker, 156, 156, 70, COLORS.cream, COLORS.pink, 6, true);
                     createSpriteNode(sticker, 'textures/cats/cat_orange_happy', 102, 102, 0, 14);
                     createLabel(sticker, '完美封箱 ✓', 18, COLORS.textDark, 0, -48, true);
-                    sticker.setScale(2.1, 2.1, 1);
-                    tween(sticker).to(0.22, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
-
-                    spawnSparkles(this.fxLayer, 0, this.BOX_CENTER_Y, 28, '#FFD452');
+                    sticker.setScale(1.52, 1.52, 1);
+                    tween(sticker).to(0.13, { scale: new Vec3(0.94, 0.94, 1) }, { easing: 'quadIn' })
+                        .call(() => {
+                            AudioManager.instance.playSfx('sfx_place');
+                            spawnSparkles(overlay, sticker.position.x, sticker.position.y, 12, '#FFD452');
+                        })
+                        .to(0.12, { scale: Vec3.ONE }, { easing: 'quadOut' }).start();
                     SaveManager.instance.recordMatch(2);
 
                     const speedBonus = this.cfg.timeLimit > 0 && this.timeLeft > this.cfg.timeLimit * 0.45 ? 12 : 0;
@@ -834,7 +854,8 @@ export class PackingGame {
                         new Color(216, 92, 46, 255),
                         23
                     );
-                    tween(this.root).delay(0.95).call(() => this.cbs.onWin(totalBonus)).start();
+                    tween(this.root).delay(0.29).call(() => AudioManager.instance.playSfx('sfx_win'))
+                        .delay(0.66).call(() => this.cbs.onWin(totalBonus)).start();
                 })
                 .start();
         };

@@ -1,4 +1,4 @@
-import { _decorator, BlockInputEvents, Camera, director, Game, game, Color, Component, Graphics, Label, Layers, Node, ResolutionPolicy, screen, tween, Vec3, view } from 'cc';
+import { _decorator, BlockInputEvents, Camera, director, Game, game, Color, Component, Graphics, Label, Layers, Node, ResolutionPolicy, screen, Tween, tween, UIOpacity, Vec3, view } from 'cc';
 import { readLayout } from './ui/MobileLayout';
 import { AssetManager } from './core/AssetManager';
 import { AudioManager } from './core/AudioManager';
@@ -9,10 +9,11 @@ import { AsmrBonusGame } from './gameplay/AsmrBonusGame';
 import { BistroRushGame } from './gameplay/BistroRushGame';
 import { PackingGame } from './gameplay/PackingGame';
 import { GameplayCallbacks, ShelfSortGame } from './gameplay/ShelfSortGame';
-import { ShopHomeView } from './ui/ShopHomeView';
+import { HomeLocation, ShopHomeView } from './ui/ShopHomeView';
 import { showFirstParty } from './ui/CakeParty';
 import {
     applyLayout,
+    cancelButtonPress,
     COLORS,
     createCozyButton,
     createLabel,
@@ -21,6 +22,7 @@ import {
     drawRoundedPanel,
     drawPaperPanel,
     ensureUITransform,
+    onLayout,
     setLayerRecursive,
     spawnFloatText,
     spawnSparkles,
@@ -38,12 +40,18 @@ interface ActiveGameInstance {
 
 @ccclass('GameApp')
 export class GameApp extends Component {
+    private page: Node;
+    private transition: {
+        previous: Node; owner: ShopHomeView | ActiveGameInstance;
+        shield: Node; fade: UIOpacity; waiting: number; progress: number;
+    } | null = null;
     private contentRoot: Node | null = null;
     private popupRoot: Node | null = null;
 
     private homeView: ShopHomeView | null = null;
+    private returnLocation?: HomeLocation;
     private activeGame: ActiveGameInstance | null = null;
-    private currentLevel: LevelDef | null = null;
+    private session: GameplayCallbacks | null = null;
 
     protected start(): void {
         screen.on('window-resize', this.refreshLayout, this);
@@ -62,12 +70,7 @@ export class GameApp extends Component {
             cam.visibility = Layers.BitMask.UI_2D | Layers.BitMask.UI_3D | Layers.BitMask.DEFAULT;
         }
 
-        this.contentRoot = createUINode('ContentRoot', this.node);
-        ensureUITransform(this.contentRoot, 720, 1280);
-
-        this.popupRoot = createUINode('PopupRoot', this.node);
-        ensureUITransform(this.popupRoot, 720, 1280);
-
+        this.createPage();
         this.refreshLayout();
         AudioManager.instance.init(this.node);
 
@@ -86,19 +89,21 @@ export class GameApp extends Component {
     }
 
     protected onDestroy(): void {
+        cancelButtonPress();
         screen.off('window-resize', this.refreshLayout, this);
         game.off(Game.EVENT_SHOW, this.refreshLayout, this);
         game.off(Game.EVENT_HIDE, this.cancelGesture, this);
     }
 
     private cancelGesture(): void {
+        cancelButtonPress();
         this.homeView?.cancelGesture();
         this.activeGame?.cancelGesture?.();
     }
 
     private refreshLayout(): void {
         this.cancelGesture();
-        if (!this.contentRoot || !this.popupRoot) return;
+        if (!this.page) return;
         const size = screen.windowSize;
         if (!size.width || !size.height) return;
         // The viewport can change while the engine is loading, before its
@@ -111,13 +116,18 @@ export class GameApp extends Component {
         const ratio = screen.devicePixelRatio || 1;
         const m = readLayout(size.width / ratio, size.height / ratio);
         view.setDesignResolutionSize(m.width, m.height, ResolutionPolicy.SHOW_ALL);
-        for (const root of [this.contentRoot, this.popupRoot]) {
+        const roots = this.transition ? [this.transition.previous, this.page, this.transition.shield] : [this.page];
+        for (const root of roots) {
             root.setPosition(m.dx, m.dy, 0);
             applyLayout(root, m);
         }
     }
 
     protected update(dt: number): void {
+        if (this.transition) {
+            this.advanceTransition(dt);
+            return;
+        }
         if (this.homeView) {
             this.homeView.update(dt);
         }
@@ -131,30 +141,77 @@ export class GameApp extends Component {
         if (this.popupRoot) setLayerRecursive(this.popupRoot, UI_LAYER);
     }
 
-    private clearActiveView(): void {
-        if (this.homeView) {
-            this.homeView.destroy();
-            this.homeView = null;
-        }
-        if (this.activeGame) {
-            this.activeGame.destroy();
-            this.activeGame = null;
-        }
-        if (this.popupRoot) {
-            this.popupRoot.destroyAllChildren();
-            this.popupRoot.removeAllChildren();
-        }
+    private createPage(): void {
+        this.page = createUINode('Page', this.node);
+        ensureUITransform(this.page, 720, 1280);
+        this.contentRoot = createUINode('ContentRoot', this.page);
+        this.popupRoot = createUINode('PopupRoot', this.page);
+        ensureUITransform(this.contentRoot, 720, 1280);
+        ensureUITransform(this.popupRoot, 720, 1280);
+    }
+
+    private beginView(): void {
+        this.cancelGesture();
+        this.session = null;
         AssetManager.beginView();
+        const owner = this.homeView || this.activeGame;
+        if (!owner) return;
+        // A delayed hint or opening boost on the old board must not spend props
+        // or record matches after the player has left it.
+        if (this.activeGame) this.contentRoot!.walk(node => Tween.stopAllByTarget(node));
+        this.homeView = this.activeGame = null;
+        const previous = this.page;
+        // The shield gets fresh taps. A finger already down still belongs to its old target.
+        const stop = (e: { propagationStopped: boolean }) => { e.propagationStopped = true; };
+        previous.on(Node.EventType.TOUCH_END, stop, this, true);
+        previous.on(Node.EventType.TOUCH_MOVE, stop, this, true);
+        this.createPage();
+        this.page.setPosition(previous.position);
+        this.page.active = false;
+        const fade = this.page.addComponent(UIOpacity);
+        fade.opacity = 0;
+        const shield = createUINode('TransitionShield', this.node);
+        shield.setPosition(previous.position);
+        onLayout(shield, m => ensureUITransform(shield, m.fullW, m.fullH));
+        shield.addComponent(BlockInputEvents);
+        this.transition = { previous, owner, shield, fade, waiting: 0, progress: 0 };
+    }
+
+    private advanceTransition(dt: number): void {
+        const t = this.transition!;
+        // Only wait for the incoming view. A missing resource must never lock navigation.
+        if (!this.page.active) {
+            t.waiting += dt;
+            if (!AssetManager.viewReady && t.waiting < 1.5) {
+                if (t.waiting > 0.35 && !t.shield.children.length) {
+                    const note = createUINode('Loading', t.shield);
+                    drawRoundedPanel(note, 250, 68, 32, COLORS.cream, COLORS.binding, 2);
+                    createLabel(note, this.homeView ? '正在回庄园…' : '正在准备关卡…', 25, COLORS.textDark);
+                }
+                return;
+            }
+            t.shield.destroyAllChildren();
+            this.page.active = true;
+        }
+        t.progress = Math.min(1, t.progress + Math.min(dt, 0.05) / 0.16);
+        t.fade.opacity = Math.round(255 * t.progress * (2 - t.progress));
+        if (t.progress < 1) return;
+        t.previous.active = t.shield.active = false;
+        t.owner.destroy();
+        t.previous.destroy();
+        t.shield.destroy();
+        this.transition = null;
     }
 
     public showHome(welcomeCatId?: string): void {
-        this.clearActiveView();
+        if (this.transition) return;
+        this.beginView();
         AudioManager.instance.setBgmTrack('cozy');
         this.homeView = new ShopHomeView(this.contentRoot!, {
             onPlayLevel: (levelId: number) => this.startLevel(levelId),
             onPlayDailyChallenge: () => this.startLevelDef(getDailyChallengeLevel()),
             onWatchAd: (desc, onReward) => this.showSimulatedAdModal(desc, onReward),
-        });
+        }, welcomeCatId || SaveManager.instance.needsFirstRug ? undefined : this.returnLocation);
         if (welcomeCatId) this.homeView.welcomeCat(welcomeCatId);
         this.ensureAllLayers();
     }
@@ -164,27 +221,35 @@ export class GameApp extends Component {
     }
 
     public startLevelDef(level: LevelDef): void {
+        if (this.transition) return;
+        if (this.homeView) this.returnLocation = this.homeView.location;
         // Leaving a pending invitation to play is an explicit skip. Closing the shop is not.
         SaveManager.instance.skipFirstRug();
-        this.clearActiveView();
-        this.currentLevel = level;
-
+        this.beginView();
+        let won = false;
         const cbs: GameplayCallbacks = {
             onWin: (bonusFish: number, adoptedCatId?: string) => {
+                if (won || this.session !== cbs) return;
+                won = true;
                 this.showWinPopup(level, bonusFish, adoptedCatId);
                 this.ensureAllLayers();
             },
             onLose: (reason: string) => {
+                if (won || this.session !== cbs) return;
                 this.showLosePopup(level, reason);
                 this.ensureAllLayers();
             },
-            onBackHome: () => this.showHome(),
+            onBackHome: () => {
+                if (!won && this.session === cbs) this.showHome();
+            },
             onWatchAd: (desc, onReward, onCancel) => {
+                if (won || this.session !== cbs) return;
                 this.showSimulatedAdModal(desc, onReward, onCancel);
                 this.ensureAllLayers();
             },
         };
 
+        this.session = cbs;
         if (level.mode === 'shelf') {
             AudioManager.instance.setBgmTrack(level.isDailyChallenge ? 'rush' : 'cozy');
             this.activeGame = new ShelfSortGame(this.contentRoot!, level, cbs);
@@ -209,10 +274,12 @@ export class GameApp extends Component {
         let gardenMatured = 0;
         let earnedStars = 0;
         let earnedGems = 0;
+        let firstToday = false;
         const cake = this.activeGame instanceof AsmrBonusGame ? this.activeGame.finishedCake : undefined;
 
         if (level.isDailyChallenge) {
             const dc = SaveManager.instance.completeDailyChallenge(bonusFish);
+            firstToday = dc.firstToday;
             totalFish = dc.totalFish;
             earnedStars = dc.earnedStars;
             earnedGems = dc.earnedGems;
@@ -223,11 +290,12 @@ export class GameApp extends Component {
             zoneBonus = res.zoneBonus;
             gardenMatured = res.gardenMatured;
             earnedStars = res.earnedStars;
+            earnedGems = res.earnedGems;
             totalFish = baseAndBonus + streakBonus + zoneBonus;
             if (res.newPartyCat) adoptedCatId = PARTY_CAT_ID;
             if (res.firstParty) {
                 showFirstParty(this.popupRoot, {
-                    cake, newCatId: adoptedCatId, fish: totalFish, stars: earnedStars,
+                    cake, newCatId: adoptedCatId, fish: totalFish, stars: earnedStars, gems: earnedGems,
                     home: () => this.showHome(adoptedCatId || PARTY_CAT_ID),
                     next: () => this.startLevel(PARTY_LEVEL + 1),
                     double: onReward => this.showSimulatedAdModal(`双倍领取 +${totalFish} 小鱼干`, onReward),
@@ -241,10 +309,12 @@ export class GameApp extends Component {
         const art = stageArt(level);
         const bathCat = art && level.mode === 'asmr_onsen' ? getSpaCat(level) : null;
         const flowers = art && level.mode === 'asmr_garden';
+        const roseCat = flowers && art.flowerShop ? CATS.find(c => c.id === level.asmr?.rewardCatId) : undefined;
+        const newRoseCat = roseCat && roseCat.id === adoptedCatId;
         const adopted = spaCat && spaCat.id === adoptedCatId;
 
         const mask = createUINode('WinMask', this.popupRoot);
-        drawRoundedPanel(mask, 720, 1280, 0, new Color(40, 26, 18, 165), null, 0, false);
+        const shade = drawRoundedPanel(mask, 720, 1280, 0, new Color(40, 26, 18, 165), null, 0, false);
         mask.addComponent(BlockInputEvents);
 
         const card = createUINode('WinCard', mask);
@@ -272,6 +342,8 @@ export class GameApp extends Component {
                 : level.mode === 'order_rush' ? 'bell' : level.mode === 'asmr_unbox' ? 'planter' : 'ticket';
             if (art?.box) createSpriteNode(card, art.box.lid, 100, art.box.silk ? 100 : 72, -234, 313);
             else if (bathCat) createSpriteNode(card, 'textures/a5/petal', 90, 90, -234, 313);
+            else if (art?.service === 'rose') createSpriteNode(card, 'textures/a6/paw_cup', 94, 94, -234, 313);
+            else if (art?.flowerShop) createSpriteNode(card, 'textures/a6/rose', 92, 92, -234, 313);
             else if (flowers) createSpriteNode(card, 'textures/a5/can', 94, 94, -234, 313);
             else if (art?.service === 'tea') createSpriteNode(card, 'textures/a5/chime', 97, 87, -234, 313);
             else if (art?.service === 'fair') createSpriteNode(card, 'textures/a5/ding', 86, 86, -234, 313);
@@ -279,23 +351,39 @@ export class GameApp extends Component {
             else createSpriteNode(card, 'textures/a2/' + badge, 97, 97, -234, 313);
         }
         card.setScale(0.75, 0.75, 1);
-        tween(card).to(0.24, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
-
-        spawnSparkles(mask, 0, 180, 20, '#FFD452');
+        const reveal = () => {
+            shade.enabled = card.active = true;
+            tween(card).to(0.24, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+            spawnSparkles(mask, 0, 180, 20, '#FFD452');
+        };
+        // The win is already saved. Block input immediately, leaving the last trio visible.
+        if (level.mode === 'shelf') {
+            shade.enabled = card.active = false;
+            tween(mask).delay(0.62).call(reveal).start();
+        } else {
+            reveal();
+        }
         if (cake) {
             cake.setParent(card);
             cake.setScale(0.34, 0.34, 1);
             cake.setPosition(0, 236, 0);
         } else {
-            const portrait = flowers ? 'textures/a5/starflower' : bathCat?.texture || spaCat?.texture || 'textures/cats/cat_orange_happy';
+            const portrait = firstRug ? 'textures/cats/cat_ragdoll'
+                : roseCat ? roseCat.texture : flowers ? 'textures/a5/starflower'
+                : bathCat?.texture || spaCat?.texture || 'textures/cats/cat_orange_happy';
             createSpriteNode(card, portrait, 164, 164, 0, 232);
         }
         let title = level.isDailyChallenge ? '今日限定挑战通关！'
             : level.mode === 'order_rush' ? '出餐完成！'
             : level.mode === 'packing' ? '装箱完成！'
+            : level.mode === 'asmr_clean' ? '清洁完成！'
+            : level.mode === 'asmr_unbox' ? '组装完成！'
+            : level.mode === 'asmr_garden' ? '星愿花开了！'
+            : level.mode === 'asmr_onsen' ? '温泉准备好了！'
+            : level.mode === 'asmr_cake' ? '庆典蛋糕完成！'
             : '整理大成功！';
         let subInfo = level.isDailyChallenge
-            ? `首通奖励  ·  星星 +${earnedStars}  ·  钻石 +${earnedGems}`
+            ? (firstToday ? `今日首通  ·  星星 +${earnedStars}  ·  钻石 +${earnedGems}` : '重玩奖励  ·  今日首通奖励已领取')
             : `第 ${level.id} 关完成  ·  ${curStreak} 连胜  ·  星星 +${earnedStars}`;
 
         let hint = SaveManager.instance.data.stars >= 3
@@ -311,6 +399,9 @@ export class GameApp extends Component {
         } else if (bathCat) {
             title = '樱花温泉准备好了！';
             hint = adoptedCatId === bathCat.id ? `新伙伴 · ${bathCat.name}，欢迎回家！` : `${bathCat.name}泡完汤，舒舒服服地睡着了。`;
+        } else if (roseCat) {
+            title = '玫瑰星愿花开了！';
+            hint = newRoseCat ? `新伙伴 · ${roseCat.name}，欢迎回家！` : `${roseCat.name}把鼻尖凑近花朵，打了个小喷嚏。`;
         } else if (flowers) {
             title = '星愿花开了！';
         } else if (spaCat) {
@@ -325,6 +416,7 @@ export class GameApp extends Component {
                 hint = `新伙伴 · ${cat.name}  已入住庄园！`;
             }
         }
+        if (!level.isDailyChallenge && earnedGems) subInfo += `  ·  钻石 +${earnedGems}`;
         createLabel(card, title, 40, COLORS.textDark, 0, 114, true);
         createLabel(card, subInfo, 24, COLORS.cranberry, 0, 68, true, 530);
         createLabel(card, hint, 24, COLORS.leafInk, 0, 28, true, 520);
@@ -341,7 +433,10 @@ export class GameApp extends Component {
         if (extraTags.length) createLabel(rewBox, extraTags.join('  ·  '), 21, COLORS.textMuted, 22, -18, true, 376);
 
         if (firstRug || spaCat) {
-            const home = () => this.showHome(adopted ? adoptedCatId : undefined);
+            const home = () => {
+                this.showHome(adopted ? adoptedCatId : undefined);
+                if (firstRug) this.homeView?.offerFirstRug();
+            };
             const homeText = firstRug ? '回杂货铺选地毯' : adopted ? `带${spaCat!.name}回庄园` : '回庄园';
             createCozyButton(card, homeText, 480, 86, COLORS.mint, home, 0, -144, 28);
             createCozyButton(card, '继续营业', 212, 68, COLORS.pinkSoft,
@@ -397,11 +492,11 @@ export class GameApp extends Component {
 
         createCozyButton(
             card,
-            '回庄园翻新',
+            newRoseCat ? '带蔷薇回家' : '回庄园翻新',
             204,
             74,
             COLORS.mint,
-            () => this.showHome(),
+            () => this.showHome(newRoseCat ? adoptedCatId : undefined),
             -120,
             -252,
             26
@@ -416,6 +511,7 @@ export class GameApp extends Component {
 
         const mask = createUINode('LoseMask', this.popupRoot);
         drawRoundedPanel(mask, 720, 1280, 0, new Color(40, 26, 18, 175), null, 0, false);
+        mask.addComponent(BlockInputEvents);
 
         const card = createUINode('LoseCard', mask);
         drawPaperPanel(card, 576, canRevive ? 670 : 520, 34);
@@ -491,6 +587,7 @@ export class GameApp extends Component {
         if (!this.popupRoot) return;
         const mask = createUINode('OfflineMask', this.popupRoot);
         drawRoundedPanel(mask, 720, 1280, 0, new Color(40, 26, 18, 145), null, 0, false);
+        mask.addComponent(BlockInputEvents);
 
         const card = createUINode('OfflineCard', mask);
         drawPaperPanel(card, 540, 440, 32);
@@ -514,6 +611,7 @@ export class GameApp extends Component {
             onCancel?.();
             return;
         }
+        if (this.transition || this.popupRoot.getChildByName('AdSimMask')) return;
         const mask = createUINode('AdSimMask', this.popupRoot);
         drawRoundedPanel(mask, 720, 1280, 0, new Color(25, 20, 18, 195), null, 0, false);
         mask.addComponent(BlockInputEvents);

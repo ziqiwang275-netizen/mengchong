@@ -10,11 +10,12 @@ const FLOOR_TIME = 1.94;
 const TRIP_TIME = 6 * STEP_TIME + FLOOR_TIME;
 const WALK = 1.25;
 const VISIT = 2 * WALK + 1.3;
+const KNEAD = 3.95;
 type Stop = 'furn_plant' | 'furn_counter' | 'furn_shelf' | 'furn_cat_tree';
 const ART = 'textures/shopHome/';
 const POSES: Record<string, string[]> = {
-    cat_orange: ['orangeOffer', 'orangeSit', 'orangeHi', 'orangeLean', 'orangeLoaf', 'wave', 'blink'],
-    cat_ragdoll: ['cloudSit', 'cloudHi', 'cloudLean', 'cloudBat'],
+    cat_orange: ['orangeOffer', 'orangeSit', 'orangeHi', 'orangeLean', 'orangeLoaf', 'wave', 'blink', 'orangeStep', 'orangeSniff', 'orangeLook'],
+    cat_ragdoll: ['cloudSit', 'cloudPress', 'cloudLift', 'cloudHi', 'cloudLean', 'cloudBat', 'cloudCurl'],
     cat_calico: ['calicoRest', 'calicoBlink', 'watch', 'reach', 'crouch', 'rise', 'leap', 'land'],
     cat_blue: ['blueNap', 'bluePeek', 'yawn', 'tuck'],
 };
@@ -136,7 +137,12 @@ export class ShopMotion {
     private visit?: { id: string; stop: Stop; start: number };
     private blinkAt = 2.6;
     private happyUntil = 0;
-    private pairStart = 1.1;
+    private pairStart = 22.6;
+    private kneadStart = -10;
+    private nextKnead = 0.58;
+    private lookStart = -10;
+    private newStop?: Stop;
+    private settling?: Resident;
     private playStart = 9.8;
     private pawStart = 6.6;
     private sleepStart = 4;
@@ -219,6 +225,30 @@ export class ShopMotion {
     welcomeCloud(): void {
         this.entering = true;
         this.pairStart = 1.54;
+        this.nextKnead = 4.75;
+        this.nextVisit = 9;
+    }
+
+    // Only a completed purchase calls this. Keep the response on the room clock,
+    // so a new build replaces it and a modal pauses it without queuing callbacks.
+    furnished(id: string): void {
+        if (id === 'furn_rug') return;
+        this.nextKnead = 13.6;
+        if (id === 'furn_plant' || (id === 'furn_cat_tree' && !this.residents.cat_calico)) {
+            this.newStop = id;
+            this.nextVisit = 0.66;
+        } else if (id === 'furn_lamp') {
+            this.lampStart = 0.42;
+            this.lookStart = 0.32;
+        } else if (id === 'furn_shelf') {
+            this.settling = this.residents.cat_blue;
+            this.sleepStart = 0.5;
+        } else if (id === 'furn_cat_tree') {
+            this.settling = this.residents.cat_calico;
+            this.pawStart = 0.52;
+        }
+        // The ledge is still growing into place for the first 0.46 seconds.
+        if (this.settling) this.settling.node.active = false;
     }
 
     pet(id: string, playBall = false): void {
@@ -237,15 +267,23 @@ export class ShopMotion {
     }
 
     private greet(): void {
+        this.interruptRest();
         // Finish the return stride before a requested greeting or ball pass.
         this.pairStart = this.visit ? this.visit.start + VISIT : this.clock;
         this.happyUntil = this.pairStart + 0.65;
         if (this.playStart < this.pairStart + 3.5) this.playStart = this.pairStart + 4.8;
     }
 
+    private interruptRest(): void {
+        this.lookStart = -10;
+        this.kneadStart = -10;
+        this.nextKnead = this.clock + 6;
+    }
+
     touch(id: string): void {
         switch (id) {
             case 'yarn':
+                this.interruptRest();
                 this.playStart = this.visit ? this.visit.start + VISIT : this.clock;
                 if (this.pairStart < this.playStart + 4) this.pairStart = this.playStart + 5;
                 AudioManager.instance.playSfx('sfx_bubble', 0.6);
@@ -255,7 +293,10 @@ export class ShopMotion {
                 AudioManager.instance.playSfx('sfx_match_3', 0.66);
                 break;
             case 'furn_plant': this.leafStart = this.clock; break;
-            case 'furn_lamp': this.lampStart = this.clock; break;
+            case 'furn_lamp':
+                this.lampStart = this.clock;
+                if (!this.visit && !this.entering) this.lookStart = this.clock;
+                break;
             case 'furn_cat_tree':
                 if (!this.onTreeTrip) this.jumpStart = this.clock;
                 break;
@@ -269,11 +310,18 @@ export class ShopMotion {
         const t = this.clock;
         // Prioritize the four visible poses over the later animation frames.
         const batch = Math.floor(t * 8);
-        if (batch > Math.floor(last * 8) && batch < 8) {
-            for (const id in this.residents) this.residents[id].warm(batch);
+        if (batch > Math.floor(last * 8) && batch < 10) {
+            for (const id in this.residents) {
+                const key = POSES[id][batch];
+                if (!this.leaves && (key === 'orangeStep' || key === 'orangeSniff')) continue;
+                if (!this.lamp && key === 'orangeLook') continue;
+                this.residents[id].warm(batch);
+            }
         }
-        if (t - this.pairStart > 22) this.pairStart = t + 1;
-        if (t - this.playStart > 22) this.playStart = t + 1;
+        // Reserve the whole return stride or nap before the next shared action.
+        const freeAt = Math.max(t + 1, this.kneadStart + KNEAD, this.visit ? this.visit.start + VISIT : 0);
+        if (t - this.pairStart > 22) this.pairStart = freeAt;
+        if (t - this.playStart > 22) this.playStart = Math.abs(freeAt - this.pairStart) < 4 ? this.pairStart + 4.8 : freeAt;
         if (t - this.pawStart > 21) this.pawStart = t + 1;
         if (t - this.sleepStart > 17) this.sleepStart = t + 1;
         if (t - this.jumpStart > 27) this.jumpStart = t + 1;
@@ -282,6 +330,11 @@ export class ShopMotion {
         const paw = t - this.pawStart;
         const jump = t - this.jumpStart;
         this.planVisit(slots, greeting, play);
+        if (this.spool && t >= this.nextKnead && !this.visit && !this.entering &&
+            (greeting < -KNEAD || greeting > 3.1) && (play < -KNEAD || play > 3.6)) {
+            this.kneadStart = t;
+            this.nextKnead = t + 20 + Math.random() * 6;
+        }
         this.rug(slots, greeting, play);
         if (this.visit) this.explore(slots, last);
         if (this.residents.cat_calico) {
@@ -294,6 +347,13 @@ export class ShopMotion {
             }
         }
         if (this.residents.cat_blue) this.shelf(slots.cat_blue, t - this.sleepStart);
+        if (this.settling && t >= 0.42) {
+            const node = this.settling.node;
+            node.active = true;
+            const scale = 0.72 + 0.28 * ease((t - 0.42) / 0.2);
+            node.setScale(scale, scale, 1);
+            if (scale === 1) this.settling = undefined;
+        }
         if (last < this.pairStart + 1.65 && greeting >= 1.65 &&
             this.residents.cat_orange && this.residents.cat_ragdoll) {
             heart(this.fx, slots.furn_rug.x, slots.cat_orange.y + slots.cat_orange.h * 0.4);
@@ -339,7 +399,7 @@ export class ShopMotion {
     // Use gaps between the existing shared animations, never interrupt an arrival or a jump.
     private planVisit(s: Record<string, ShopSlot>, meet: number, play: number): void {
         if (this.visit && this.clock >= this.visit.start + VISIT) this.visit = undefined;
-        if (this.visit || this.clock < this.nextVisit || this.entering) return;
+        if (this.visit || this.clock < this.nextVisit || this.entering || this.clock - this.kneadStart < KNEAD) return;
         if (this.spool && ((meet > -VISIT && meet < 3.2) || (play > -VISIT && play < 3.6))) return;
         if (this.treeStyle >= 0 && this.residents.cat_calico &&
             (this.onTreeTrip || (this.jumpStart > this.clock && this.jumpStart - this.clock < VISIT))) return;
@@ -350,7 +410,9 @@ export class ShopMotion {
         if (this.register) stops.push('furn_counter');
         if (!stops.length) return;
         if (stops.length > 1 && this.lastStop && stops.includes(this.lastStop)) stops.splice(stops.indexOf(this.lastStop), 1);
-        const stop = this.lastStop ? stops[Math.floor(Math.random() * stops.length)] : stops[0];
+        const stop = this.newStop && stops.includes(this.newStop) ? this.newStop :
+            this.lastStop ? stops[Math.floor(Math.random() * stops.length)] : stops[0];
+        this.newStop = undefined;
         const id = this.residents.cat_ragdoll && stop !== 'furn_counter' &&
             s[stop].x > s.furn_rug.x ? 'cat_ragdoll' : 'cat_orange';
         if (!this.residents[id]) return;
@@ -368,26 +430,40 @@ export class ShopMotion {
         const feet = a.y - a.h / 2;
         const depth = ease(Math.min(t, VISIT - t) / WALK);
         const atStop = t >= WALK && t <= VISIT - WALK;
-        const sniff = pulse(t - WALK, 0.84);
+        const plant = stop === 'furn_plant';
+        const sniff = pulse(t - WALK, 0.52) + 0.8 * pulse(t - WALK - 0.62, 0.48);
         const h = a.h * (1 - 0.21 * depth);
         // Recompute against current slots after resizing. Stay on the visitor's side of the pair.
-        const pad = target.w * 0.32 + h * 0.25;
+        const pad = plant ? target.w * 0.24 + h * 0.38 : target.w * 0.32 + h * 0.25;
         let x = target.x + (left ? pad : -pad);
         if (stop === 'furn_counter') x = cx - target.w * 0.21;
         if (this.spool) x = cloud ? Math.max(x, a.x) : Math.min(x, a.x);
         x = Math.max(cx - 342 + h / 2, Math.min(cx + 342 - h / 2, x));
-        const y = Math.max(feet, Math.min(feet + a.h * 1.25, target.y - target.h / 2 - h * 0.13));
+        const y = plant ? Math.max(feet, target.y - h * 0.48) :
+            Math.max(feet, Math.min(feet + a.h * 1.25, target.y - target.h / 2 - h * 0.13));
         const stride = Math.sin(depth * Math.PI * 6);
-        const key = atStop ? (cloud ? 'cloudHi' : 'orangeHi') : stride > 0 ? 'step_a' : 'step_b';
-        this.residents[id].pose(key, a.x + (x - a.x) * depth + (left ? -1 : 1) * sniff * 7,
-            feet + (y - feet) * depth + h / 2 + Math.abs(stride) * 6 - sniff * 5,
-            h * (atStop ? 0.95 : 1), h, (left ? 1 : -1) * sniff * 7,
-            atStop ? left !== cloud : (x < a.x) !== (t > VISIT / 2));
+        if (plant && atStop) {
+            // Keep the paws planted through two little sniffs. Both nose poses face right.
+            const width = h * 1.06;
+            const height = width * (cloud ? 0.736 : sniff > 0.15 ? 0.78 : 0.85);
+            const key = cloud ? 'cloudBat' : sniff > 0.15 ? 'orangeSniff' : 'orangeStep';
+            this.residents[id].pose(key, x + (left ? -1 : 1) * sniff * 6, y + height / 2,
+                width, height, (left ? -1 : 1) * sniff * 3, left);
+        } else {
+            const key = atStop ? (cloud ? 'cloudHi' : 'orangeHi') : stride > 0 ? 'step_a' : 'step_b';
+            this.residents[id].pose(key, a.x + (x - a.x) * depth + (left ? -1 : 1) * sniff * 7,
+                feet + (y - feet) * depth + h / 2 + Math.abs(stride) * 6 - sniff * 5,
+                h * (atStop ? 0.95 : 1), h, (left ? 1 : -1) * sniff * 7,
+                atStop ? left !== cloud : (x < a.x) !== (t > VISIT / 2));
+        }
         if (last < start + WALK + 0.35 && t >= WALK + 0.35) {
-            if (stop === 'furn_plant') this.leafStart = this.clock;
             if (stop === 'furn_counter') this.tillStart = this.clock;
             if (stop === 'furn_shelf') this.sleepStart = this.clock;
             if (stop === 'furn_cat_tree') this.pawStart = this.clock;
+        }
+        if (plant && ((last < start + WALK + 0.19 && t >= WALK + 0.19) ||
+            (last < start + WALK + 0.81 && t >= WALK + 0.81))) {
+            this.leafStart = this.clock;
         }
         const friend = this.residents[cloud ? 'cat_orange' : 'cat_ragdoll'];
         if (friend && t > VISIT - 0.85) {
@@ -402,8 +478,19 @@ export class ShopMotion {
         const orange = this.residents.cat_orange;
         const cloud = this.residents.cat_ragdoll;
         const t = this.clock;
+        const looking = t - this.lookStart;
+        const notice = !!this.newStop && t < 0.66;
+        const watch = orange && !this.visit && !this.entering &&
+            (notice || (looking >= 0 && looking < 2.1 && (meet < 0 || meet > 3) && (play < 0 || play > 3.55)));
+        if (watch) {
+            const a = s.cat_orange;
+            const lift = pulse(notice ? t : looking, notice ? 0.66 : 2.1);
+            const h = a.h * (0.98 + lift * 0.046);
+            orange.pose(notice ? 'orangeSit' : 'orangeLook', a.x, a.y + (h - a.h) / 2,
+                h * (notice ? 0.95 : 0.89), h, lift * 4, notice ? s[this.newStop!].x < a.x : a.x > s.furn_lamp.x);
+        }
         if (!this.spool) {
-            if (orange && !this.visit) {
+            if (orange && !this.visit && !watch) {
                 const a = s.cat_orange;
                 if (t > this.blinkAt + 0.16) this.blinkAt = t + 2.7 + Math.random() * 2.6;
                 const h = a.h * (1 + Math.sin(t * 2.2) * 0.012);
@@ -436,7 +523,7 @@ export class ShopMotion {
         const lean = ease((meet - 1.1) / 0.48) - ease((meet - 2.45) / 0.55);
         const cuddling = meet > 1.33 && meet < 2.72;
         const batting = play >= 0 && play < 3.55;
-        if (orange && this.visit?.id !== orange.id) {
+        if (orange && !watch && this.visit?.id !== orange.id) {
             const a = s.cat_orange;
             const loaf = batting && play > 0.34 && play < 3.06;
             const wave = meet >= 0 && meet < 1.1;
@@ -461,6 +548,18 @@ export class ShopMotion {
             return;
         }
         this.entering = false;
+        const rest = t - this.kneadStart;
+        if (rest >= 0 && rest < KNEAD) {
+            // Shift weight between the two forepaws, then lower the chin onto them.
+            const beat = rest / 0.34;
+            const curled = beat >= 6;
+            const key = curled ? 'cloudCurl' : Math.floor(beat) % 2 ? 'cloudLift' : 'cloudPress';
+            const weight = curled ? 0 : Math.sin(beat * Math.PI);
+            const w = a.h * 1.015;
+            const h = w * (curled ? 0.745 + Math.sin(rest * 4) * 0.011 : 0.836 - 0.036 * Math.abs(weight));
+            cloud.pose(key, a.x + a.h * (0.032 + 0.022 * weight), a.y + (h - a.h) / 2, w, h, -2 * weight);
+            return;
+        }
         if (batting && play > 0.25 && play < 2.98) {
             const move = ease((play - 0.25) / 0.68) - ease((play - 2.24) / 0.74);
             const bat = play >= 0.78 && play < 2.44;

@@ -1,4 +1,4 @@
-import { Color, EventTouch, Graphics, Label, Node, Tween, tween, Vec3 } from 'cc';
+import { Color, EventTouch, Graphics, Label, Node, Tween, tween, UIOpacity, Vec3 } from 'cc';
 import { AudioManager } from '../core/AudioManager';
 import { CATS, getChapterTheme, openingBackdrop, stageArt, displayGoods } from '../core/GameConfig';
 import { SaveManager } from '../core/SaveManager';
@@ -33,6 +33,7 @@ interface CustomerSlot {
     cardNode: Node;
     contentNode: Node;
     patienceGfx: Graphics;
+    portrait?: Node;
     patiencePaint?: number;
     checks: Node[];
     bubble?: Node;
@@ -58,6 +59,7 @@ export class BistroRushGame {
     private readonly illustrated: boolean;
     private readonly teaService: boolean;
     private readonly fairService: boolean;
+    private readonly roseService: boolean;
     private cfg: OrderRushLevelConfig;
     private cbs: GameplayCallbacks;
 
@@ -88,6 +90,7 @@ export class BistroRushGame {
     private progressLabel: Label | null = null;
     private feverFillGfx: Graphics | null = null;
     private get counterTitle(): string {
+        if (this.roseService) return '鲜花暖房 · 玫瑰茶室';
         return this.illustrated ? this.cfg.themeLabel.split(' · ')[0] : this.cfg.themeLabel;
     }
 
@@ -107,6 +110,7 @@ export class BistroRushGame {
         const service = stageArt(level)?.service;
         this.teaService = service === 'tea';
         this.fairService = service === 'fair';
+        this.roseService = service === 'rose';
         this.cfg = level.orderRush!;
         this.cbs = cbs;
         this.timeLeft = this.cfg.timeLimit;
@@ -172,14 +176,7 @@ export class BistroRushGame {
             this.cbs.onLose(`差 ${this.cfg.targetOrders - this.servedCount} 单就打烊达标啦，再来冲刺一次！`);
             return;
         }
-        if (this.timerLabel && this.displayedSecond !== Math.ceil(this.timeLeft)) {
-            const sec = Math.ceil(this.timeLeft);
-            this.displayedSecond = sec;
-            const mm = Math.floor(sec / 60);
-            const ss = sec % 60;
-            this.timerLabel.string = `⏱ ${mm}:${ss < 10 ? '0' : ''}${ss}`;
-            this.timerLabel.color = sec <= 12 ? new Color(224, 72, 72, 255) : COLORS.textDark;
-        }
+        this.refreshClock();
 
         // Fever countdown
         if (this.feverTimeLeft > 0) {
@@ -227,20 +224,31 @@ export class BistroRushGame {
         }
     }
 
+    private refreshClock(): void {
+        const sec = Math.ceil(this.timeLeft);
+        if (!this.timerLabel || this.displayedSecond === sec) return;
+        this.displayedSecond = sec;
+        this.timerLabel.string = `⏱ ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+        this.timerLabel.color = sec <= 12 ? new Color(224, 72, 72, 255) : COLORS.textDark;
+    }
+
     private buildHUD(): void {
         const topPanel = createUINode('TopBar', this.hudLayer);
         topPanel.setPosition(0, 565, 0);
         pin(topPanel, 0.95);
         drawPaperPanel(topPanel, 686, 108);
 
-        createCozyButton(topPanel, '返回', 98, 70, COLORS.pinkSoft, () => this.cbs.onBackHome(), -272, 0, 26);
+        createCozyButton(topPanel, '返回', 98, 70, COLORS.pinkSoft, () => {
+            if (!this.finished) this.cbs.onBackHome();
+        }, -272, 0, 26);
         createLevelHeading(topPanel, this.level.title);
         this.progressLabel = createLabel(topPanel, `已出餐：0 / ${this.cfg.targetOrders} 单`, 26, COLORS.textMuted, -20, -18, true, 356);
 
         const tBg = createUINode('TimerBadge', topPanel);
         tBg.setPosition(252, 0, 0);
         drawRoundedPanel(tBg, 140, 56, 23, new Color(255, 236, 203), COLORS.woodDark, 2.5, false);
-        this.timerLabel = createLabel(tBg, '⏱ 0:55', 30, COLORS.textDark, 0, 0, true);
+        this.timerLabel = createLabel(tBg, '', 30, COLORS.textDark, 0, 0, true);
+        this.refreshClock();
 
         // Theme + Fever Bar card
         const feverCard = createUINode('FeverCard', this.hudLayer);
@@ -248,7 +256,7 @@ export class BistroRushGame {
         pin(feverCard, 0.8);
         drawPaperPanel(feverCard, 676, 94, 26);
         const caption = createLabel(feverCard, this.counterTitle, this.illustrated ? 25 : 21, COLORS.textDark, 0, 20, true, 620);
-        if (this.illustrated) this.counterMessage = caption;
+        this.counterMessage = caption;
 
         const fBg = createUINode('FeverBg', feverCard);
         fBg.setPosition(0, -16, 0);
@@ -263,9 +271,9 @@ export class BistroRushGame {
         // Warm chapter-themed bistro backdrop shelf
         const theme = getChapterTheme(this.level.id);
         const woodCol = new Color();
-        Color.fromHEX(woodCol, this.fairService ? '#79B3AD' : this.teaService ? '#C87A61' : theme.cabinetHex);
+        Color.fromHEX(woodCol, this.roseService ? '#96AD83' : this.fairService ? '#79B3AD' : this.teaService ? '#C87A61' : theme.cabinetHex);
         const slotCol = new Color();
-        Color.fromHEX(slotCol, this.fairService ? '#DAEAE1' : this.teaService ? '#FFE1C7' : theme.slotBgHex);
+        Color.fromHEX(slotCol, this.roseService ? '#F7D8C9' : this.fairService ? '#DAEAE1' : this.teaService ? '#FFE1C7' : theme.slotBgHex);
 
         const counterBg = createUINode('CounterBackdrop', this.boardLayer);
         counterBg.setPosition(0, 205, 0);
@@ -279,7 +287,12 @@ export class BistroRushGame {
             card.setPosition(xs[i], 205, 0);
             drawRoundedPanel(card, 198, 326, 22, COLORS.cream, COLORS.outline, 3.5, true);
 
-            if (this.teaService) createSpriteNode(card, 'textures/a5/sakura', 190, 318, 0, 2);
+            if (this.roseService) {
+                for (const side of [-1, 1]) {
+                    const bud = createSpriteNode(card, 'textures/a6/rose', 42, 42, 71 * side, 97);
+                    bud.angle = -side * 24;
+                }
+            } else if (this.teaService) createSpriteNode(card, 'textures/a5/sakura', 190, 318, 0, 2);
             else if (this.illustrated && !this.fairService) createSpriteNode(card, 'textures/a2/order', 198, 324, 0, 2);
             const content = createUINode('Content', card);
             const pBarBg = createUINode('PatienceBg', card);
@@ -313,10 +326,11 @@ export class BistroRushGame {
         drawPaperPanel(trayPanel, 676, 154);
 
         if (this.illustrated) {
-            const bell = this.fairService ? 'textures/a5/ding' : this.teaService ? 'textures/a5/chime' : 'textures/a2/bell';
+            const bell = this.roseService ? 'textures/a6/coffee_pot'
+                : this.fairService ? 'textures/a5/ding' : this.teaService ? 'textures/a5/chime' : 'textures/a2/bell';
             createSpriteNode(trayPanel, bell, 59, this.teaService ? 53 : 59, -299, 38);
             this.trayMessage = createLabel(trayPanel, '凑齐自动上菜 · 点盘中食材退回', 24, COLORS.textDark, 14, 51, true, 552);
-        } else createLabel(trayPanel, '🍽️ 出餐托盘（点食材配菜自动上菜 · 点托盘单格可单独退回！）', 16, COLORS.textMuted, 0, 52, true, 636);
+        } else this.trayMessage = createLabel(trayPanel, '', 23, COLORS.textDark, 0, 52, true, 636);
 
         this.trayVisualNode = createUINode('TraySlots', trayPanel);
         this.trayVisualNode.setPosition(-96, -12, 0);
@@ -423,6 +437,8 @@ export class BistroRushGame {
         slot.contentNode.removeAllChildren();
         slot.checks = [];
         slot.bubble = undefined;
+        slot.portrait = undefined;
+        slot.patienceGfx.node.parent!.active = !!slot.cat;
         slot.patienceGfx.clear();
         slot.patiencePaint = undefined;
 
@@ -452,7 +468,7 @@ export class BistroRushGame {
         }
 
         // Cat portrait + name
-        createSpriteNode(slot.contentNode, slot.cat.texture, 96, 96, 0, this.illustrated ? 76 : 82);
+        slot.portrait = createSpriteNode(slot.contentNode, slot.cat.texture, 96, 96, 0, this.illustrated ? 76 : 82);
         createLabel(slot.contentNode, slot.cat.name, 22, COLORS.textDark, 0, 20, true);
 
         // Order bubble with live green checkmarks for ingredients already on tray!
@@ -498,7 +514,7 @@ export class BistroRushGame {
         slot.patienceGfx.fill();
     }
 
-    private renderTray(): void {
+    private renderTray(added = false): void {
         if (!this.trayVisualNode) return;
         this.trayVisualNode.destroyAllChildren();
         this.trayVisualNode.removeAllChildren();
@@ -509,15 +525,18 @@ export class BistroRushGame {
             slotBg.setPosition(sx, 0, 0);
             drawRoundedPanel(slotBg, 98, 86, 18, COLORS.woodSlot, COLORS.outline, 2.5, false);
             touchTarget(slotBg, 98, 86);
-            if (this.fairService) createSpriteNode(slotBg, 'textures/a5/saucer', 96, 61, 0, -7);
+            if (this.fairService || this.roseService) createSpriteNode(slotBg, 'textures/a5/saucer', 96, 61, 0, -7);
             else if (this.illustrated) createSpriteNode(slotBg, this.teaService ? 'textures/a5/lacquer' : 'textures/a2/cubby', 100, 86);
 
             const id = this.trayItems[i];
             const item = id && displayGoods(this.level, id);
             if (item) {
                 const sp = createSpriteNode(slotBg, item.texture, 72, 72, 0, 0);
-                sp.setScale(0.7, 0.7, 1);
-                tween(sp).to(0.12, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+                if (added && i === this.trayItems.length - 1) {
+                    sp.setScale(0.78, 0.78, 1);
+                    sp.setPosition(0, 12, 0);
+                    tween(sp).to(0.14, { position: Vec3.ZERO, scale: Vec3.ONE }, { easing: 'backOut' }).start();
+                }
 
                 // Tiny remove hint + single-slot tap-to-undo!
                 const xTag = createUINode('UndoX', slotBg);
@@ -551,11 +570,22 @@ export class BistroRushGame {
             if (!c.cat || !c.bubble) continue;
             const remaining = this.remainingIndices(c.recipe, this.trayItems);
             const candidate = this.trayItems.length > 0 && remaining !== null;
-            c.checks.forEach((check, i) => check.active = candidate && remaining!.indexOf(i) < 0);
+            c.checks.forEach((check, i) => {
+                const matched = candidate && remaining!.indexOf(i) < 0;
+                if (matched && !check.active) this.tick(check);
+                check.active = matched;
+            });
             drawRoundedPanel(c.bubble, 178, 118, 18, candidate ? new Color(229, 248, 232) : COLORS.warmPanel,
                 candidate ? new Color(36, 132, 97) : COLORS.outline, candidate ? 4 : 2.5, false);
         }
         if (this.tipTime <= 0) this.updateTrayMessage();
+    }
+
+    private tick(check: Node): void {
+        Tween.stopAllByTarget(check);
+        check.active = true;
+        check.setScale(0.55, 0.55, 1);
+        tween(check).to(0.15, { scale: Vec3.ONE }, { easing: 'backOut' }).start();
     }
 
     private remainingIndices(recipe: string[], tray: string[]): number[] | null {
@@ -611,6 +641,12 @@ export class BistroRushGame {
         const matches = this.customers.filter(c => c.cat && this.remainingIndices(c.recipe, proposed));
         if (!matches.length) {
             AudioManager.instance.playSfx('sfx_btn', 0.6);
+            if (this.trayVisualNode) {
+                Tween.stopAllByTarget(this.trayVisualNode);
+                tween(this.trayVisualNode).to(0.045, { position: new Vec3(-101, -12, 0) })
+                    .to(0.065, { position: new Vec3(-92, -12, 0) })
+                    .to(0.05, { position: new Vec3(-96, -12, 0) }).start();
+            }
             this.trayTip(!this.customers.some(c => c.cat) ? '下一位客人马上到'
                 : this.trayItems.length ? '这份不匹配 · 已保留盘中食材' : '订单里没有这份食材');
             return;
@@ -622,7 +658,7 @@ export class BistroRushGame {
         const exact = matches.filter(c => c.recipe.length === proposed.length)
             .sort((a, b) => a.patience - b.patience);
         if (exact.length) this.serveCustomer(exact[0]);
-        else this.renderTray();
+        else this.renderTray(true);
     }
 
     private dismissGuide(): void {
@@ -659,7 +695,7 @@ export class BistroRushGame {
         for (const gp of GOURMET_COMBOS) {
             if (servedRecipe.indexOf(gp.a) !== -1 && servedRecipe.indexOf(gp.b) !== -1) {
                 comboPairBonus = gp.bonus;
-                comboPairName = gp.label;
+                comboPairName = this.roseService && gp.b === 'jam_jar' ? '花蜜抹茶套餐' : gp.label;
                 break;
             }
         }
@@ -680,13 +716,7 @@ export class BistroRushGame {
 
         AudioManager.instance.playMatchCombo(this.combo);
         if (this.combo >= 3 || wasGolden) AudioManager.instance.playSfx('sfx_meow', 0.8);
-        spawnSparkles(this.fxLayer, slot.x, slot.y + 40, wasGolden || this.feverTimeLeft > 0 ? 22 : 12, '#FFD452');
-
-        if (this.illustrated) {
-            const receipt = createSpriteNode(this.fxLayer, 'textures/a2/ticket', 76, 76, slot.x, slot.y - 63);
-            tween(receipt).to(0.36, { position: new Vec3(slot.x, slot.y + 34, 0), scale: new Vec3(0.4, 0.4, 1) })
-                .call(() => receipt.destroy()).start();
-        }
+        spawnSparkles(this.fxLayer, slot.x, slot.y + 85, wasGolden || this.feverTimeLeft > 0 ? 12 : 7, '#FFD452');
         const msg = wasGolden
             ? `👑 黄金急单达成！+${tip}🐟${propDropTxt}`
             : comboPairName
@@ -722,17 +752,33 @@ export class BistroRushGame {
         slot.recipe = [];
         slot.respawnDelay = 0.55;
         if (instant) this.reconcileTray();
-        this.renderCustomerSlot(slot);
+        // The order is closed. Keep its receipt visible until the next guest arrives.
+        if (slot.bubble && slot.portrait) {
+            slot.patienceGfx.node.parent!.active = false;
+            createLabel(slot.contentNode, '已送达', 21, COLORS.leafInk, 0, -139, true);
+            for (const check of slot.checks) if (!check.active) this.tick(check);
+            drawRoundedPanel(slot.bubble, 178, 118, 18, new Color(229, 248, 232), COLORS.leafInk, 4, false);
+            tween(slot.bubble).to(0.13, { position: new Vec3(0, -47, 0), scale: new Vec3(0.94, 0.94, 1) })
+                .to(0.16, { position: new Vec3(0, -56, 0), scale: Vec3.ONE }, { easing: 'quadOut' }).start();
+            tween(slot.portrait).delay(0.1).to(0.09, { scale: new Vec3(1.06, 0.9, 1) })
+                .to(0.17, { scale: Vec3.ONE }, { easing: 'backOut' }).start();
+        }
         this.renderTray();
         this.updateProgressUI();
 
         if (this.servedCount >= this.cfg.targetOrders) {
             this.finished = true;
-            AudioManager.instance.playSfx('sfx_win');
-            AudioManager.instance.playSfx('sfx_meow');
-            spawnSparkles(this.fxLayer, 0, 180, 26, '#FFD452');
-            spawnFloatText(this.fxLayer, `🎉 极速出餐大成功！收获小费 +${this.tipBonusFish}🐟！`, 0, 230, COLORS.textDark, 25);
-            tween(this.root).delay(0.85).call(() => this.cbs.onWin(this.tipBonusFish)).start();
+            for (const other of this.customers) {
+                if (other === slot) continue;
+                const opacity = other.cardNode.getComponent(UIOpacity) || other.cardNode.addComponent(UIOpacity);
+                tween(opacity).to(0.2, { opacity: 145 }).start();
+            }
+            if (this.trayMessage) {
+                this.trayMessage.string = `全部送达 · 本局小费 +${this.tipBonusFish} 鱼干`;
+                this.trayMessage.color = COLORS.leafInk;
+            }
+            tween(this.root).delay(0.22).call(() => AudioManager.instance.playSfx('sfx_win'))
+                .delay(0.63).call(() => this.cbs.onWin(this.tipBonusFish)).start();
         }
     }
 

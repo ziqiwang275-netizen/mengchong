@@ -75,6 +75,7 @@ interface PartyOptions {
     newCatId?: string;
     fish: number;
     stars: number;
+    gems: number;
     home: () => void;
     next: () => void;
     double: (onReward: () => void) => void;
@@ -122,7 +123,8 @@ export function showFirstParty(parent: Node, options: PartyOptions): void {
             createLabel(stats, String(counts[i]), 34, COLORS.textDark, x, -19);
         });
         createSpriteNode(card, 'textures/ui/icon_fish', 46, 46, -186, -165);
-        createLabel(card, `+${options.fish} 小鱼干    星星 +${options.stars}`, 29, COLORS.textDark, 33, -165, true, 408);
+        const gems = options.gems ? `   钻石 +${options.gems}` : '';
+        createLabel(card, `+${options.fish} 小鱼干   星星 +${options.stars}${gems}`, 29, COLORS.textDark, 33, -165, true, 408);
         createLabel(card, partyGoal(data), 24, new Color(53, 128, 81), 0, -245, true, 564);
         createCozyButton(card, '回庄园看看大家', 524, 90, COLORS.mint, options.home, 0, -342, 30);
         createCozyButton(card, '继续第 16 关', 252, 76, COLORS.pinkSoft, options.next, -138, -452, 26);

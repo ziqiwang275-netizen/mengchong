@@ -22,7 +22,28 @@ function load(file) {
     modules[path.basename(file)] = exports;
     return exports;
 }
-const { getLevelConfig } = load('core/GameConfig');
+const { getLevelConfig, displayGoods, openingBackdrop, stageArt, ITEMS, ITEM_MAP } = load('core/GameConfig');
+{
+    const resources = path.join(__dirname, '../CozyCatTidy/assets/resources');
+    for (const id of [31, 32, 33, 34, 35]) {
+        const level = getLevelConfig(id);
+        const art = stageArt(level);
+        assert(art.flowerShop && openingBackdrop(level) === 'textures/a6/stage');
+        assert(fs.existsSync(path.join(resources, art.backdrop + '.jpg')));
+        const goods = ITEMS.map(item => displayGoods(level, item.id));
+        assert.deepEqual(goods.map(item => item.id), ITEMS.map(item => item.id));
+        assert.equal(new Set(goods.map(item => item.texture)).size, ITEMS.length);
+        const sprites = [...goods.map(item => item.texture), art.shelf?.cubby, art.box?.liner, art.box?.lid, 'textures/a6/rose'];
+        for (const sprite of sprites.filter(Boolean)) assert(fs.existsSync(path.join(resources, sprite + '.png')), sprite);
+        const daily = { ...level, isDailyChallenge: true };
+        assert.equal(openingBackdrop(daily), null);
+        assert.equal(displayGoods(daily, 'plant'), ITEM_MAP.plant);
+    }
+    assert.equal(displayGoods(getLevelConfig(33), 'paw_cup').texture, displayGoods(getLevelConfig(34), 'paw_cup').texture);
+    assert.equal(displayGoods(getLevelConfig(36), 'plant'), ITEM_MAP.plant);
+    assert.equal(displayGoods(getLevelConfig(30), 'plant').texture, 'textures/a5/goods_plant');
+    console.log('PASS rose conservatory: unique items, matching tea sets, all assets, daily and chapter boundaries');
+}
 load('ui/CakeParty');
 const { BistroRushGame } = load('gameplay/BistroRushGame');
 const { AsmrBonusGame } = load('gameplay/AsmrBonusGame');
@@ -74,7 +95,33 @@ function kitchen() {
     assert.equal(g.servedCount, 2);
 }
 console.log('PASS order multiplicity, wrong pick, consecutive serve, expiry, rush and ad callbacks');
-for (let id = 1; id <= 30; id++) {
+{
+    const pending = [], wins = [];
+    const g = kitchen();
+    g.cfg.targetOrders = 1;
+    g.trayMessage = {};
+    g.cbs.onWin = value => wins.push(value);
+    modules.cc.tween = () => ({
+        to() { return this; }, delay() { return this; },
+        call(fn) { pending.push(fn); return this; }, start: noop,
+    });
+    for (const c of g.customers) c.cardNode = { getComponent: () => ({}) };
+    g.onPickIngredient('milk');
+    g.onPickIngredient('milk');
+    assert.equal(g.customers[1].respawnDelay, 0.55);
+    assert.equal(g.finished, true);
+    assert.match(g.trayMessage.string, /全部送达.*\+2/);
+    g.update(1);
+    g.onPickIngredient('milk');
+    g.serveCustomer(g.customers[0], true);
+    assert.equal(g.servedCount, 1);
+    assert.deepEqual(wins, []);
+    pending.forEach(callback => callback());
+    assert.deepEqual(wins, [2]);
+    delete modules.cc.tween;
+    console.log('PASS final order locks input before delivery, single settlement with exact tip');
+}
+for (let id = 1; id <= 60; id++) {
     const cfg = getLevelConfig(id).orderRush;
     if (!cfg) continue;
     const g = kitchen();
@@ -103,7 +150,7 @@ function puzzle(level) {
     if (level.mode === 'asmr_cake') g.buildCakeRecipePuzzle();
     else if (level.mode === 'asmr_unbox') g.buildUnboxingOrderPuzzle();
     else if (level.mode === 'asmr_garden') g.buildGardenPuzzle();
-    else g.buildLayeredCleaningPuzzle('spa');
+    else g.buildLayeredCleaningPuzzle(level.mode === 'asmr_clean' ? 'furniture' : level.mode === 'asmr_onsen' ? 'onsen' : 'spa');
     return g;
 }
 function runStroke(samples) {
@@ -121,7 +168,7 @@ function runStroke(samples) {
     assert(Math.abs(t.hp - 56) < 0.001);
 }
 for (const samples of [1, 6, 30, 60, 120]) runStroke(samples);
-for (let id = 1; id <= 30; id++) {
+for (let id = 1; id <= 60; id++) {
     const level = getLevelConfig(id);
     if (!level.mode.startsWith('asmr')) continue;
     const g = puzzle(level);

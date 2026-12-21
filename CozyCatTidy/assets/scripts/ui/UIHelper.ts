@@ -1,11 +1,13 @@
 import { mobileLayout } from './MobileLayout';
 import {
     Color,
+    EventTouch,
     Graphics,
     Label,
     Layers,
     Node,
     Sprite,
+    Tween,
     tween,
     UIOpacity,
     UITransform,
@@ -287,15 +289,36 @@ export function createCozyButton(
 }
 
 // Illustrated controls share the standard press, release and audio feedback.
+let pressed: { node: Node; id: number } | null = null;
+
+export function cancelButtonPress(): void {
+    const btn = pressed?.node;
+    pressed = null;
+    if (!btn?.isValid) return;
+    Tween.stopAllByTarget(btn);
+    btn.setScale(1, 1, 1);
+}
+
 export function bindButtonPress(btn: Node, onClick: () => void): void {
-    btn.on(Node.EventType.TOUCH_START, () => {
-        tween(btn).stop();
+    const owns = (e: EventTouch) => pressed?.node === btn && pressed.id === e.getID();
+    btn.on(Node.EventType.TOUCH_START, (e: EventTouch) => {
+        if (pressed?.node.activeInHierarchy && pressed.id !== e.getID()) return;
+        cancelButtonPress();
+        pressed = { node: btn, id: e.getID() };
+        Tween.stopAllByTarget(btn);
         tween(btn).to(0.06, { scale: new Vec3(0.93, 0.93, 1) }).start();
     });
-    btn.on(Node.EventType.TOUCH_CANCEL, () => {
+    btn.on(Node.EventType.TOUCH_CANCEL, (e: EventTouch) => {
+        if (!owns(e)) return;
+        pressed = null;
+        Tween.stopAllByTarget(btn);
         tween(btn).to(0.1, { scale: new Vec3(1, 1, 1) }).start();
     });
-    btn.on(Node.EventType.TOUCH_END, () => {
+    btn.on(Node.EventType.TOUCH_END, (e: EventTouch) => {
+        if (!owns(e)) return;
+        pressed = null;
+        if (!btn.activeInHierarchy) return;
+        Tween.stopAllByTarget(btn);
         tween(btn)
             .to(0.08, { scale: new Vec3(1.05, 1.05, 1) })
             .to(0.08, { scale: new Vec3(1, 1, 1) })

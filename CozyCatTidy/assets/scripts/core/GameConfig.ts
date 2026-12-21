@@ -419,15 +419,17 @@ export const CHAPTER_THEMES: ChapterThemeDef[] = [
 // Artwork follows the activity title without changing chapter or unlock data.
 interface StageArt {
     backdrop: string;
+    flowerShop?: boolean;
     shelf?: {
         cubby: string; name: string; frame: string; inset: string;
         goods?: Partial<Record<string, Pick<ItemDef, 'texture' | 'name'>>>;
     };
     box?: { liner: string; lid: string; silk?: boolean };
-    service?: 'tea' | 'fair';
+    service?: 'tea' | 'fair' | 'rose';
     rainbowCake?: boolean;
 }
 
+const ROSE_ROOM = { backdrop: 'textures/a6/stage', flowerShop: true };
 const STAGE_ART: Partial<Record<number, StageArt>> = {
     16: { backdrop: 'textures/a2/bakery',
         shelf: { cubby: 'textures/a5/wheat', name: '焦糖烘焙坊', frame: '#EFA99C', inset: '#BE7355' } },
@@ -474,6 +476,13 @@ const STAGE_ART: Partial<Record<number, StageArt>> = {
                 pudding: { name: '星星饼干', texture: 'textures/a5/cookie' },
             } } },
     30: { backdrop: 'textures/a5/fair', rainbowCake: true },
+    31: { ...ROSE_ROOM,
+        shelf: { cubby: 'textures/a6/sage', name: '鲜花暖房', frame: '#A6BD91', inset: '#667D5A' } },
+    32: { ...ROSE_ROOM,
+        shelf: { cubby: 'textures/a6/blush', name: '玫瑰花茶礼盒', frame: '#EFA6A4', inset: '#A66C59' } },
+    33: { ...ROSE_ROOM, box: { liner: 'textures/a6/liner', lid: 'textures/a6/lid' } },
+    34: { ...ROSE_ROOM, service: 'rose' },
+    35: ROSE_ROOM,
 };
 
 export function stageArt(level: LevelDef): StageArt | undefined {
@@ -486,8 +495,24 @@ for (const item of ITEMS) {
     SMALL_GOODS[item.id] = { ...item, texture: 'textures/a5/goods_' + item.id };
 }
 
+// One set of silhouettes for shelf orders, cold storage and the tea counter.
+const ROSE_GOODS: Record<string, ItemDef> = { ...SMALL_GOODS };
+for (const [id, name, sprite, tintHex] of [
+    ['plant', '玫瑰盆栽', 'plant', '#DB867D'],
+    ['gift_box', '花艺礼盒', 'gift_box', '#9AC593'],
+    ['candle', '花香蜡烛', 'candle', '#F5AD9A'],
+    ['jam_jar', '花蜜罐', 'jam_jar', '#F6B548'],
+    ['paw_cup', '玫瑰花茶', 'paw_cup', '#EAB486'],
+    ['coffee_pot', '花茶壶', 'coffee_pot', '#9CCA89'],
+    ['fish_bag', '薰衣草束', 'lavender', '#AC90CA'],
+    ['pink_can', '草莓花挞', 'tart', '#FA9BA6'],
+]) {
+    ROSE_GOODS[id] = { ...ITEM_MAP[id], name, texture: 'textures/a6/' + sprite, tintHex };
+}
+
 export function displayGoods(level: LevelDef, id: string): ItemDef {
-    return !level.isDailyChallenge && level.id >= 1 && level.id <= 30 ? SMALL_GOODS[id] : ITEM_MAP[id];
+    if (stageArt(level)?.flowerShop) return ROSE_GOODS[id];
+    return openingBackdrop(level) ? SMALL_GOODS[id] : ITEM_MAP[id];
 }
 
 export function openingBackdrop(level: LevelDef): string | null {
