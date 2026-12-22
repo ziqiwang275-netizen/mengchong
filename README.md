@@ -2,9 +2,9 @@
 
 用营业闯关赚取鱼干，给街角杂货铺添置家具，迎接猫咪，再逐步开放整座庄园。项目使用 **Cocos Creator 3.8.8**，工程版本 `0.0.1`，以微信小游戏手机竖屏、单手触控为主要设计目标。
 
-**截至 2026-12-21，杂货铺首页第一至十一阶段的本地预览均已由用户确认。** Web 与微信小游戏本地构建已完成。微信开发者工具、iOS 和 Android 真机仍待验，尚未发布。
+**截至 2026-12-23，已在 7A 基线上接入 Poto 音频和移动端 UI 精修。** 最新版本已完成 Web Mobile 构建和浏览器抽测，用户最终体验确认及新版微信构建、开发者工具和真机验证待完成，尚未发布。换机先读[公司电脑接续](PROJECT_HANDOFF.md#公司电脑接续)。
 
-## 开发进度
+## 杂货铺首页历史进度
 
 | 阶段 | 玩家可以体验的内容 |
 |---|---|
@@ -31,10 +31,11 @@
 ## 运行和检查
 
 1. 用 Creator 打开 [CozyCatTidy](CozyCatTidy/)，等待资源导入，预览 [Main.scene](CozyCatTidy/assets/scenes/Main.scene)。
-2. 若保留了第十一阶段本地构建及服务，可打开[独立试玩页](http://127.0.0.1:18767/)。默认是 393 × 852 满装四猫档，可切换 360 × 640、新手档或全庄园 20 猫压力档。试玩器和构建产物位于 Git 忽略的 `build/` 下，新克隆请使用工程预览。
+2. 按[构建与回归](PROJECT_HANDOFF.md#构建与回归)重建 Web Mobile，在仓库根目录运行 `node tools/preview_ui.cjs`，打开[独立验收页](http://127.0.0.1:18664/)。验收脚本随 Git 同步，构建产物和本地存档需在新机器生成。
 3. 在仓库根目录运行以下检查。Node 脚本默认读取 Windows 上 Creator 3.8.8 自带的 TypeScript，其他安装位置可通过 `TYPESCRIPT_PATH` 指向该模块目录。
 
 ```powershell
+node tools/regression_economy.cjs
 node tools/regression_furniture_reload.cjs
 node tools/regression_m3.cjs
 node tools/regression_p0_batch1.cjs
@@ -45,7 +46,7 @@ python tools/stress_test_v7.py
 
 ## 后续路线
 
-优先在微信开发者工具验证导入和资源加载，再用 iOS、Android 含低性能设备复核触控、音频、存档与性能。根据实测修复并复验后，再决定下一轮内容和平台能力的范围。
+先复核新配乐与界面。7B 计划从当前源码构建微信小游戏并分析包体与资源加载，再用微信开发者工具和 iOS、Android 含低性能设备复核触控、音频、存档与性能。
 
 - [项目交接与后续路线](PROJECT_HANDOFF.md)收录代码索引、构建步骤、性能采样和待验清单。
 - [微信小游戏手机端适配规范](art-source/美术规范与替换顺序.md#微信小游戏手机端适配规范)列出安全区、触控与验收标准。
