@@ -15,7 +15,7 @@ const engine = {
 const modules = {
     cc: engine,
     AudioManager: { AudioManager: { instance: { playSfx: noop, playMatchCombo: noop } } },
-    UIHelper: { COLORS: {}, createUINode: () => ({ setPosition: noop }), spawnFloatText: noop, spawnSparkles: noop },
+    UIHelper: { COLORS: {}, createUINode: () => ({ setPosition: noop }), createSpriteNode: () => ({ setScale: noop, destroy: noop }), spawnFloatText: noop, spawnSparkles: noop },
 };
 function load(file) {
     const filename = path.isAbsolute(file) ? file : path.join(__dirname, '../CozyCatTidy/assets/scripts', file + '.ts');
@@ -30,6 +30,7 @@ function load(file) {
 const { getLevelConfig, getSpaCat, FURNITURE_LIST } = load('core/GameConfig');
 const save = load('core/SaveManager').SaveManager.instance;
 const { ShelfSortGame } = load('gameplay/ShelfSortGame');
+load('ui/CakeParty');
 const { AsmrBonusGame } = load('gameplay/AsmrBonusGame');
 function reset() {
     storage.clear();
@@ -123,17 +124,56 @@ for (const archFirst of [false, true]) {
 }
 console.log('PASS rose cat: first bloom, existing arch, replay, reload, no duplicate adoption');
 
-function spa(level, expectedId, newCat) {
+for (const fireplaceFirst of [false, true]) {
+    reset();
+    save.data.ownedFurniture = FURNITURE_LIST.slice(0, 31).map(f => f.id);
+    save.addFish(2000);
+    const calls = [];
+    const build = () => {
+        const result = save.buyFurniture('furn_fireplace', 2);
+        assert(result.ok);
+        assert.equal(result.unlockedCat, fireplaceFirst ? 'cat_owl' : undefined);
+        save.data.furniturePos.furn_fireplace = { x: 1210, y: -145 };
+        save.save();
+        reload();
+    };
+    if (fireplaceFirst) build();
+    for (let pass = 0; pass < 2; pass++) {
+        const game = Object.assign(Object.create(AsmrBonusGame.prototype), {
+            level: getLevelConfig(40), illustrated: true, cbs: { onWin: (...args) => calls.push(args) },
+        });
+        assert(game.archive);
+        game.setupToolsForMode();
+        assert.deepEqual(game.tools.map(t => t.id), ['brush', 'dryer', 'soap', 'shower']);
+        const targets = [];
+        game.addTarget = t => targets.push(t);
+        game.buildUnboxingOrderPuzzle();
+        assert.deepEqual(targets.map(t => t.id), ['tape_1','tape_2','tape_3','tape_4','screw_0','screw_1','screw_2','screw_3']);
+        game.finishLevel();
+        game.finishLevel();
+        reload();
+        assert.equal(save.data.unlockedCats.filter(id => id === 'cat_owl').length, 1);
+        if (!fireplaceFirst && pass === 0) build();
+    }
+    assert.deepEqual(calls, [[12, fireplaceFirst ? undefined : 'cat_owl'], [12, undefined]]);
+    assert.equal(save.data.fish, 830);
+    assert.equal(save.data.furnitureStyleIndex.furn_fireplace, 2);
+    assert.deepEqual(save.data.furniturePos.furn_fireplace, { x: 1210, y: -145 });
+}
+console.log('PASS library: fireplace first or archive first, replay, moved furniture and v3 reload');
+
+function cleanOrSpa(level, expectedId, newCat) {
     const cat = getSpaCat(level);
     assert.equal(cat.id, expectedId);
     assert(fs.existsSync(path.join(__dirname, '../CozyCatTidy/assets/resources', cat.texture + '.png')));
     const calls = [];
     const game = Object.assign(Object.create(AsmrBonusGame.prototype), {
+        illustrated: level.id === 55, showBathGuest: noop,
         level, targets: [], completedWorkUnits: 0, cbs: { onWin: (...args) => calls.push(args) },
         renderTargetVisual: noop, updateProgressUI: noop,
     });
     game.setupToolsForMode();
-    game.buildLayeredCleaningPuzzle('spa');
+    game.buildLayeredCleaningPuzzle(level.mode === 'asmr_clean' ? 'furniture' : level.mode === 'asmr_onsen' ? 'onsen' : 'spa');
     const counts = [];
     for (const tool of game.tools) {
         const active = game.targets.filter(t => !t.done && t.requiredTool === tool.id && !game.isTargetBlocked(t));
@@ -148,24 +188,113 @@ function spa(level, expectedId, newCat) {
 }
 for (const [level, id] of [[7, 'cat_calico'], [45, 'cat_melody']]) {
     reset();
-    spa(getLevelConfig(level), id, true);
+    cleanOrSpa(getLevelConfig(level), id, true);
     reload();
     const income = () => {
         save.data.lastOnlineTimestamp = Date.now() - 10 * 60000;
         return save.claimOfflineEarnings();
     };
     const before = income();
-    spa(getLevelConfig(level), id, false);
+    cleanOrSpa(getLevelConfig(level), id, false);
     assert.equal(income(), before);
     assert.equal(save.data.unlockedCats.length, 2);
 }
 reset();
 const piano = FURNITURE_LIST.find(f => f.attractCatId === 'cat_melody');
-save.addFish(piano.cost);
-assert.equal(save.buyFurniture(piano.id).unlockedCat, 'cat_melody');
-spa(getLevelConfig(45), 'cat_melody', false);
+for (const pianoFirst of [true, false]) {
+    reset();
+    save.data.ownedFurniture = FURNITURE_LIST.slice(0, 35).map(f => f.id);
+    save.addFish(piano.cost);
+    if (!pianoFirst) cleanOrSpa(getLevelConfig(45), 'cat_melody', true);
+    assert.equal(save.buyFurniture(piano.id, 2).unlockedCat, pianoFirst ? 'cat_melody' : undefined);
+    save.data.furniturePos[piano.id] = { x: -1040, y: 802 };
+    save.save();
+    reload();
+    cleanOrSpa(getLevelConfig(45), 'cat_melody', false);
+    assert.equal(save.data.furnitureStyleIndex[piano.id], 2);
+    assert.deepEqual(save.data.furniturePos[piano.id], { x: -1040, y: 802 });
+}
+console.log('PASS music: piano or spa first, 24 steps, v3 moved piano and single adoption');
 reset();
-spa({ ...getLevelConfig(7), id: 66, asmr: {} }, 'cat_orange', false);
+for (const easelFirst of [true, false]) {
+    reset();
+    const easel = FURNITURE_LIST.find(f => f.attractCatId === 'cat_palette');
+    const windowLevel = getLevelConfig(50);
+    save.data.ownedFurniture = FURNITURE_LIST.slice(0, 40).map(f => f.id);
+    save.addFish(easel.cost);
+    if (!easelFirst) cleanOrSpa(windowLevel, 'cat_palette', true);
+    assert.equal(save.buyFurniture(easel.id, 1).unlockedCat, easelFirst ? 'cat_palette' : undefined);
+    save.data.furniturePos[easel.id] = { x: -327, y: 827 };
+    save.save();
+    reload();
+    cleanOrSpa(windowLevel, 'cat_palette', false);
+    reload();
+    assert.deepEqual(save.data.furniturePos[easel.id], { x: -327, y: 827 });
+    assert.equal(save.data.furnitureStyleIndex[easel.id], 1);
+    assert.equal(save.data.unlockedCats.filter(id => id === 'cat_palette').length, 1);
+}
+console.log('PASS studio: easel or window first, 24 steps, single adoption and v3 reload');
+for (const sofaFirst of [true, false]) {
+    reset();
+    const sofa = FURNITURE_LIST.find(f => f.attractCatId === 'cat_popcorn');
+    const pool = getLevelConfig(55);
+    save.data.ownedFurniture = FURNITURE_LIST.slice(0, 41).map(f => f.id);
+    save.addFish(sofa.cost);
+    if (!sofaFirst) cleanOrSpa(pool, 'cat_popcorn', true);
+    assert.equal(save.buyFurniture(sofa.id, 2).unlockedCat, sofaFirst ? 'cat_popcorn' : undefined);
+    save.data.furniturePos[sofa.id] = { x: 483, y: 761 };
+    save.save();
+    reload();
+    cleanOrSpa(pool, 'cat_popcorn', false);
+    reload();
+    assert.deepEqual(save.data.furniturePos[sofa.id], { x: 483, y: 761 });
+    assert.equal(save.data.furnitureStyleIndex[sofa.id], 2);
+    assert.equal(save.data.unlockedCats.filter(id => id === 'cat_popcorn').length, 1);
+}
+console.log('PASS cinema: sofa or bath first, 24 steps, single adoption and v3 reload');
+
+function galaxyCake(first) {
+    const calls = [];
+    const cake = { getChildByName: () => null };
+    const game = Object.assign(Object.create(AsmrBonusGame.prototype), {
+        level: getLevelConfig(60), targets: [], completedWorkUnits: 0,
+        partyCake: cake, illustratedCake: true, illustrated: true,
+        renderTargetVisual: noop, updateProgressUI: noop,
+        cbs: { onWin: (...args) => calls.push(args) },
+    });
+    game.setupToolsForMode();
+    game.buildCakeRecipePuzzle();
+    assert.equal(game.finishedCake, undefined);
+    const counts = [];
+    for (const tool of game.tools) {
+        const active = game.targets.filter(t => !t.done && t.requiredTool === tool.id && !game.isTargetBlocked(t));
+        counts.push(active.length);
+        for (const t of active) game.advanceTargetStage(t);
+    }
+    game.finishLevel();
+    assert.deepEqual(counts, [5, 5, 5, 1]);
+    assert.equal(game.completedWorkUnits, 16);
+    assert.equal(game.finishedCake, cake);
+    assert.deepEqual(calls, [[12, first ? 'cat_cosmos' : undefined]]);
+}
+for (const telescopeFirst of [true, false]) {
+    reset();
+    const scope = FURNITURE_LIST.find(f => f.attractCatId === 'cat_cosmos');
+    save.data.ownedFurniture = FURNITURE_LIST.slice(0, 45).map(f => f.id);
+    save.addFish(scope.cost);
+    if (!telescopeFirst) galaxyCake(true);
+    assert.equal(save.buyFurniture(scope.id, 2).unlockedCat, telescopeFirst ? 'cat_cosmos' : undefined);
+    save.setFurniturePos(scope.id, 1280, 818);
+    reload();
+    galaxyCake(false);
+    reload();
+    assert.deepEqual(save.data.furniturePos[scope.id], { x: 1280, y: 818 });
+    assert.equal(save.data.furnitureStyleIndex[scope.id], 2);
+    assert.equal(save.data.unlockedCats.filter(id => id === 'cat_cosmos').length, 1);
+}
+console.log('PASS observatory: telescope and cake in both orders, 16 steps, v3 reload');
+reset();
+cleanOrSpa({ ...getLevelConfig(7), id: 66, asmr: {} }, 'cat_orange', false);
 assert.deepEqual(save.data.unlockedCats, ['cat_orange']);
 console.log('PASS spa: 7, 45, repeated care and offline income, piano, synthetic no-reward fallback, 24 stages each');
 

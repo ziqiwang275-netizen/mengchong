@@ -67,10 +67,12 @@ class Resident {
     private shape: UITransform;
     private hit: UITransform;
     private rug: boolean;
+    public posture = '';
 
     constructor(public id: string, public node: Node, private sprite: Sprite, private shadow: Node,
         private steps: { step_a?: SpriteFrame; step_b?: SpriteFrame },
-        private dress: (key: string, w: number, h: number) => void) {
+        private dress: (key: string, w: number, h: number) => void,
+        private sound?: (node: Node, sound: string) => void) {
         this.rug = id === 'cat_orange' || id === 'cat_ragdoll';
         this.shape = sprite.node.getComponent(UITransform)!;
         this.hit = node.getComponent(UITransform)!;
@@ -96,6 +98,14 @@ class Resident {
     }
 
     pose(key: string, x: number, y: number, w: number, h: number, angle = 0, flip = false, airborne = false): void {
+        if (this.posture !== key) {
+            if (key === 'yawn') this.sound?.(this.node, 'cat_yawn');
+            if (key === 'cloudPress' && this.posture !== 'cloudLift') this.sound?.(this.node, 'cat_knead');
+            if (key === 'cloudCurl') this.sound?.(this.node, 'cat_rumble');
+            if (key === 'orangeLean') this.sound?.(this.node, 'cat_purr');
+            if (key === 'crouch' && this.posture === 'land') this.sound?.(this.node, 'cat_paws');
+            this.posture = key;
+        }
         if (!this.frames[key] && key !== 'step_a' && key !== 'step_b') this.load(key);
         const frame = this.frames[key] || (key === 'step_a' || key === 'step_b' ? this.steps[key] : null);
         if (frame && frame !== this.sprite.spriteFrame) this.sprite.spriteFrame = frame;
@@ -161,7 +171,11 @@ export class ShopMotion {
     private spool: Node;
     private strand: Node;
 
-    constructor(private fx: Node) {}
+    constructor(private fx: Node, private sound?: (node: Node, sound: string) => void) {}
+
+    resting(id: string): boolean {
+        return ['cloudCurl', 'blueNap', 'tuck', 'yawn', 'calicoRest', 'orangeLoaf'].includes(this.residents[id]?.posture);
+    }
 
     private get onTreeTrip(): boolean {
         const t = this.clock - this.jumpStart;
@@ -171,7 +185,7 @@ export class ShopMotion {
     addResident(id: string, node: Node, sprite: Sprite, shadow: Node,
         steps: { step_a?: SpriteFrame; step_b?: SpriteFrame },
         dress: (key: string, w: number, h: number) => void): void {
-        this.residents[id] = new Resident(id, node, sprite, shadow, steps, dress);
+        this.residents[id] = new Resident(id, node, sprite, shadow, steps, dress, this.sound);
     }
 
     // Return an optional fixed local coordinate system for layered furniture.
@@ -290,7 +304,6 @@ export class ShopMotion {
                 break;
             case 'furn_counter':
                 this.tillStart = this.clock;
-                AudioManager.instance.playSfx('sfx_match_3', 0.66);
                 break;
             case 'furn_plant': this.leafStart = this.clock; break;
             case 'furn_lamp':

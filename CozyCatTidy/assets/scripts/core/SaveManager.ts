@@ -6,6 +6,7 @@ import {
     FURNITURE_LIST,
     GARDEN_CROPS,
     getTodayDateKey,
+    LEVELS,
     MANOR_ZONES,
     MILESTONE_CHESTS,
     PARTY_CAT_ID,
@@ -20,6 +21,12 @@ import {
 import { DailyTaskDef, MilestoneChestDef, SaveData, SevenDayRewardDef } from './Types';
 
 const SAVE_KEY = 'cozy_cat_tidy_save_v3';
+
+// Settlement continues from the played level. Home resumes the furthest endless level.
+function homeLevel(nextLevel: number, maxUnlockedLevel: number): number {
+    return Number.isSafeInteger(maxUnlockedLevel) && maxUnlockedLevel > LEVELS.length
+        ? maxUnlockedLevel : nextLevel;
+}
 
 function completedFirstStage(levels: number[]): boolean {
     for (let id = 1; id <= PARTY_LEVEL; id++) {
@@ -112,6 +119,7 @@ export class SaveManager {
             return {
                 ...def,
                 ...parsed,
+                currentLevel: homeLevel(parsed.currentLevel ?? def.currentLevel, parsed.maxUnlockedLevel),
                 completedLevels,
                 firstPartySeen: parsed.firstPartySeen ?? completedFirstStage(completedLevels),
                 // Existing profiles predate this tutorial. Never interrupt a returning player.
@@ -180,7 +188,7 @@ export class SaveManager {
     }
 
     public getOfflineFishCap(): number {
-        const caps = [160, 260, 400, 580, 800, 1060, 1360, 1700, 2080, 2500, 3000, 3600];
+        const caps = [160, 260, 400, 580, 800, 1000, 1200, 1400, 1600, 1800, 2000, 2200];
         return caps[Math.min(caps.length - 1, this.getUnlockedZoneCount() - 1)];
     }
 
@@ -329,7 +337,7 @@ export class SaveManager {
         if (levelId >= this.data.maxUnlockedLevel) {
             this.data.maxUnlockedLevel = levelId + 1;
         }
-        this.data.currentLevel = levelId + 1;
+        this.data.currentLevel = homeLevel(levelId + 1, this.data.maxUnlockedLevel);
 
         // Every completed level advances all planted Magic Garden crops by +1!
         let gardenMatured = 0;
@@ -592,7 +600,7 @@ export class SaveManager {
         }
 
         if (roll < 0.80) {
-            const fishBonus = Math.round((95 + Math.floor(Math.random() * 65)) * this.getZoneRewardMultiplier());
+            const fishBonus = Math.round((95 + Math.floor(Math.random() * 65)) * Math.min(2, this.getZoneRewardMultiplier()));
             this.data.fish += fishBonus;
             this.save();
             return {

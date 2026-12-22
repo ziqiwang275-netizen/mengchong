@@ -10,6 +10,7 @@ import { BistroRushGame } from './gameplay/BistroRushGame';
 import { PackingGame } from './gameplay/PackingGame';
 import { GameplayCallbacks, ShelfSortGame } from './gameplay/ShelfSortGame';
 import { HomeLocation, ShopHomeView } from './ui/ShopHomeView';
+import { renovationHint, residentHint } from './ui/RenovationGoal';
 import { showFirstParty } from './ui/CakeParty';
 import {
     applyLayout,
@@ -57,6 +58,8 @@ export class GameApp extends Component {
         screen.on('window-resize', this.refreshLayout, this);
         game.on(Game.EVENT_SHOW, this.refreshLayout, this);
         game.on(Game.EVENT_HIDE, this.cancelGesture, this);
+        game.on(Game.EVENT_HIDE, this.hideAudio, this);
+        game.on(Game.EVENT_SHOW, this.resumeAudio, this);
 
         // Give web outer viewport a warm cream backdrop instead of black pillarboxes
         if (typeof document !== 'undefined' && document.body) {
@@ -76,8 +79,8 @@ export class GameApp extends Component {
 
         // Unlock web audio on first pointer interaction
         this.node.once(Node.EventType.TOUCH_START, () => {
-            AudioManager.instance.refreshBgm();
-        });
+            AudioManager.instance.onFirstTouch();
+        }, this, true);
 
         this.showHome();
 
@@ -93,6 +96,17 @@ export class GameApp extends Component {
         screen.off('window-resize', this.refreshLayout, this);
         game.off(Game.EVENT_SHOW, this.refreshLayout, this);
         game.off(Game.EVENT_HIDE, this.cancelGesture, this);
+        game.off(Game.EVENT_HIDE, this.hideAudio, this);
+        game.off(Game.EVENT_SHOW, this.resumeAudio, this);
+        AudioManager.instance.dispose();
+    }
+
+    private hideAudio(): void {
+        AudioManager.instance.setHidden(true);
+    }
+
+    private resumeAudio(): void {
+        AudioManager.instance.setHidden(false);
     }
 
     private cancelGesture(): void {
@@ -129,7 +143,7 @@ export class GameApp extends Component {
             return;
         }
         if (this.homeView) {
-            this.homeView.update(dt);
+            this.homeView.update(dt, !!this.popupRoot?.children.length);
         }
         if (this.activeGame) {
             this.activeGame.update(dt);
@@ -153,6 +167,8 @@ export class GameApp extends Component {
     private beginView(): void {
         this.cancelGesture();
         this.session = null;
+        this.homeView?.stopPendingReactions();
+        AudioManager.instance.clearEffects('view');
         AssetManager.beginView();
         const owner = this.homeView || this.activeGame;
         if (!owner) return;
@@ -268,6 +284,7 @@ export class GameApp extends Component {
 
     private showWinPopup(level: LevelDef, bonusFish: number, adoptedCatId?: string): void {
         if (!this.popupRoot) return;
+        AudioManager.instance.clearEffects('popup');
         let totalFish = 0;
         let streakBonus = 0;
         let zoneBonus = 0;
@@ -310,7 +327,11 @@ export class GameApp extends Component {
         const bathCat = art && level.mode === 'asmr_onsen' ? getSpaCat(level) : null;
         const flowers = art && level.mode === 'asmr_garden';
         const roseCat = flowers && art.flowerShop ? CATS.find(c => c.id === level.asmr?.rewardCatId) : undefined;
-        const newRoseCat = roseCat && roseCat.id === adoptedCatId;
+        const reader = art?.library && level.mode === 'asmr_unbox' ? getSpaCat(level) : undefined;
+        const painter = art?.studio && level.mode === 'asmr_clean' ? getSpaCat(level) : undefined;
+        const astronomer = art?.observatory && level.mode === 'asmr_cake' ? getSpaCat(level) : undefined;
+        const resident = astronomer || painter || reader || roseCat || (art?.cinema ? bathCat : undefined);
+        const newResident = resident && resident.id === adoptedCatId ? resident : undefined;
         const adopted = spaCat && spaCat.id === adoptedCatId;
 
         const mask = createUINode('WinMask', this.popupRoot);
@@ -340,7 +361,25 @@ export class GameApp extends Component {
             }
             const badge = firstRug ? 'bow' : level.mode === 'packing' ? 'gift'
                 : level.mode === 'order_rush' ? 'bell' : level.mode === 'asmr_unbox' ? 'planter' : 'ticket';
-            if (art?.box) createSpriteNode(card, art.box.lid, 100, art.box.silk ? 100 : 72, -234, 313);
+            if (art?.box) createSpriteNode(card, art.box.lid, 100, art.box.silk || art.library || art.studio || art.observatory ? 100 : 72, -234, 313);
+            else if (art?.observatory) {
+                const icon = astronomer ? 'yarn_ball' : art.service ? 'coffee_pot' : 'bell';
+                createSpriteNode(card, 'textures/a6/observatory/' + icon, 94, 94, -234, 313);
+            } else if (art?.cinema) {
+                const icon = bathCat ? 'book' : art.service ? 'pudding' : 'yarn_ball';
+                createSpriteNode(card, 'textures/a6/cinema/' + icon, 94, 94, -234, 313);
+            } else if (art?.studio) {
+                const icon = painter ? 'paw' : art.service ? 'tuna_can' : 'gift_box';
+                createSpriteNode(card, 'textures/a6/studio/' + icon, 94, 94, -234, 313);
+            }
+            else if (art?.music) {
+                const icon = spaCat ? 'clef' : art.service ? 'pink_can' : 'book';
+                createSpriteNode(card, 'textures/a6/music/' + icon, 94, 94, -234, 313);
+            }
+            else if (art?.library) {
+                const icon = reader ? 'tome' : art.service ? 'coffee_pot' : 'book';
+                createSpriteNode(card, 'textures/a6/library/' + icon, 94, 94, -234, 313);
+            }
             else if (bathCat) createSpriteNode(card, 'textures/a5/petal', 90, 90, -234, 313);
             else if (art?.service === 'rose') createSpriteNode(card, 'textures/a6/paw_cup', 94, 94, -234, 313);
             else if (art?.flowerShop) createSpriteNode(card, 'textures/a6/rose', 92, 92, -234, 313);
@@ -369,7 +408,7 @@ export class GameApp extends Component {
             cake.setPosition(0, 236, 0);
         } else {
             const portrait = firstRug ? 'textures/cats/cat_ragdoll'
-                : roseCat ? roseCat.texture : flowers ? 'textures/a5/starflower'
+                : resident ? resident.texture : flowers ? 'textures/a5/starflower'
                 : bathCat?.texture || spaCat?.texture || 'textures/cats/cat_orange_happy';
             createSpriteNode(card, portrait, 164, 164, 0, 232);
         }
@@ -397,23 +436,43 @@ export class GameApp extends Component {
             subInfo = `现在有 ${SaveManager.instance.data.fish} 小鱼干  ·  星星 +${earnedStars}`;
             hint = `花 ${rug.cost} 小鱼干铺上猫爪地毯，迎接云朵吧！`;
         } else if (bathCat) {
-            title = '樱花温泉准备好了！';
+            title = art?.cinema ? '星空温泉准备好了！' : '樱花温泉准备好了！';
             hint = adoptedCatId === bathCat.id ? `新伙伴 · ${bathCat.name}，欢迎回家！` : `${bathCat.name}泡完汤，舒舒服服地睡着了。`;
+        } else if (painter) {
+            title = '画室天窗亮起来了！';
+            hint = newResident ? '新伙伴 · 颜料，欢迎回家！' : '颜料把一缕阳光也画进了画里。';
+        } else if (reader) {
+            title = '典藏绘本焕然一新！';
+            hint = newResident ? '新伙伴 · 墨宝，欢迎回家！' : '墨宝又翻到了最喜欢的那一页。';
         } else if (roseCat) {
             title = '玫瑰星愿花开了！';
-            hint = newRoseCat ? `新伙伴 · ${roseCat.name}，欢迎回家！` : `${roseCat.name}把鼻尖凑近花朵，打了个小喷嚏。`;
+            hint = newResident ? `新伙伴 · ${roseCat.name}，欢迎回家！` : `${roseCat.name}把鼻尖凑近花朵，打了个小喷嚏。`;
         } else if (flowers) {
             title = '星愿花开了！';
         } else if (spaCat) {
             title = adopted ? '欢迎回家！' : '洗护完成！';
             subInfo = `${spaCat.name}  ·  ${spaCat.breed}   |   ${curStreak} 连胜  ·  星星 +${earnedStars}`;
-            hint = adopted ? '谢谢你帮我洗香香，以后我就住在这里啦！' : '谢谢你，毛毛又变得软乎乎啦！';
+            hint = art?.music ? '毛毛梳好啦，下一首《喵呜圆舞曲》送给你！'
+                : adopted ? '谢谢你帮我洗香香，以后我就住在这里啦！' : '谢谢你，毛毛又变得软乎乎啦！';
         } else if (cake) {
-            title = art?.rainbowCake ? '彩虹庆典蛋糕完成！' : '猫爪蛋糕完成！';
+            title = astronomer ? '银河庆典蛋糕完成！' : art?.rainbowCake ? '彩虹庆典蛋糕完成！' : '猫爪蛋糕完成！';
+            if (astronomer) hint = '星河把最甜的一颗星留给了你。';
             if (adoptedCatId) {
                 const cat = CATS.find(c => c.id === adoptedCatId)!;
                 createSpriteNode(card, cat.texture, 124, 124, 157, 220);
                 hint = `新伙伴 · ${cat.name}  已入住庄园！`;
+            }
+        }
+        // Use the settled balance. Preserve the rug invitation, party, and special ASMR scenes.
+        if (!level.isDailyChallenge && !firstRug) {
+            const data = SaveManager.instance.data;
+            if (adoptedCatId) {
+                const cat = CATS.find(c => c.id === adoptedCatId);
+                const room = residentHint(data, adoptedCatId);
+                if (room) hint = room;
+                else if (cat && !bathCat && !resident && !spaCat && !cake) hint = `新伙伴 · ${cat.name}，欢迎回家！`;
+            } else if (!level.asmr) {
+                hint = renovationHint(data, this.returnLocation?.zone) || hint;
             }
         }
         if (!level.isDailyChallenge && earnedGems) subInfo += `  ·  钻石 +${earnedGems}`;
@@ -492,11 +551,11 @@ export class GameApp extends Component {
 
         createCozyButton(
             card,
-            newRoseCat ? '带蔷薇回家' : '回庄园翻新',
+            newResident ? `带${newResident.name}回家` : '回庄园翻新',
             204,
             74,
             COLORS.mint,
-            () => this.showHome(newRoseCat ? adoptedCatId : undefined),
+            () => this.showHome(newResident?.id),
             -120,
             -252,
             26
@@ -505,6 +564,7 @@ export class GameApp extends Component {
 
     private showLosePopup(level: LevelDef, reason: string): void {
         if (!this.popupRoot) return;
+        AudioManager.instance.clearEffects('popup');
         const hadStreak = SaveManager.instance.data.winStreak;
         const gems = SaveManager.instance.data.gems;
         const canRevive = !!(this.activeGame && this.activeGame.revive);
@@ -585,6 +645,7 @@ export class GameApp extends Component {
 
     private showOfflineRewardPopup(fish: number): void {
         if (!this.popupRoot) return;
+        AudioManager.instance.clearEffects('popup');
         const mask = createUINode('OfflineMask', this.popupRoot);
         drawRoundedPanel(mask, 720, 1280, 0, new Color(40, 26, 18, 145), null, 0, false);
         mask.addComponent(BlockInputEvents);
@@ -612,6 +673,7 @@ export class GameApp extends Component {
             return;
         }
         if (this.transition || this.popupRoot.getChildByName('AdSimMask')) return;
+        AudioManager.instance.clearEffects('popup');
         const mask = createUINode('AdSimMask', this.popupRoot);
         drawRoundedPanel(mask, 720, 1280, 0, new Color(25, 20, 18, 195), null, 0, false);
         mask.addComponent(BlockInputEvents);

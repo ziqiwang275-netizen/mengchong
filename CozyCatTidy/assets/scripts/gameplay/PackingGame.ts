@@ -32,6 +32,10 @@ import {
 } from '../ui/UIHelper';
 import { GameplayCallbacks } from './ShelfSortGame';
 
+const DRAG_LIFT_PX = 21;
+// Zero-based top-row starts that leave a full solution with the first piece unrotated.
+const FIRST_GUIDE_COL: Partial<Record<number, number>> = { 28: 2, 38: 2, 43: 4, 53: 1 };
+
 interface PieceState {
     def: PackingPieceDef;
     shape: number[][];
@@ -130,12 +134,15 @@ export class PackingGame {
                     }
                 }
             }
-            const gridW = this.cfg.gridCols * this.cellSize;
-            const gridH = this.cfg.gridRows * this.cellSize;
-            const targetX = -gridW / 2 + (targetC + 0.5) * this.cellSize;
-            const targetY = this.BOX_CENTER_Y + gridH / 2 - (targetR + 0.5) * this.cellSize;
+            let targetX = this.gridOriginX + (targetC + 0.5) * this.cellSize;
+            let targetY = this.gridOriginY - (targetR + 0.5) * this.cellSize;
+            const firstCol = level.isDailyChallenge ? undefined : FIRST_GUIDE_COL[level.id];
+            if (firstCol !== undefined) {
+                targetX = this.gridOriginX + (firstCol + first.shape[0].length / 2) * this.cellSize;
+                targetY = this.gridOriginY - first.shape.length / 2 * this.cellSize - gestureDistance(DRAG_LIFT_PX);
+            }
             // Float the tutorial caption cleanly above the wooden crate rim & below the top HUD card!
-            const crateRimTopY = this.BOX_CENTER_Y + gridH / 2 + 24;
+            const crateRimTopY = this.gridOriginY + 24;
             const captionY = Math.min(476, crateRimTopY + 34);
             this.guideHandNode = createGuideHand(
                 this.fxLayer,
@@ -332,7 +339,22 @@ export class PackingGame {
         drawRoundedPanel(tray, 668, 390, 28, new Color(255, 250, 240, 230), COLORS.outline, 3.5, true);
 
         if (this.illustrated) {
-            if (stageArt(this.level)?.flowerShop) {
+            if (stageArt(this.level)?.observatory) {
+                createSpriteNode(tray, 'textures/a6/observatory/yarn_ball', 48, 48, -300, 164);
+                createSpriteNode(tray, 'textures/a6/observatory/bell', 48, 48, 300, 164);
+            } else if (stageArt(this.level)?.cinema) {
+                createSpriteNode(tray, 'textures/a6/cinema/book', 48, 48, -300, 164);
+                createSpriteNode(tray, 'textures/a6/cinema/yarn_ball', 48, 48, 300, 164);
+            } else if (stageArt(this.level)?.studio) {
+                createSpriteNode(tray, 'textures/a6/studio/gift_box', 48, 48, -300, 164);
+                createSpriteNode(tray, 'textures/a6/studio/yarn_ball', 48, 48, 300, 164);
+            } else if (stageArt(this.level)?.music) {
+                createSpriteNode(tray, 'textures/a6/music/clef', 48, 48, -300, 164);
+                createSpriteNode(tray, 'textures/a6/music/book', 48, 48, 300, 164);
+            } else if (stageArt(this.level)?.library) {
+                createSpriteNode(tray, 'textures/a6/library/quill', 48, 48, -300, 164);
+                createSpriteNode(tray, 'textures/a6/library/book', 48, 48, 300, 164);
+            } else if (stageArt(this.level)?.flowerShop) {
                 for (const side of [-1, 1]) {
                     const rose = createSpriteNode(tray, 'textures/a6/rose', 50, 50, 300 * side, 164);
                     rose.angle = -side * 25;
@@ -544,7 +566,7 @@ export class PackingGame {
         const pt = this.toLocal(e);
         if (!this.didDragMove && Vec2.distance(pt, this.touchStartPt) < gestureDistance(7)) return;
         this.didDragMove = true;
-        const y = pt.y + gestureDistance(21);
+        const y = pt.y + gestureDistance(DRAG_LIFT_PX);
         this.dragging.node.setScale(1, 1, 1);
         this.dragging.node.setPosition(pt.x, y, 0);
         this.updateDropPreview(this.dragging, pt.x, y);
@@ -600,7 +622,7 @@ export class PackingGame {
             return;
         }
 
-        const snap = this.computeGridSnap(piece, pt.x, pt.y + gestureDistance(21));
+        const snap = this.computeGridSnap(piece, pt.x, pt.y + gestureDistance(DRAG_LIFT_PX));
         if (snap && this.canPlace(piece, snap.col, snap.row)) {
             this.placePieceOnGrid(piece, snap.col, snap.row);
         } else {

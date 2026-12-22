@@ -14,7 +14,7 @@ import {
 } from 'cc';
 import { AssetManager } from '../core/AssetManager';
 import { AudioManager } from '../core/AudioManager';
-import { CATS, getChapterTheme, openingBackdrop, stageArt, displayGoods, ITEM_MAP, ITEMS, LEVEL_BUFFS } from '../core/GameConfig';
+import { CATS, getChapterTheme, openingBackdrop, stageArt, displayGoods, ITEM_MAP, ITEMS, LEVEL_BUFFS, LEVELS } from '../core/GameConfig';
 import { SaveManager } from '../core/SaveManager';
 import { ChapterThemeDef, LevelBuffDef, LevelBuffId, LevelDef, ShelfLevelConfig } from '../core/Types';
 import {
@@ -817,10 +817,15 @@ export class ShelfSortGame {
         plaque.setPosition(0, cabinetH / 2 - 9, 0);
         drawRoundedPanel(plaque, 230, 36, 16, COLORS.cream, COLORS.binding, 2.5, false);
         createLabel(plaque, this.illustrated ? this.theme.name.replace(/^\S+\s+/, '') : this.theme.name, this.illustrated ? 22 : 18, COLORS.textDark, 0, 0, true, 186);
-        if (stageArt(this.level)?.flowerShop) {
+        const art = stageArt(this.level);
+        if (art?.flowerShop || art?.library || art?.music || art?.studio || art?.cinema || art?.observatory) {
             for (const side of [-1, 1]) {
-                const bud = createSpriteNode(plaque, 'textures/a6/rose', 40, 40, 100 * side, 3);
-                bud.angle = -18 * side;
+                const icon = art.observatory ? 'textures/a6/observatory/yarn_ball'
+                    : art.cinema ? 'textures/a6/cinema/book'
+                    : art.studio ? 'textures/a6/studio/gift_box' : art.music ? 'textures/a6/music/clef'
+                    : art.library ? 'textures/a6/library/quill' : 'textures/a6/rose';
+                const motif = createSpriteNode(plaque, icon, 40, 40, 100 * side, 3);
+                motif.angle = -18 * side;
             }
         }
         if (this.cfg.hasConveyor) {
@@ -934,10 +939,15 @@ export class ShelfSortGame {
 
         // Locked Glass Cabinet slots (unlock automatically after completing N matches!)
         if (this.cfg.hasLockedCabinet && this.slots.length >= 6) {
-            const lockIdx = this.slots.findIndex((s, i) => i >= cols && !s.taped && s.layers[0].some(x => x !== null));
-            if (lockIdx !== -1) {
-                this.slots[lockIdx].lockCount = 2;
+            // Layer promotion can leave just one untaped cubby with room for a move.
+            let reserved: SlotData | undefined;
+            if (!this.level.isDailyChallenge && this.level.id >= 1 && this.level.id <= LEVELS.length) {
+                const open = this.slots.filter(s => !s.taped && s.layers[0].includes(null));
+                if (open.length === 1) reserved = open[0];
             }
+            const cabinet = this.slots.find(s =>
+                s.index >= cols && !s.taped && s !== reserved && s.layers[0].some(x => x !== null));
+            if (cabinet) cabinet.lockCount = 2;
         }
 
         // Mystery Cat-Paw Gift Boxes (unwrap with +2 fish bonus when moved or slot disturbed!)
@@ -1128,7 +1138,9 @@ export class ShelfSortGame {
             // parent and pick coordinates fixed while aligning the painted feet.
             holder.setPosition(ix, deepShelf ? -12 : -6, 0);
             const foot = this.illustrated ? -slot.h / 2 + 18 - holder.position.y : 0;
-            const inset = tex.startsWith('textures/a6/') ? (id === 'paw_cup' ? 23 : id === 'coffee_pot' ? 16 : 5)
+            const inset = tex.startsWith('textures/a6/observatory/') || tex.startsWith('textures/a6/cinema/')
+                || tex.startsWith('textures/a6/library/') || tex.startsWith('textures/a6/music/') || tex.startsWith('textures/a6/studio/') ? 5
+                : tex.startsWith('textures/a6/') ? (id === 'paw_cup' ? 23 : id === 'coffee_pot' ? 16 : 5)
                 : tex.startsWith('textures/a5/goods_') ? GOODS_BOTTOM_PADDING[id] ?? 5 : 5;
             const centerY = this.illustrated ? foot + itemSize * (0.5 - inset / 160) : 0;
 

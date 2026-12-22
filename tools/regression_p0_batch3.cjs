@@ -22,7 +22,7 @@ const modules = {
             call(fn) { events.push({ target, fn, time: this.elapsed }); return this; }, start: noop,
         }),
     },
-    AudioManager: { AudioManager: { instance: { playSfx: noop } } },
+    AudioManager: { AudioManager: { instance: { playSfx: noop, clearEffects: noop } } },
     UIHelper: { COLORS: {}, createUINode: node, drawRoundedPanel: noop, drawPaperPanel: noop, createSpriteNode: () => node('sprite'),
         createLabel: (_, text) => labels.push(text), createCozyButton: (_, text, w, h, c, fn) => buttons.set(text, fn),
         spawnSparkles: noop },
@@ -39,6 +39,7 @@ function load(file) {
 const { CATS, FURNITURE_LIST, getLevelConfig, PARTY_CAT_ID } = load('core/GameConfig');
 const save = load('core/SaveManager').SaveManager.instance;
 const { partyGoal, partyGuests, showFirstParty } = load('ui/CakeParty');
+load('ui/RenovationGoal');
 const reload = () => { save.data = save.load(); };
 const reset = () => { raw = undefined; reload(); };
 const win = n => save.completeLevel(n, getLevelConfig(n).rewardFish + (n === 15 ? 12 : 0));
@@ -138,6 +139,46 @@ assert(early.firstParty && !early.newPartyCat);
 assert.equal(save.data.unlockedCats.filter(id => id === PARTY_CAT_ID).length, 1);
 console.log('PASS migration, direct 15, daily, endless, missing levels, replay, early fountain, entry to 16');
 
+// Home resumes the furthest endless level, even when a replay is still in progress.
+reset();
+for (let i = 1; i < 60; i++) win(i);
+win(3);
+reload();
+assert.deepEqual([save.data.currentLevel, save.data.maxUnlockedLevel], [4, 60]);
+win(60);
+assert.deepEqual([save.data.currentLevel, save.data.maxUnlockedLevel], [61, 61]);
+win(3);
+assert.equal(save.data.currentLevel, 61);
+for (let i = 61; i <= 88; i++) win(i);
+const endless = JSON.parse(raw);
+for (const id of [3, 7, 8, 15, 60, 61, 88]) {
+    const before = writes;
+    const reward = win(id);
+    assert.equal(writes, before + 1);
+    assert.equal(save.data.currentLevel, 89);
+    assert.equal(JSON.parse(raw).currentLevel, 89);
+    assert.deepEqual([reward.earnedStars, reward.earnedGems, reward.firstParty], [1, 0, false]);
+    reload();
+    assert.equal(save.data.maxUnlockedLevel, 89);
+    assert.deepEqual(save.data.completedLevels, endless.completedLevels);
+}
+save.failLevel();
+save.completeDailyChallenge(0);
+reload();
+assert.equal(save.data.currentLevel, 89);
+win(89);
+reload();
+assert.deepEqual([save.data.currentLevel, save.data.maxUnlockedLevel], [90, 90]);
+for (const currentLevel of [4, 61, 62]) {
+    const staleSave = raw = JSON.stringify({ ...endless, currentLevel });
+    const before = writes;
+    reload();
+    assert.deepEqual(save.data, endless);
+    assert.equal(writes, before);
+    assert.equal(raw, staleSave);
+}
+console.log('PASS endless home: fixed replays, 60/61 boundary, daily, failure, progression and read-only legacy recovery');
+
 // Exercise the real settlement callbacks, with a stub board and no renderer.
 const blocked = new Set();
 Object.assign(modules.cc, {
@@ -148,7 +189,7 @@ const { AssetManager } = load('core/AssetManager');
 const requests = new Map();
 modules.cc.resources = { load(path, type, cb) { requests.set(path, cb); } };
 Object.assign(modules.UIHelper, { ensureUITransform: noop, cancelButtonPress: noop, onLayout: noop });
-modules.AsmrBonusGame = { AsmrBonusGame: class {} };
+modules.AsmrBonusGame = { AsmrBonusGame: class { destroy() {} } };
 modules.ShelfSortGame = { ShelfSortGame: class { destroy() {} } };
 modules.BistroRushGame = { BistroRushGame: modules.ShelfSortGame.ShelfSortGame };
 modules.UIHelper.drawRoundedPanel = () => ({});
@@ -159,10 +200,11 @@ modules.UIHelper.createUINode = (name, parent) => ({
         return { circle: noop, fill: noop, roundRect: noop, stroke: noop };
     },
 });
-const app = new (load('GameApp').GameApp)();
+const { GameApp } = load('GameApp');
+const app = new GameApp();
 app.createPage();
 app.ensureAllLayers = noop;
-function settleLevel(level) {
+function settleLevel(level, adoptedCatId) {
     labels.length = events.length = 0;
     app.startLevelDef(level);
     const session = app.session;
@@ -173,7 +215,8 @@ function settleLevel(level) {
         for (let i = 0; i < 4; ++i) app.update(0.05);
         assert(!previous.isValid && !shield.isValid && !app.transition && app.page.active);
     }
-    session.onWin(0);
+    if (level.id === 60 && !level.isDailyChallenge) app.activeGame.finishedCake = node('GalaxyCake');
+    session.onWin(0, adoptedCatId);
     const after = raw;
     session.onWin(0);
     assert.equal(raw, after);
@@ -184,6 +227,7 @@ const first = settleLevel(getLevelConfig(1));
 assert.equal(save.data.fish, 92);
 assert(events.some(e => e.time > 0 && e.target.name === 'WinMask'));
 assert(buttons.has('回杂货铺选地毯'));
+assert(labels.some(l => l.includes('迎接云朵')));
 settleLevel(getLevelConfig(5));
 assert(labels.some(l => l.includes('钻石 +5')));
 assert.equal(save.data.gems, 25);
@@ -203,6 +247,87 @@ app.showLosePopup(daily, '超时');
 app.showOfflineRewardPopup(12);
 assert.deepEqual([...blocked], ['WinMask', 'TransitionShield', 'LoseMask', 'OfflineMask']);
 console.log('PASS once-only settlement, milestone, daily replay and modal blocker components');
+
+reset();
+save.data.ownedFurniture = FURNITURE_LIST.slice(0, 23).map(f => f.id);
+save.unlockCat('cat_rose');
+settleLevel(getLevelConfig(35), 'cat_rose');
+assert(labels.some(l => l.includes('蔷薇已入住') && l.includes('再添 5 件开鲜花暖房')));
+assert(buttons.has('带蔷薇回家'));
+save.data.fish = 0;
+settleLevel(getLevelConfig(36));
+const target = FURNITURE_LIST[23];
+assert(labels.some(l => l.includes(target.name) && l.includes('还差 ' + (target.cost - save.data.fish))));
+save.data.fish = target.cost;
+settleLevel(getLevelConfig(37));
+assert(labels.some(l => l.includes('可添' + target.name)));
+save.data.ownedFurniture = FURNITURE_LIST.map(f => f.id);
+settleLevel(getLevelConfig(61));
+assert(!labels.some(l => /可添|还差/.test(l)));
+console.log('PASS 6D-2 settlement: first rug, resident before room, settled price gap, affordable and complete');
+
+reset();
+save.data.ownedFurniture = FURNITURE_LIST.slice(0, 25).map(f => f.id);
+save.unlockCat('cat_owl');
+settleLevel(getLevelConfig(40), 'cat_owl');
+assert(labels.some(l => l.includes('墨宝已入住') && l.includes('再添 6 件开魔法书屋')));
+assert(buttons.has('带墨宝回家'));
+buttons.delete('带墨宝回家');
+settleLevel(getLevelConfig(40));
+assert(!buttons.has('带墨宝回家'));
+assert(labels.some(l => l.includes('墨宝又翻到')));
+console.log('PASS library settlement: locked room guidance, first invitation only');
+
+reset();
+save.data.ownedFurniture = FURNITURE_LIST.slice(0, 31).map(f => f.id);
+save.unlockCat('cat_melody');
+settleLevel(getLevelConfig(45), 'cat_melody');
+assert(labels.some(l => l.includes('音符已入住') && l.includes('再添 3 件开音乐琴房')));
+assert(buttons.has('带音符回庄园'));
+buttons.delete('带音符回庄园');
+settleLevel(getLevelConfig(45));
+assert(!buttons.has('带音符回庄园'));
+assert(labels.some(l => l.includes('喵呜圆舞曲')));
+console.log('PASS music settlement: locked room guidance, first invitation only');
+
+reset();
+save.data.ownedFurniture = FURNITURE_LIST.slice(0, 34).map(f => f.id);
+save.unlockCat('cat_palette');
+settleLevel(getLevelConfig(50), 'cat_palette');
+assert(labels.some(l => l.includes('颜料已入住') && l.includes('再添 3 件开奶油画室')));
+assert(buttons.has('带颜料回家'));
+buttons.delete('带颜料回家');
+settleLevel(getLevelConfig(50));
+assert(!buttons.has('带颜料回家'));
+assert(labels.some(l => l.includes('一缕阳光')));
+console.log('PASS studio settlement: locked room guidance and one invitation');
+
+reset();
+save.data.ownedFurniture = FURNITURE_LIST.slice(0, 37).map(f => f.id);
+save.unlockCat('cat_popcorn');
+settleLevel(getLevelConfig(55), 'cat_popcorn');
+assert(labels.some(l => l.includes('爆米花已入住') && l.includes('再添 4 件开星空影院')));
+assert(buttons.has('带爆米花回家'));
+buttons.delete('带爆米花回家');
+settleLevel(getLevelConfig(55));
+assert(!buttons.has('带爆米花回家'));
+assert(labels.some(l => l.includes('星空温泉准备好了')));
+assert(labels.some(l => l.includes('爆米花泡完汤')));
+console.log('PASS cinema settlement: locked room guidance and one invitation');
+
+reset();
+save.data.ownedFurniture = FURNITURE_LIST.slice(0, 41).map(f => f.id);
+save.unlockCat('cat_cosmos');
+settleLevel(getLevelConfig(60), 'cat_cosmos');
+assert(labels.some(l => l.includes('星河已入住') && l.includes('再添 4 件开观星阁楼')));
+assert(buttons.has('带星河回家'));
+assert(buttons.has('继续第 61 关'));
+buttons.delete('带星河回家');
+settleLevel(getLevelConfig(60));
+assert(!buttons.has('带星河回家'));
+assert(labels.includes('银河庆典蛋糕完成！'));
+assert(labels.some(l => l.includes('最甜的一颗星')));
+console.log('PASS observatory settlement: locked attic, first welcome and endless continuation');
 
 let stale = 0, applied = 0, ticks = 0;
 AssetManager.loadSpriteFrame('shared', () => stale++);
@@ -228,6 +353,31 @@ assert(!app.transition && app.page.active);
 requests.get('slow/spriteFrame')(null, { addRef: noop });
 assert.equal(applied, 2);
 console.log('PASS navigation: single entry, delayed assets, old callbacks, timer pause, timeout and cleanup');
+
+// Replay navigation follows the level just played, independently of the saved home level.
+raw = JSON.stringify(endless);
+reload();
+const replayApp = new GameApp();
+replayApp.createPage();
+replayApp.ensureAllLayers = noop;
+const destinations = [];
+replayApp.startLevel = id => destinations.push(id);
+replayApp.showHome = () => destinations.push(save.data.currentLevel);
+replayApp.showSimulatedAdModal = (_, reward) => reward();
+for (const [id, next] of [[3, '继续第 4 关'], [7, '继续营业'], [60, '继续第 61 关']]) {
+    buttons.clear();
+    replayApp.showWinPopup(getLevelConfig(id), 12);
+    buttons.get(next)();
+    buttons.get(id === 7 ? '回庄园' : '回庄园翻新')();
+    assert.deepEqual(destinations.splice(0), [id + 1, 89]);
+}
+buttons.clear();
+replayApp.showWinPopup(getLevelConfig(5), 0);
+buttons.get([...buttons.keys()].find(label => label.startsWith('看广告双倍领取')))();
+assert.deepEqual(destinations, [6]);
+reload();
+assert.equal(save.data.currentLevel, 89);
+console.log('PASS replay settlement: ordinary, SPA, 60 and simulated double continue locally, home resumes 89');
 
 let refs = 0;
 for (let i = 0; i < 30; ++i) {

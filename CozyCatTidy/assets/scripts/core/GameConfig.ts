@@ -78,7 +78,7 @@ export const MANOR_ZONES: ManorZoneDef[] = [
         subtitle: '梦幻猫咪游乐花园 · 彩虹乐园',
         centerX: 360,
         centerY: -920,
-        unlockFurnitureCount: 24,
+        unlockFurnitureCount: 23,
     },
     // ===== v7.0 NEW ZONES 7 ~ 12 =====
     {
@@ -88,7 +88,7 @@ export const MANOR_ZONES: ManorZoneDef[] = [
         subtitle: '玻璃玫瑰鲜花暖房 · 四季花香满屋',
         centerX: 1080,
         centerY: -920,
-        unlockFurnitureCount: 29,
+        unlockFurnitureCount: 28,
     },
     {
         id: 'library',
@@ -97,7 +97,7 @@ export const MANOR_ZONES: ManorZoneDef[] = [
         subtitle: '二楼暖炉魔法书屋 · 书香与呼噜声',
         centerX: 1080,
         centerY: 0,
-        unlockFurnitureCount: 34,
+        unlockFurnitureCount: 31,
     },
     // ===== 3F (centerY = +920) =====
     {
@@ -107,7 +107,7 @@ export const MANOR_ZONES: ManorZoneDef[] = [
         subtitle: '三楼奶油音乐琴房 · 优雅钢琴独奏',
         centerX: -1080,
         centerY: 920,
-        unlockFurnitureCount: 39,
+        unlockFurnitureCount: 34,
     },
     {
         id: 'art_studio',
@@ -116,7 +116,7 @@ export const MANOR_ZONES: ManorZoneDef[] = [
         subtitle: '天窗阳光奶油画室 · 描绘猫咪童话',
         centerX: -360,
         centerY: 920,
-        unlockFurnitureCount: 44,
+        unlockFurnitureCount: 37,
     },
     {
         id: 'cinema',
@@ -125,7 +125,7 @@ export const MANOR_ZONES: ManorZoneDef[] = [
         subtitle: '丝绒私享星空影院 · 焦糖爆米花夜场',
         centerX: 360,
         centerY: 920,
-        unlockFurnitureCount: 49,
+        unlockFurnitureCount: 41,
     },
     {
         id: 'observatory',
@@ -134,7 +134,7 @@ export const MANOR_ZONES: ManorZoneDef[] = [
         subtitle: '穹顶银河观星阁楼 · 摘一颗星送给你',
         centerX: 1080,
         centerY: 920,
-        unlockFurnitureCount: 54,
+        unlockFurnitureCount: 45,
     },
 ];
 
@@ -360,19 +360,19 @@ export const WALL_DECORS: WallDecorDef[] = [
     { id: 'wall_bunting', name: '彩虹派对挂旗', zone: 'playground', texture: 'textures/walldecor/wall_bunting', width: 186, height: 72, x: 360, y: -580, desc: '挂在【游乐花园】彩虹下，天天都是派对日！' },
 ];
 
-// 12 Milestone Chests across all 60 furniture pieces!
+// Chest IDs are permanent v3 save keys. Only requiredFurniture sets the threshold.
 export const MILESTONE_CHESTS: MilestoneChestDef[] = [
     { id: 'chest_4', requiredFurniture: 4, title: '烘焙坊开业礼盒', rewardFish: 100, rewardMagnet: 1, rewardExtraSlot: 1 },
     { id: 'chest_9', requiredFurniture: 9, title: '猫咖馆落成宝箱', rewardFish: 160, rewardMagnet: 1, rewardExtraSlot: 1 },
     { id: 'chest_14', requiredFurniture: 14, title: '星空露台尊享礼盒', rewardFish: 220, rewardMagnet: 2, rewardExtraSlot: 1 },
     { id: 'chest_19', requiredFurniture: 19, title: '和风温泉开业宝箱', rewardFish: 290, rewardMagnet: 2, rewardExtraSlot: 2 },
-    { id: 'chest_24', requiredFurniture: 24, title: '游乐花园盛典宝箱', rewardFish: 360, rewardMagnet: 2, rewardExtraSlot: 2 },
-    { id: 'chest_29', requiredFurniture: 29, title: '鲜花暖房花神礼盒', rewardFish: 440, rewardMagnet: 3, rewardExtraSlot: 2 },
-    { id: 'chest_34', requiredFurniture: 34, title: '魔法书屋典藏宝箱', rewardFish: 530, rewardMagnet: 3, rewardExtraSlot: 2 },
-    { id: 'chest_39', requiredFurniture: 39, title: '音乐琴房金曲宝箱', rewardFish: 640, rewardMagnet: 3, rewardExtraSlot: 3 },
-    { id: 'chest_44', requiredFurniture: 44, title: '奶油画室艺术宝箱', rewardFish: 760, rewardMagnet: 4, rewardExtraSlot: 3 },
-    { id: 'chest_49', requiredFurniture: 49, title: '星空影院首映宝箱', rewardFish: 900, rewardMagnet: 4, rewardExtraSlot: 3 },
-    { id: 'chest_54', requiredFurniture: 54, title: '观星阁楼银河宝箱', rewardFish: 1100, rewardMagnet: 5, rewardExtraSlot: 4 },
+    { id: 'chest_24', requiredFurniture: 23, title: '游乐花园盛典宝箱', rewardFish: 360, rewardMagnet: 2, rewardExtraSlot: 2 },
+    { id: 'chest_29', requiredFurniture: 28, title: '鲜花暖房花神礼盒', rewardFish: 440, rewardMagnet: 3, rewardExtraSlot: 2 },
+    { id: 'chest_34', requiredFurniture: 31, title: '魔法书屋典藏宝箱', rewardFish: 530, rewardMagnet: 3, rewardExtraSlot: 2 },
+    { id: 'chest_39', requiredFurniture: 34, title: '音乐琴房金曲宝箱', rewardFish: 640, rewardMagnet: 3, rewardExtraSlot: 3 },
+    { id: 'chest_44', requiredFurniture: 37, title: '奶油画室艺术宝箱', rewardFish: 760, rewardMagnet: 4, rewardExtraSlot: 3 },
+    { id: 'chest_49', requiredFurniture: 41, title: '星空影院首映宝箱', rewardFish: 900, rewardMagnet: 4, rewardExtraSlot: 3 },
+    { id: 'chest_54', requiredFurniture: 45, title: '观星阁楼银河宝箱', rewardFish: 1100, rewardMagnet: 5, rewardExtraSlot: 4 },
     { id: 'chest_60', requiredFurniture: 60, title: '传奇12区满级庄园大宝箱', rewardFish: 1600, rewardMagnet: 6, rewardExtraSlot: 6 },
 ];
 
@@ -420,16 +420,26 @@ export const CHAPTER_THEMES: ChapterThemeDef[] = [
 interface StageArt {
     backdrop: string;
     flowerShop?: boolean;
+    library?: boolean;
+    music?: boolean;
+    studio?: boolean;
+    cinema?: boolean;
+    observatory?: boolean;
     shelf?: {
         cubby: string; name: string; frame: string; inset: string;
         goods?: Partial<Record<string, Pick<ItemDef, 'texture' | 'name'>>>;
     };
     box?: { liner: string; lid: string; silk?: boolean };
-    service?: 'tea' | 'fair' | 'rose';
+    service?: 'tea' | 'fair' | 'rose' | 'library' | 'music' | 'studio' | 'cinema' | 'observatory';
     rainbowCake?: boolean;
 }
 
 const ROSE_ROOM = { backdrop: 'textures/a6/stage', flowerShop: true };
+const READING_ROOM = { backdrop: 'textures/a6/library/stage', library: true };
+const MUSIC_ROOM = { backdrop: 'textures/a6/music/stage', music: true };
+const OBSERVATORY = { backdrop: 'textures/a6/observatory/stage', observatory: true };
+const CINEMA = { backdrop: 'textures/a6/cinema/stage', cinema: true };
+const ART_STUDIO = { backdrop: 'textures/a6/studio/stage', studio: true };
 const STAGE_ART: Partial<Record<number, StageArt>> = {
     16: { backdrop: 'textures/a2/bakery',
         shelf: { cubby: 'textures/a5/wheat', name: '焦糖烘焙坊', frame: '#EFA99C', inset: '#BE7355' } },
@@ -483,6 +493,41 @@ const STAGE_ART: Partial<Record<number, StageArt>> = {
     33: { ...ROSE_ROOM, box: { liner: 'textures/a6/liner', lid: 'textures/a6/lid' } },
     34: { ...ROSE_ROOM, service: 'rose' },
     35: ROSE_ROOM,
+    36: { ...READING_ROOM,
+        shelf: { cubby: 'textures/a6/library/oak', name: '魔法书屋', frame: '#D89B5B', inset: '#865033' } },
+    37: { ...READING_ROOM, service: 'library' },
+    38: { ...READING_ROOM, box: { liner: 'textures/a6/library/liner', lid: 'textures/a6/library/lid' } },
+    39: { ...READING_ROOM,
+        shelf: { cubby: 'textures/a6/library/teal', name: '月光藏书阁', frame: '#91AA94', inset: '#365E59' } },
+    40: READING_ROOM,
+    41: { ...MUSIC_ROOM,
+        shelf: { cubby: 'textures/a6/music/ivory', name: '琴房乐谱架', frame: '#F1C584', inset: '#9F6552' } },
+    42: { ...MUSIC_ROOM, service: 'music' },
+    43: { ...MUSIC_ROOM, box: { liner: 'textures/a6/music/liner', lid: 'textures/a6/music/lid' } },
+    44: { ...MUSIC_ROOM,
+        shelf: { cubby: 'textures/a6/music/walnut', name: '黑胶唱片架', frame: '#C39064', inset: '#705054' } },
+    45: MUSIC_ROOM,
+    46: { ...ART_STUDIO,
+        shelf: { cubby: 'textures/a6/studio/ivory', name: '画室颜料柜', frame: '#EAB378', inset: '#926246' } },
+    47: { ...ART_STUDIO, service: 'studio' },
+    48: { ...ART_STUDIO, box: { liner: 'textures/a6/studio/liner', lid: 'textures/a6/studio/lid' } },
+    49: { ...ART_STUDIO,
+        shelf: { cubby: 'textures/a6/studio/sage', name: '阳光画展', frame: '#AEC69A', inset: '#547E69' } },
+    50: ART_STUDIO,
+    51: { ...CINEMA,
+        shelf: { cubby: 'textures/a6/cinema/stripe', name: '影院零食铺', frame: '#F5BE74', inset: '#A4443B' } },
+    52: { ...CINEMA, service: 'cinema' },
+    53: { ...CINEMA, box: { liner: 'textures/a6/cinema/liner', lid: 'textures/a6/cinema/lid' } },
+    54: { ...CINEMA,
+        shelf: { cubby: 'textures/a6/cinema/film', name: '影院胶片库', frame: '#E6B875', inset: '#58436E' } },
+    55: CINEMA,
+    56: { ...OBSERVATORY,
+        shelf: { cubby: 'textures/a6/observatory/moon', name: '阁楼星盘柜', frame: '#EAC17A', inset: '#88523D' } },
+    57: { ...OBSERVATORY, service: 'observatory' },
+    58: { ...OBSERVATORY, box: { liner: 'textures/a6/observatory/liner', lid: 'textures/a6/observatory/lid' } },
+    59: { ...OBSERVATORY,
+        shelf: { cubby: 'textures/a6/observatory/orbit', name: '银河盛典', frame: '#DAB364', inset: '#356575' } },
+    60: OBSERVATORY,
 };
 
 export function stageArt(level: LevelDef): StageArt | undefined {
@@ -510,8 +555,103 @@ for (const [id, name, sprite, tintHex] of [
     ROSE_GOODS[id] = { ...ITEM_MAP[id], name, texture: 'textures/a6/' + sprite, tintHex };
 }
 
+// Shared silhouettes across the reading counter, shelving and the archive crate.
+const LIBRARY_GOODS: Record<string, ItemDef> = { ...SMALL_GOODS };
+for (const [id, name, tintHex] of [
+    ['book', '月牙典藏卷', '#B55250'],
+    ['cushion', '星绣读书枕', '#99AD78'],
+    ['candle', '黄铜长烛台', '#FFE7AF'],
+    ['coffee_pot', '红铜咖啡壶', '#BE7149'],
+    ['paw_cup', '月牙热可可', '#AFBEDC'],
+    ['jam_jar', '蜂蜜罐', '#F4B84A'],
+    ['bell', '书签铃', '#EAB550'],
+    ['pudding', '樱桃布丁', '#FFD780'],
+]) {
+    LIBRARY_GOODS[id] = { ...ITEM_MAP[id], name, texture: 'textures/a6/library/' + id, tintHex };
+}
+
+const MUSIC_GOODS: Record<string, ItemDef> = { ...SMALL_GOODS };
+for (const [id, name, tintHex] of [
+    ['book', '独奏总谱', '#65A9AE'],
+    ['bell', '调音叉', '#89AFCA'],
+    ['cushion', '绒面琴凳垫', '#DC8999'],
+    ['candle', '琥珀琴灯', '#F8B869'],
+    ['gift_box', '丝带琴谱盒', '#F599B3'],
+    ['pink_can', '草莓音符杯糕', '#EE829C'],
+    ['coffee_pot', '蓝瓷咖啡壶', '#85AFCE'],
+    ['matcha_cake', '抹茶乐章蛋糕', '#9ABC60'],
+    ['yarn_ball', '黑胶唱片', '#66556C'],
+]) {
+    MUSIC_GOODS[id] = { ...ITEM_MAP[id], name, texture: 'textures/a6/music/' + id, tintHex };
+}
+
+const STUDIO_GOODS: Record<string, ItemDef> = { ...SMALL_GOODS };
+for (const [id, name, tintHex] of [
+    ['gift_box', '调色盘', '#DE975E'],
+    ['yarn_ball', '画笔组', '#DE8054'],
+    ['book', '素描本', '#68B8AE'],
+    ['jam_jar', '珊瑚红颜料', '#E26353'],
+    ['plant', '静物盆', '#9EBF63'],
+    ['milk', '洗笔瓶', '#89C9EB'],
+    ['candle', '松节油', '#DB9648'],
+    ['matcha_cake', '花园抹茶糕', '#96BE74'],
+    ['pudding', '樱桃布丁', '#F9BD58'],
+    ['coffee_pot', '雏菊咖啡壶', '#80B2D3'],
+    ['tuna_can', '蓝莓挞', '#848DCB'],
+    ['pink_can', '草莓马卡龙', '#F19FA5'],
+]) {
+    STUDIO_GOODS[id] = { ...ITEM_MAP[id], name, texture: 'textures/a6/studio/' + id, tintHex };
+}
+
+const CINEMA_GOODS: Record<string, ItemDef> = { ...SMALL_GOODS };
+for (const [id, name, tintHex] of [
+    ['pudding', '焦糖爆米花', '#F4B451'],
+    ['fish_bag', '小鱼干桶', '#55BBAE'],
+    ['pink_can', '草莓汽水', '#EC728C'],
+    ['milk', '星星鲜奶', '#90CBED'],
+    ['tuna_can', '金枪鱼三明治', '#EB995A'],
+    ['paw_cup', '香芋奶昔', '#B296DF'],
+    ['cushion', '3D眼镜', '#6D88C6'],
+    ['matcha_cake', '抹茶卷', '#AACA73'],
+    ['yarn_ball', '胶片盘', '#8495B7'],
+    ['book', '金色电影票', '#F5B549'],
+    ['bell', '场记板', '#787490'],
+    ['gift_box', '星星抱枕', '#F3BF5C'],
+]) {
+    CINEMA_GOODS[id] = { ...ITEM_MAP[id], name, texture: 'textures/a6/cinema/' + id, tintHex };
+}
+
+const OBSERVATORY_GOODS: Record<string, ItemDef> = {};
+for (const [id, name, tintHex] of [
+    ['tuna_can', '黄铜镜筒', '#6CB9E9'],
+    ['pink_can', '星光水晶', '#F48996'],
+    ['yarn_ball', '紫罗兰星球', '#A489DD'],
+    ['milk', '月光鲜奶', '#8DC9F0'],
+    ['paw_cup', '星空夜茶', '#788BC8'],
+    ['fish_bag', '小鱼饼干', '#EEA855'],
+    ['matcha_cake', '星星抹茶糕', '#99C669'],
+    ['plant', '星芽盆栽', '#A9CB74'],
+    ['bell', '星象仪', '#6AC8C9'],
+    ['cushion', '云朵枕', '#C7BDE8'],
+    ['jam_jar', '蜜糖罐', '#F9B442'],
+    ['coffee_pot', '银河茶壶', '#58BEB9'],
+    ['candle', '星光烛', '#F9CE8F'],
+    ['book', '星图册', '#7995D2'],
+    ['pudding', '焦糖布丁', '#EE975C'],
+    ['gift_box', '星愿礼盒', '#E994BF'],
+]) {
+    OBSERVATORY_GOODS[id] = { ...ITEM_MAP[id], name, texture: 'textures/a6/observatory/' + id, tintHex };
+}
+
 export function displayGoods(level: LevelDef, id: string): ItemDef {
-    if (stageArt(level)?.flowerShop) return ROSE_GOODS[id];
+    const art = stageArt(level);
+    if (art?.observatory) return OBSERVATORY_GOODS[id];
+    if (art?.cinema) return CINEMA_GOODS[id];
+    // The brush jar shares the milk slot with the tea break's fresh milk.
+    if (art?.studio) return art.service && id === 'milk' ? SMALL_GOODS.milk : STUDIO_GOODS[id];
+    if (art?.music) return MUSIC_GOODS[id];
+    if (art?.library) return LIBRARY_GOODS[id];
+    if (art?.flowerShop) return ROSE_GOODS[id];
     return openingBackdrop(level) ? SMALL_GOODS[id] : ITEM_MAP[id];
 }
 
@@ -758,7 +898,7 @@ export const LEVELS: LevelDef[] = [
             ],
         },
     },
-    { id: 5, title: '第5关 · 撕开胶带与VIP订单', mode: 'shelf', rewardFish: 48, shelf: { rows: 3, cols: 3, itemTypes: 6, triplesPerType: 2, layers: 2, timeLimit: 155, hasTape: true, hasCatPaw: false, hasOrders: true, hasConveyor: false, hasGoldenItems: true } },
+    { id: 5, title: '第5关 · 撕开胶带与VIP订单', mode: 'shelf', rewardFish: 48, shelf: { rows: 3, cols: 3, itemTypes: 6, triplesPerType: 2, layers: 2, timeLimit: 170, hasTape: true, hasCatPaw: false, hasOrders: true, hasConveyor: false, hasGoldenItems: true } },
     {
         id: 6, title: '第6关 · 午后猫咖极速出餐', mode: 'order_rush', rewardFish: 52,
         orderRush: {
@@ -782,7 +922,7 @@ export const LEVELS: LevelDef[] = [
             ],
         },
     },
-    { id: 9, title: '第9关 · 神秘盲盒与玻璃锁柜', mode: 'shelf', rewardFish: 54, shelf: { rows: 3, cols: 3, itemTypes: 8, triplesPerType: 2, layers: 2, timeLimit: 165, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: false, hasMystery: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    { id: 9, title: '第9关 · 神秘盲盒与玻璃锁柜', mode: 'shelf', rewardFish: 54, shelf: { rows: 3, cols: 3, itemTypes: 8, triplesPerType: 2, layers: 2, timeLimit: 165, hasTape: true, hasCatPaw: false, hasOrders: true, hasConveyor: false, hasMystery: true, hasLockedCabinet: true, hasGoldenItems: true } },
     { id: 10, title: '第10关 · 货架大整理挑战', mode: 'shelf', rewardFish: 58, shelf: { rows: 4, cols: 3, itemTypes: 9, triplesPerType: 2, layers: 3, timeLimit: 185, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: false, hasMystery: true, hasLockedCabinet: true, hasGoldenItems: true } },
 
     // ===== CHAPTER 2: 焦糖烘焙坊 & 猫咖馆 (L11 ~ L20) =====
@@ -790,7 +930,7 @@ export const LEVELS: LevelDef[] = [
     {
         id: 12, title: '第12关 · 焦糖烘焙早高峰出餐', mode: 'order_rush', rewardFish: 58,
         orderRush: {
-            targetOrders: 9, timeLimit: 60, maxIngredientsPerOrder: 3,
+            targetOrders: 9, timeLimit: 65, maxIngredientsPerOrder: 3,
             themeLabel: '🍰 焦糖烘焙甜品出餐 · 连击触发狂欢冻结时间！',
             ingredientIds: ['matcha_cake', 'pudding', 'jam_jar', 'milk', 'paw_cup', 'fish_bag'],
         },
@@ -810,9 +950,9 @@ export const LEVELS: LevelDef[] = [
             ],
         },
     },
-    { id: 14, title: '第14关 · 传送带动态理货', mode: 'shelf', rewardFish: 62, shelf: { rows: 4, cols: 3, itemTypes: 10, triplesPerType: 2, layers: 3, timeLimit: 195, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    { id: 14, title: '第14关 · 传送带动态理货', mode: 'shelf', rewardFish: 62, shelf: { rows: 4, cols: 3, itemTypes: 10, triplesPerType: 2, layers: 3, timeLimit: 195, hasTape: false, hasCatPaw: false, hasOrders: true, hasConveyor: true, hasLockedCabinet: true, hasGoldenItems: true } },
     { id: 15, title: '第15关 · ASMR手作猫爪蛋糕', mode: 'asmr_cake', rewardFish: 72, asmr: { subtitle: '挤奶油、放草莓、系丝带，庆祝庄园升级！', rewardCatId: 'cat_tabby' } },
-    { id: 16, title: '第16关 · 烘焙坊早高峰', mode: 'shelf', rewardFish: 62, shelf: { rows: 4, cols: 3, itemTypes: 10, triplesPerType: 2, layers: 2, timeLimit: 180, hasTape: true, hasCatPaw: false, hasOrders: true, hasConveyor: false, hasMystery: true, hasGoldenItems: true } },
+    { id: 16, title: '第16关 · 烘焙坊早高峰', mode: 'shelf', rewardFish: 62, shelf: { rows: 4, cols: 3, itemTypes: 10, triplesPerType: 2, layers: 2, timeLimit: 190, hasTape: true, hasCatPaw: false, hasOrders: true, hasConveyor: false, hasMystery: true, hasGoldenItems: true } },
     { id: 17, title: '第17关 · 午后咖啡豆分装', mode: 'shelf', rewardFish: 64, shelf: { rows: 4, cols: 3, itemTypes: 11, triplesPerType: 2, layers: 3, timeLimit: 190, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: false, hasLockedCabinet: true, hasGoldenItems: true } },
     {
         id: 18, title: '第18关 · 隔板冷链大木箱', mode: 'packing', rewardFish: 66,
@@ -843,7 +983,7 @@ export const LEVELS: LevelDef[] = [
 
     // ===== CHAPTER 3: 星空露台 & 温泉屋 & 游乐花园 (L21 ~ L30) =====
     { id: 21, title: '第21关 · ASMR和风樱花温泉汤', mode: 'asmr_onsen', rewardFish: 76, asmr: { subtitle: '撒下樱花花瓣、调好暖呼呼温泉水，帮猫咪泡个治愈汤~', rewardCatId: 'cat_shiba_cat' } },
-    { id: 22, title: '第22关 · 温泉屋毛巾与浴球', mode: 'shelf', rewardFish: 70, shelf: { rows: 4, cols: 3, itemTypes: 12, triplesPerType: 2, layers: 3, timeLimit: 185, hasTape: true, hasCatPaw: false, hasOrders: true, hasConveyor: true, hasMystery: true } },
+    { id: 22, title: '第22关 · 温泉屋毛巾与浴球', mode: 'shelf', rewardFish: 70, shelf: { rows: 4, cols: 3, itemTypes: 12, triplesPerType: 2, layers: 3, timeLimit: 185, hasTape: false, hasCatPaw: false, hasOrders: true, hasConveyor: true, hasMystery: true } },
     {
         id: 23, title: '第23关 · 中心隔柱温泉礼盒', mode: 'packing', rewardFish: 72,
         packing: {
@@ -871,7 +1011,7 @@ export const LEVELS: LevelDef[] = [
             ingredientIds: ['pink_can', 'tuna_can', 'matcha_cake', 'pudding', 'fish_bag', 'milk'],
         },
     },
-    { id: 27, title: '第27关 · 彩虹乐园限定周边', mode: 'shelf', rewardFish: 78, shelf: { rows: 4, cols: 3, itemTypes: 14, triplesPerType: 2, layers: 3, timeLimit: 195, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: true, hasMystery: true, hasGoldenItems: true } },
+    { id: 27, title: '第27关 · 彩虹乐园限定周边', mode: 'shelf', rewardFish: 78, shelf: { rows: 4, cols: 3, itemTypes: 14, triplesPerType: 2, layers: 3, timeLimit: 195, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: false, hasMystery: true, hasGoldenItems: true } },
     {
         id: 28, title: '第28关 · 双柱游乐园大礼包', mode: 'packing', rewardFish: 80,
         packing: {
@@ -973,7 +1113,7 @@ export const LEVELS: LevelDef[] = [
             ],
         },
     },
-    { id: 44, title: '第44关 · 琴房黑胶与香薰盘点', mode: 'shelf', rewardFish: 104, shelf: { rows: 4, cols: 3, itemTypes: 14, triplesPerType: 2, layers: 3, timeLimit: 195, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    { id: 44, title: '第44关 · 琴房黑胶与香薰盘点', mode: 'shelf', rewardFish: 104, shelf: { rows: 4, cols: 3, itemTypes: 14, triplesPerType: 2, layers: 3, timeLimit: 195, hasTape: false, hasCatPaw: true, hasOrders: true, hasConveyor: true, hasLockedCabinet: true, hasGoldenItems: true } },
     { id: 45, title: '第45关 · ASMR琴房洗护焕新', mode: 'asmr_spa', rewardFish: 110, asmr: { subtitle: '帮银渐层音乐家【音符】梳亮毛发准备登台！', rewardCatId: 'cat_melody' } },
     { id: 46, title: '第46关 · 奶油画室颜料罐归类', mode: 'shelf', rewardFish: 104, shelf: { rows: 4, cols: 3, itemTypes: 15, triplesPerType: 2, layers: 3, timeLimit: 200, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: false, hasMystery: true, hasLockedCabinet: true, hasGoldenItems: true } },
     { id: 47, title: '第47关 · 画展茶歇闪电出餐', mode: 'order_rush', rewardFish: 106,
@@ -1004,7 +1144,7 @@ export const LEVELS: LevelDef[] = [
     { id: 50, title: '第50关 · ASMR清洁画室大天窗', mode: 'asmr_clean', rewardFish: 116, asmr: { subtitle: '擦净天窗上的颜料爪印，三花画家【颜料】开心入驻！', rewardCatId: 'cat_palette' } },
 
     // ===== CHAPTER 6: 🎬 星空影院 & 🔭 观星阁楼 (v7.0 NEW L51 ~ L60) =====
-    { id: 51, title: '第51关 · 星空影院零食铺理货', mode: 'shelf', rewardFish: 112, shelf: { rows: 4, cols: 3, itemTypes: 15, triplesPerType: 2, layers: 3, timeLimit: 200, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: false, hasMystery: true, hasLockedCabinet: true, hasGoldenItems: true } },
+    { id: 51, title: '第51关 · 星空影院零食铺理货', mode: 'shelf', rewardFish: 112, shelf: { rows: 4, cols: 3, itemTypes: 15, triplesPerType: 2, layers: 3, timeLimit: 200, hasTape: true, hasCatPaw: true, hasOrders: true, hasConveyor: false, hasMystery: true, hasLockedCabinet: false, hasGoldenItems: true } },
     { id: 52, title: '第52关 · 影院首映爆米花狂潮', mode: 'order_rush', rewardFish: 114,
         orderRush: {
             targetOrders: 13, timeLimit: 66, maxIngredientsPerOrder: 3, goldenChance: 0.45,
@@ -1062,15 +1202,43 @@ export const LEVELS: LevelDef[] = [
 export const PARTY_LEVEL = 15;
 export const PARTY_CAT_ID = LEVELS.find(level => level.id === PARTY_LEVEL)!.asmr!.rewardCatId!;
 
+// Each row covers the three shelf positions in a six-level round (offsets 0, 1, 3).
+// Keep the conveyor free of obstacles that would block the top row.
+const ENDLESS_SHELF_VARIANTS = {
+    A: { hasTape: true,  hasCatPaw: true,  hasMystery: false, hasLockedCabinet: true,  hasConveyor: false },
+    B: { hasTape: true,  hasCatPaw: false, hasMystery: true,  hasLockedCabinet: true,  hasConveyor: false },
+    C: { hasTape: false, hasCatPaw: false, hasMystery: true,  hasLockedCabinet: false, hasConveyor: true },
+    D: { hasTape: true,  hasCatPaw: true,  hasMystery: false, hasLockedCabinet: false, hasConveyor: false },
+    E: { hasTape: false, hasCatPaw: true,  hasMystery: false, hasLockedCabinet: true,  hasConveyor: false },
+};
+const ENDLESS_SHELF_ROTATION = [
+    ['B', 'A', 'C'], // 61, 62, 64
+    ['D', 'A', 'E'], // 67, 68, 70
+    ['C', 'D', 'E'], // 73, 74, 76
+    ['A', 'D', 'C'], // 79, 80, 82
+] as const;
+
+// Independent rotations pair every menu with all four targets over 40 rush rounds.
+const ENDLESS_RUSH_TARGETS = [13, 15, 14, 15, 14, 12, 14, 15] as const;
+const ENDLESS_RUSH_MENUS = [
+    ['coffee_pot', 'milk', 'matcha_cake', 'pudding', 'jam_jar', 'pink_can'],
+    ['coffee_pot', 'milk', 'matcha_cake', 'tuna_can', 'jam_jar', 'pink_can'],
+    ['coffee_pot', 'milk', 'matcha_cake', 'pudding', 'jam_jar', 'paw_cup'],
+    ['coffee_pot', 'fish_bag', 'matcha_cake', 'tuna_can', 'jam_jar', 'pink_can'],
+    ['coffee_pot', 'milk', 'matcha_cake', 'pudding', 'jam_jar', 'fish_bag'],
+] as const;
+
 export function getLevelConfig(levelId: number): LevelDef {
     const fixed = LEVELS.find(l => l.id === levelId);
     if (fixed) return fixed;
 
     const cycle = (levelId - 61) % 6;
+    // Packing, rush and ASMR each occur once per six levels.
+    const round = Math.floor((levelId - 61) / 6);
     const endlessBonus = Math.min(35, Math.floor((levelId - 60) / 3));
     if (cycle === 2) {
         const packPool = [LEVELS[17], LEVELS[22], LEVELS[27], LEVELS[32], LEVELS[37], LEVELS[42], LEVELS[47], LEVELS[52], LEVELS[57]];
-        const base = packPool[levelId % packPool.length];
+        const base = packPool[round % packPool.length];
         return {
             ...base,
             id: levelId,
@@ -1085,18 +1253,18 @@ export function getLevelConfig(levelId: number): LevelDef {
             mode: 'order_rush',
             rewardFish: 128 + endlessBonus,
             orderRush: {
-                targetOrders: Math.min(15, 12 + (levelId % 4)),
+                targetOrders: ENDLESS_RUSH_TARGETS[round % ENDLESS_RUSH_TARGETS.length],
                 timeLimit: 66,
                 maxIngredientsPerOrder: 3,
                 goldenChance: 0.45,
                 themeLabel: '🍰 十二区美食餐车 · 极速出餐拿满连击小费！',
-                ingredientIds: ['coffee_pot', 'milk', 'matcha_cake', 'pudding', 'jam_jar', 'pink_can'],
+                ingredientIds: [...ENDLESS_RUSH_MENUS[round % ENDLESS_RUSH_MENUS.length]],
             },
         };
     }
     if (cycle === 5) {
         const asmrPool = [LEVELS[2], LEVELS[6], LEVELS[10], LEVELS[14], LEVELS[20], LEVELS[24]];
-        const pick = asmrPool[levelId % asmrPool.length];
+        const pick = asmrPool[round % asmrPool.length];
         return {
             ...pick,
             id: levelId,
@@ -1106,6 +1274,8 @@ export function getLevelConfig(levelId: number): LevelDef {
         };
     }
 
+    const shelfRound = ENDLESS_SHELF_ROTATION[round % ENDLESS_SHELF_ROTATION.length];
+    const variant = shelfRound[cycle === 3 ? 2 : cycle];
     return {
         id: levelId,
         title: `第${levelId}关 · 繁华12区大庄园`,
@@ -1118,13 +1288,9 @@ export function getLevelConfig(levelId: number): LevelDef {
             triplesPerType: 2,
             layers: 3,
             timeLimit: 200,
-            hasTape: true,
-            hasCatPaw: levelId % 2 === 0,
             hasOrders: true,
-            hasConveyor: levelId % 3 === 0,
-            hasMystery: levelId % 2 === 1,
-            hasLockedCabinet: levelId % 3 !== 0,
             hasGoldenItems: true,
+            ...ENDLESS_SHELF_VARIANTS[variant],
         },
     };
 }

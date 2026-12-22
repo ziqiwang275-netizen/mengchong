@@ -16,6 +16,7 @@ import {
     Vec3,
 } from 'cc';
 import { ShopMotion } from './ShopMotion';
+import { progressHint, renovationMilestone, renovationOptions } from './RenovationGoal';
 import { layoutShop, ShopEdits, ShopStylePreview, shopPosition, SHOP_SET, ShopSlot, useWideCounter } from './FurnishedShop';
 import { AssetManager } from '../core/AssetManager';
 import { AudioManager } from '../core/AudioManager';
@@ -84,11 +85,18 @@ const ROOM_ART: Partial<Record<ManorZoneId, RoomArt>> = {
     onsen: { texture: 'textures/a4/onsen', floorHeight: 387, wall: [702, 407, 133] },
     playground: { texture: 'textures/a4/playground', floorHeight: 392, wall: [700, 74, -6] },
     flower_shop: { texture: 'textures/a6/room', floorHeight: 363, wall: [670, 65, -37] },
+    observatory: { texture: 'textures/a6/observatory/room', floorHeight: 337, wall: [640, 65, -56] },
+    cinema: { texture: 'textures/a6/cinema/room', floorHeight: 306, wall: [570, 68, -80] },
+    art_studio: { texture: 'textures/a6/studio/room', floorHeight: 352, wall: [696, 77, -45] },
+    music_room: { texture: 'textures/a6/music/room', floorHeight: 300, wall: [696, 54, -112] },
+    library: { texture: 'textures/a6/library/room', floorHeight: 365, wall: [696, 84, -32] },
 };
 
 const STEAM_ORIGINS: Partial<Record<string, [number, number][]>> = {
+    furn_star_table: [[-46, 35], [44, 35]],
     furn_onsen_pool: [[-56, -14], [53, -10]],
     furn_wooden_tub: [[-32, 24], [24, 30]],
+    furn_tea_table: [[8, 32]],
     furn_coffee_bar: [[-15, 51], [41, 37]],
     furn_oven: [[-18, 68], [20, 68]],
 };
@@ -109,6 +117,7 @@ export class ShopHomeView {
     private mapWallDecorLayer: Node;
     private mapDecorLayer: Node;
     private mapCatLayer: Node;
+    private carouselArt?: Node;
     private mapMistLayer: Node;
     private mapFxLayer: Node;
     private quickPopoverNode: Node | null = null;
@@ -212,6 +221,7 @@ export class ShopHomeView {
     private funBadgeNode: Node | null = null;
     private funBadgeLabel: Label | null = null;
     private decorBadgeNode: Node | null = null;
+    private decorBadgeLabel: Label | null = null;
     private polaroidLayer: Node | null = null;
 
     private activeZone: ManorZoneId = 'shop';
@@ -317,23 +327,46 @@ export class ShopHomeView {
         this.openRugPicker(FURNITURE_LIST.find(f => f.id === 'furn_rug')!);
     }
 
+    // Keep the entrance clear of the movable furniture, including old layouts.
+    private arrivalSpot(zone: 'library' | 'music_room' | 'art_studio' | 'cinema' | 'observatory'): { x: number; y: number } {
+        const owned = SaveManager.instance.data.ownedFurniture;
+        const pieces = FURNITURE_LIST.filter(f => f.zone === zone && f.draggable && owned.includes(f.id));
+        const spots = zone === 'observatory'
+            ? [{ x: 1080, y: 802 }, { x: 869, y: 766 }, { x: 1288, y: 786 }, { x: 1080, y: 602 }, { x: 1070, y: 886 }]
+            : zone === 'cinema'
+            ? [{ x: 149, y: 628 }, { x: 580, y: 588 }, { x: 338, y: 578 }, { x: 563, y: 810 }, { x: 145, y: 808 }]
+            : zone === 'art_studio'
+            ? [{ x: -308, y: 618 }, { x: -155, y: 602 }, { x: -390, y: 568 }, { x: -574, y: 595 }, { x: -320, y: 812 }]
+            : zone === 'music_room'
+            ? [{ x: -1300, y: 605 }, { x: -1005, y: 570 }, { x: -863, y: 835 }, { x: -1100, y: 630 }, { x: -1290, y: 820 }]
+            : [{ x: 1280, y: -290 }, { x: 865, y: -285 }, { x: 1080, y: -255 },
+            { x: 1220, y: -355 }, { x: 930, y: -355 }];
+        return spots.find(p => pieces.every(f => {
+            const pos = this.getSafeFurnPos(f);
+            return Math.abs(pos.x - p.x) > f.width * f.scale / 2 + 55 ||
+                Math.abs(pos.y - p.y) > f.height * f.scale / 2 + 55;
+        })) || spots[0];
+    }
+
     public welcomeCat(catId: string, rug?: FurnitureDef): void {
         const agent = this.catAgents.find(a => a.def.id === catId);
         if (!agent) return;
         if (agent.def.zone === 'shop') {
             this.focusZone('shop', false);
             agent.reactToPet();
-            AudioManager.instance.playSfx('sfx_meow');
+            AudioManager.instance.playSfx('cat_chirp', 0.72);
             return;
         }
         // A directly selected level may award a cat before its own room opens.
         const zone = MANOR_ZONES.find(z => z.id === agent.def.zone && this.isZoneUnlocked(z.id)) || MANOR_ZONES[0];
-        const pos = rug ? this.getSafeFurnPos(rug) : { x: zone.centerX, y: zone.centerY - 224 };
+        const pos = rug ? this.getSafeFurnPos(rug) : zone.id === 'library' || zone.id === 'music_room' || zone.id === 'art_studio' || zone.id === 'cinema' || zone.id === 'observatory' ? this.arrivalSpot(zone.id)
+            : { x: zone.centerX, y: zone.centerY - 224 };
         this.activeZone = zone.id;
         this.updateZoneTabVisuals();
-        this.focusPointInWorld(pos.x, pos.y + 100);
+        if (zone.id === 'art_studio' || zone.id === 'cinema' || zone.id === 'observatory') this.focusZone(zone.id, false);
+        else this.focusPointInWorld(pos.x, pos.y + 100);
         agent.welcome(pos.x, pos.y + (rug ? 30 : 0), !!rug);
-        AudioManager.instance.playSfx('sfx_meow');
+        AudioManager.instance.playSfx('cat_chirp', 0.72);
     }
 
     public destroy(): void {
@@ -404,6 +437,7 @@ export class ShopHomeView {
         this.lastScale = scale;
         const overview = scale <= 0.48;
         if (this.shopOverview !== overview || force) {
+            if (this.shopOverview !== overview) AudioManager.instance.clearEffects('view');
             this.shopOverview = overview;
             this.layoutFurnishedShop();
             if (!this.decorEditMode) this.shopMotion?.update(0, this.shopSlots);
@@ -437,6 +471,52 @@ export class ShopHomeView {
                 const background = createSpriteNode(this.roomLayer, opening ? HOME_ART + 'room' : art.texture,
                     702, 902, zone.centerX, zone.centerY);
                 this.rooms.set(zone.id, background);
+                if (zone.id === 'art_studio') {
+                    // Light from the high panes falls onto the floor behind the movable easel.
+                    const rays = createUINode('Skylight', background);
+                    const beam = rays.addComponent(Graphics);
+                    beam.fillColor = new Color(255, 247, 184, 27);
+                    for (const x of [-174, -120, -45]) {
+                        beam.moveTo(x, 290);
+                        beam.lineTo(x + 31, 290);
+                        beam.lineTo(x + 292, -348);
+                        beam.lineTo(x + 182, -348);
+                        beam.close();
+                        beam.fill();
+                    }
+                    const strength = rays.addComponent(UIOpacity);
+                    tween(strength).repeatForever(tween().to(5, { opacity: 72 }).to(6, { opacity: 245 })).start();
+                }
+                if (zone.id === 'music_room' || zone.id === 'art_studio') {
+                    const highlights = zone.id === 'art_studio'
+                        ? [[-124, 191, 0], [32, 55, 1.6], [119, 270, 3.3]]
+                        : [[-197, 191, 0], [-92, 68, 1.6], [225, 161, 3.3]];
+                    for (const [x, y, delay] of highlights) {
+                        const mote = createSpriteNode(background, 'textures/a2/glint', 25, 25, x, y);
+                        const alpha = mote.addComponent(UIOpacity);
+                        alpha.opacity = 0;
+                        tween(mote).delay(delay).repeatForever(tween()
+                            .set({ position: new Vec3(x, y, 0) })
+                            .to(2.7, { position: new Vec3(x + 15, y + 28, 0) }).delay(3.2)).start();
+                        tween(alpha).delay(delay).repeatForever(tween().to(1.1, { opacity: 218 })
+                            .to(1.6, { opacity: 0 }).delay(3.2)).start();
+                    }
+                }
+                if (zone.id === 'library' || zone.id === 'cinema' || zone.id === 'observatory') {
+                    // Pin highlights to the painted stars in the glass or behind the screen.
+                    const stars = zone.id === 'observatory'
+                        ? [[-262, 358, 0], [-213, 232, 1.3], [85, 256, 2.4], [97, 103, 3.6], [238, 220, 4.1]]
+                        : zone.id === 'cinema'
+                        ? [[-235, 265, 0], [102, 350, 1.3], [256, 191, 2.5], [-235, 89, 3.6]]
+                        : [[-82, 317, 0], [86, 318, 1.7], [-114, 58, 3.1]];
+                    for (const [x, y, delay] of stars) {
+                        const light = createSpriteNode(background, 'textures/a2/glint', 30, 30, x, y);
+                        const alpha = light.addComponent(UIOpacity);
+                        alpha.opacity = 0;
+                        tween(alpha).delay(delay).repeatForever(tween().to(0.65, { opacity: 194 })
+                            .to(1.25, { opacity: 0 }).delay(3.4)).start();
+                    }
+                }
                 if (zone.id === 'flower_shop') {
                     // Morning dew catches the light on the two climbing roses.
                     for (const [x, y, delay] of [[-248, 307, 0], [278, 230, 1.9], [215, 366, 3.2]]) {
@@ -510,13 +590,33 @@ export class ShopHomeView {
         agent.setNearCamera(this.nearCamera(x, y));
     }
 
-    public update(dt: number): void {
+    // Rendering uses an extra 252-unit preload margin. Sound should follow
+    // the visible room and the actual cat, including moved furniture and guests.
+    private motionSound(node: Node, sound: string): void {
+        if (!node.activeInHierarchy || this.shopOverview || this.decorEditMode || this.isConstructing) return;
+        const scale = this.mapWorld.scale.x;
+        const pos = this.mapWorld.position;
+        const x = pos.x + node.position.x * scale;
+        const y = pos.y + node.position.y * scale - this.mapCenterY;
+        const bottom = -this.mapHalfHeight + (this.goalCard?.active ? this.guideHeight : 0);
+        if (scale <= 0.72 || Math.abs(x) > 360 || y > this.mapHalfHeight || y < bottom) return;
+        const room = MANOR_ZONES.find(z => z.id === this.activeZone);
+        if (!room || Math.abs(node.position.x - room.centerX) > 360 ||
+            Math.abs(node.position.y - room.centerY) > 460) return;
+        AudioManager.instance.manor.motion(sound);
+    }
+
+    public update(dt: number, covered = false): void {
         const move = this.cameraMove;
         if (move && (!move.pending || (move.wait -= dt) <= 0)) {
             this.cameraMove = null;
             move.start();
         }
         this.refreshRooms();
+        const nearby = this.mapWorld.scale.x > 0.72 && !this.shopOverview && this.isZoneUnlocked(this.activeZone);
+        const quiet = covered || this.modalLayer.children.length > 0 || this.decorEditMode || this.isConstructing
+            || !!this.cameraMove || this.activeTouches.size > 0 || !!this.shopPress || !!this.polaroidLayer;
+        AudioManager.instance.updateManor(dt, nearby ? this.activeZone : null, quiet);
         const press = this.shopPress;
         if (press && !this.decorEditMode && !this.shopOverview) {
             press.elapsed += Math.min(dt, 0.1);
@@ -533,10 +633,13 @@ export class ShopHomeView {
             if (press.held) return;
         }
         if (this.modalLayer.children.length > 0 || this.shopOverview || this.decorEditMode) return;
+        let carouselTilt = 0;
         for (const agent of this.catAgents) {
             agent.update(dt);
+            if (agent.occupiedFurnId === 'furn_carousel_bed') carouselTilt = agent.carouselTilt;
             this.refreshVisitor(agent);
         }
+        if (this.carouselArt?.isValid) this.carouselArt.angle = carouselTilt;
         if (this.shopMotion && this.rooms.get('shop')?.active) {
             this.shopMotion.update(dt, this.shopSlots);
         }
@@ -641,8 +744,16 @@ export class ShopHomeView {
         this.zoomToggleLabel.string = this.mapZoom <= 0.48 ? '近景' : '全景';
     }
 
+    // Keep low furniture and arriving residents above the goal card on shorter screens.
+    private arrivalOffset(zoom: number): number {
+        // The tent hem is 383 units below the terrace centre.
+        const depth = this.activeZone === 'terrace' ? 410 : this.activeZone === 'music_room' ? 390 : 374;
+        return this.mapCenterY + Math.max(0, depth * zoom + this.guideHeight - this.mapHalfHeight);
+    }
+
     public focusZone(zoneId: ManorZoneId, animate = true): void {
         this.clearQuickPopover();
+        if (this.activeZone !== zoneId) AudioManager.instance.clearEffects('view');
         this.activeZone = zoneId;
         const z = MANOR_ZONES.find(x => x.id === zoneId);
         if (!z) return;
@@ -651,7 +762,11 @@ export class ShopHomeView {
         const nextZoom = opening ? this.openingZoom : Math.min(this.MAX_ZOOM,
             Math.max(this.openingZoom, this.mapHalfHeight * 2 / 902));
         this.mapZoom = nextZoom;
-        const offset = opening ? this.openingTop - 451 * nextZoom : this.mapCenterY;
+        const offset = opening ? this.openingTop - 451 * nextZoom
+            : (zoneId === 'bakery' || zoneId === 'cafe' || zoneId === 'terrace' || zoneId === 'onsen'
+                || zoneId === 'playground' || zoneId === 'flower_shop' || zoneId === 'library' || zoneId === 'music_room'
+                || zoneId === 'art_studio' || zoneId === 'cinema' || zoneId === 'observatory') && !this.decorEditMode && this.nextPiece(zoneId)
+                ? this.arrivalOffset(nextZoom) : this.mapCenterY;
         const target = this.clampMapPos(-z.centerX * nextZoom, -z.centerY * nextZoom + offset, nextZoom);
         this.stopCamera();
         if (animate) {
@@ -699,6 +814,13 @@ export class ShopHomeView {
         if (typeof document !== 'undefined' && document.body) {
             document.body.style.backgroundColor = theme.bgHex;
         }
+    }
+
+    public stopPendingReactions(): void {
+        // Only the delayed move-in and room-opening notices target this root.
+        // The outgoing room stays visible during the crossfade.
+        AudioManager.instance.manor.leave();
+        Tween.stopAllByTarget(this.root);
     }
 
     public cancelGesture(): void {
@@ -788,6 +910,7 @@ export class ShopHomeView {
                         best = z.id;
                     }
                 }
+                if (this.activeZone !== best) AudioManager.instance.clearEffects('view');
                 this.activeZone = best;
                 if (bestDist < 200 && Math.abs(this.mapZoom - this.openingZoom) < 0.13) this.focusZone(best);
                 this.updateZoneTabVisuals();
@@ -849,11 +972,12 @@ export class ShopHomeView {
                 // The cutouts follow each room's windows and trim. Default finishes are painted into the base.
                 if (wDef && wDef.pattern !== 'none') {
                     const [width, height, offsetY] = art.wall;
-                    // The conservatory has the same shallow wainscot as the garden, below the glass.
-                    const panel = z.id === 'flower_shop' ? 'playground' : z.id;
+                    // Keep the glass, bookshelves and curtains above the wainscot clear.
+                    const shallow = z.id === 'flower_shop' || z.id === 'library' || z.id === 'music_room' || z.id === 'art_studio' || z.id === 'cinema' || z.id === 'observatory';
+                    const panel = shallow ? 'playground' : z.id;
                     const wall = createSpriteNode(this.mapFinishLayer, 'textures/a4/' + panel + '_' + wallId,
                         width, height, z.centerX, z.centerY + offsetY);
-                    if (z.id === 'flower_shop') wall.addComponent(UIOpacity).opacity = 175;
+                    if (shallow) wall.addComponent(UIOpacity).opacity = 175;
                 }
                 if (fDef && fDef.pattern !== 'none') {
                     const height = art.floorHeight;
@@ -1013,7 +1137,24 @@ export class ShopHomeView {
         ensureUITransform(node, w, h);
         node.setPosition(pos.x, pos.y, 0);
         const g = createUINode('Underlay', node).addComponent(Graphics);
-        if (f.id === 'furn_wreath_lamp') {
+        if (f.id === 'furn_skylight_lamp') {
+            // Mount to the skylight's horizontal crossbar, not the floor.
+            g.fillColor = new Color(152, 100, 55);
+            g.rect(-2, 29, 4, 30);
+            g.fill();
+        } else if (f.id === 'furn_cinema_screen') {
+            g.fillColor = new Color(49, 25, 53, 74);
+            g.roundRect(-w * 0.47, -h / 2 - 5, w * 0.95, h * 0.68, 12);
+            g.fill();
+        } else if (f.id === 'furn_music_lamp' || f.id === 'furn_film_lamp' || f.id === 'furn_orrery_lamp') {
+            g.fillColor = new Color(164, 106, 52);
+            g.rect(-1.5, h * 0.45, 3, 212 - h * 0.45);
+            g.fill();
+        } else if (f.id === 'furn_stained_lamp') {
+            g.fillColor = new Color(124, 76, 41);
+            g.rect(-1.5, h * 0.46, 3, 211 - h * 0.46);
+            g.fill();
+        } else if (f.id === 'furn_wreath_lamp') {
             g.fillColor = new Color(147, 99, 48);
             g.rect(-2, h * 0.46, 4, 137 - h * 0.46);
             g.fill();
@@ -1032,9 +1173,9 @@ export class ShopHomeView {
             }
         } else {
             const plant = f.id === 'furn_plant';
-            const rug = f.id === 'furn_rug' || f.id === 'furn_cafe_rug';
-            const narrow = plant || f.id === 'furn_cake_stand';
-            const pedestal = f.id === 'furn_ferris_tower' || f.id === 'furn_carousel_bed' || f.id === 'furn_bonsai' || f.id === 'furn_birdbath';
+            const rug = f.id === 'furn_rug' || f.id === 'furn_cafe_rug' || f.id === 'furn_star_rug';
+            const narrow = plant || f.id === 'furn_cake_stand' || f.id === 'furn_cello_stand';
+            const pedestal = f.id === 'furn_ferris_tower' || f.id === 'furn_carousel_bed' || f.id === 'furn_bonsai' || f.id === 'furn_birdbath' || f.id === 'furn_globe_stand' || f.id === 'furn_cat_statue';
             const radius = w * (narrow ? 0.28 : pedestal ? 0.35 : 0.46);
             // All three A1 planters retain 24 px of padding below the pot on a 228 px canvas.
             const base = -h / 2 + (plant ? h * 24 / 228 : 4);
@@ -1063,21 +1204,82 @@ export class ShopHomeView {
                 )
                 .start();
         } else {
-            createSpriteNode(node, texture, w, h);
+            const picture = createSpriteNode(node, texture, w, h);
+            if (f.id === 'furn_carousel_bed') this.carouselArt = picture;
+            if (f.id === 'furn_telescope') {
+                picture.name = 'Telescope';
+                picture.setScale(CatAgent.telescopeSide(pos.x), 1, 1);
+            }
         }
         return node;
     }
 
     private attachFurnitureLifeFx(node: Node, f: FurnitureDef): void {
         const id = f.id;
-        // 1. Warm pulsing halo glow for lamps, lanterns, bakery neon sign, fireplace & cinema screen
-        if (id.includes('lamp') || id.includes('lantern') || id === 'furn_bakery_sign' || id === 'furn_fireplace' || id === 'furn_cinema_screen') {
+        if (id === 'furn_skylight_lamp') {
+            const light = createUINode('TrackLights', node);
+            const g = light.addComponent(Graphics);
+            g.fillColor = new Color(255, 242, 175, 28);
+            for (const x of [-55, 0, 55]) {
+                g.ellipse(x, -39, 25, 12);
+                g.fill();
+                g.moveTo(x - 15, -40);
+                g.lineTo(x + 15, -40);
+                g.lineTo(x * 1.5 + 48, -160);
+                g.lineTo(x * 1.5 - 48, -160);
+                g.close();
+                g.fill();
+            }
+            tween(light.addComponent(UIOpacity)).repeatForever(tween()
+                .to(2.2, { opacity: 143 }).to(2.8, { opacity: 250 })).start();
+            return;
+        }
+        if (id === 'furn_telescope' || id === 'furn_crystal_pool') {
+            const lens = id === 'furn_telescope';
+            const parent = lens ? node.getChildByName('Telescope')! : node;
+            const star = createSpriteNode(parent, 'textures/a2/glint', 33, 33, lens ? -53 : -20, lens ? 61 : 47);
+            const opacity = star.addComponent(UIOpacity);
+            opacity.opacity = 0;
+            tween(opacity).delay(lens ? 0.5 : 2).repeatForever(tween()
+                .to(0.7, { opacity: 230 }).to(1.2, { opacity: 0 }).delay(2.8)).start();
+            if (lens) return;
+        }
+        if (id === 'furn_cinema_screen') {
+            // All three films share the same moon and dangling star.
+            const projection = createUINode('Projection', node);
+            const glow = projection.addComponent(Graphics);
+            glow.fillColor = new Color(255, 243, 202, 14);
+            for (const radius of [95, 74, 51]) {
+                glow.ellipse(0, -20, radius, radius * 0.5);
+                glow.fill();
+            }
+            tween(projection.addComponent(UIOpacity)).repeatForever(tween()
+                .to(0.8, { opacity: 96 }).to(0.26, { opacity: 186 })
+                .to(0.38, { opacity: 135 }).to(1.3, { opacity: 248 })).start();
+            const star = createSpriteNode(node, 'textures/a2/glint', 31, 31, 46, -27);
+            tween(star.addComponent(UIOpacity)).repeatForever(tween()
+                .to(1.1, { opacity: 0 }).delay(1.9).to(0.55, { opacity: 248 })).start();
+            return;
+        }
+        // 1. Warm pulsing halo glow for lamps, lanterns, bakery neon sign and fireplace
+        if (id.includes('lamp') || id.includes('lantern') || id === 'furn_bakery_sign' || id === 'furn_fireplace') {
             const glow = createUINode('LampGlow', node);
             const moon = id === 'furn_fairy_lantern';
-            glow.setPosition(moon ? 13 : 0, moon ? 9 : -14, 0);
+            const hearth = id === 'furn_fireplace';
+            glow.setPosition(moon ? 13 : 0, moon ? 9 : hearth ? -42 : id === 'furn_stained_lamp' || id === 'furn_film_lamp' ? -48 : -14, 0);
             const g = glow.addComponent(Graphics);
-            const soft = moon || id === 'furn_sakura_lantern' || id === 'furn_lamp' || id === 'furn_bakery_sign' || id === 'furn_wreath_lamp';
-            g.fillColor = new Color(255, 236, 152, soft ? 13 : 58);
+            const soft = moon || id === 'furn_sakura_lantern' || id === 'furn_lamp' || id === 'furn_bakery_sign' || id === 'furn_wreath_lamp' || id === 'furn_stained_lamp' || id === 'furn_music_lamp' || id === 'furn_film_lamp' || id === 'furn_orrery_lamp';
+            g.fillColor = hearth ? new Color(255, 181, 64, 28) : new Color(255, 236, 152, soft ? 13 : 58);
+            if (hearth) {
+                for (const r of [82, 58, 36]) {
+                    g.ellipse(0, 0, r, r * 0.78);
+                    g.fill();
+                }
+                const pulse = glow.addComponent(UIOpacity);
+                tween(pulse).repeatForever(tween().to(0.42, { opacity: 126 }).to(0.26, { opacity: 214 })
+                    .to(0.19, { opacity: 167 }).to(0.63, { opacity: 255 })).start();
+                return;
+            }
             for (const radius of soft ? [90, 76, 60, 42] : [56]) {
                 g.circle(0, 0, radius);
                 g.fill();
@@ -1122,15 +1324,17 @@ export class ShopHomeView {
         // 4. Floating music note for retro vinyl player, grand piano & phonograph!
         if (id === 'furn_vinyl' || id === 'furn_grand_piano' || id === 'furn_phonograph') {
             const note = createUINode('VinylNote', node);
-            note.setPosition(22, 46, 0);
-            createLabel(note, '♪', 24, new Color(224, 114, 142, 255), 0, 0, true);
+            const piano = id === 'furn_grand_piano';
+            const start = piano ? new Vec3(83, 67, 0) : new Vec3(22, 42, 0);
+            if (id === 'furn_vinyl') createLabel(note, '♪', 24, new Color(224, 114, 142, 255), 0, 0, true);
+            else createSpriteNode(note, 'textures/a6/music/clef', 37, 37);
             const op = note.addComponent(UIOpacity);
             op.opacity = 0;
             tween(note)
                 .repeatForever(
                     tween()
-                        .set({ position: new Vec3(22, 42, 0) })
-                        .to(2.0, { position: new Vec3(40, 96, 0) })
+                        .set({ position: start })
+                        .to(2.0, { position: new Vec3(start.x + 18, start.y + 54, 0) })
                 )
                 .start();
             tween(op)
@@ -1144,7 +1348,7 @@ export class ShopHomeView {
             const rip = createUINode('Ripple', node);
             const splash = id === 'furn_splash_pool';
             const birdbath = id === 'furn_birdbath';
-            rip.setPosition(splash ? -25 : 0, birdbath ? 34 : id === 'furn_fountain' || splash ? -8 : -14, 0);
+            rip.setPosition(splash ? -25 : 0, birdbath ? 34 : id === 'furn_crystal_pool' ? 4 : id === 'furn_fountain' || splash ? -8 : -14, 0);
             const g = rip.addComponent(Graphics);
             g.strokeColor = new Color(255, 255, 255, 175);
             g.lineWidth = 3;
@@ -1221,7 +1425,7 @@ export class ShopHomeView {
             if (!this.decorEditMode && !p.held) {
                 if (this.panMoved || this.isConstructing || this.shopOverview) return;
                 this.shopMotion?.touch(f.id);
-                AudioManager.instance.playSfx('sfx_btn', 0.75);
+                AudioManager.instance.manor.touch(f.id);
                 spawnSparkles(this.mapFxLayer, node.position.x, node.position.y + 18, 6, '#FFD452');
                 this.showQuickDock(f);
                 return;
@@ -1391,7 +1595,7 @@ export class ShopHomeView {
         createLabel(badge, z.subtitle, 20, COLORS.textMuted, 0, 4, false);
         createLabel(
             badge,
-            `庄园累计建造满 ${z.unlockFurnitureCount} 件家具开启！（当前 ${save.ownedFurniture.length}/${z.unlockFurnitureCount}）`,
+            `任选家具再添 ${z.unlockFurnitureCount - save.ownedFurniture.length} 件 · 已有 ${save.ownedFurniture.length}/${z.unlockFurnitureCount} 件`,
             19,
             new Color(214, 102, 56, 255),
             0,
@@ -1475,6 +1679,7 @@ export class ShopHomeView {
                     if (moved) {
                         if (!f.draggable || Vec3.distance(origin, node.position) < 1) return;
                         SaveManager.instance.setFurniturePos(f.id, node.position.x, node.position.y);
+                        if (f.id === 'furn_telescope') node.getChildByName('Telescope')?.setScale(CatAgent.telescopeSide(node.position.x), 1, 1);
                         AudioManager.instance.playSfx('sfx_place');
                         spawnSparkles(this.mapFxLayer, node.position.x, node.position.y, 6, '#FFD452');
                     } else {
@@ -1498,12 +1703,7 @@ export class ShopHomeView {
                         .to(0.08, { scale: new Vec3(1.06, 0.94, 1) })
                         .to(0.12, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' })
                         .start();
-                    const sfx = f.id === 'furn_onsen_pool' || f.id === 'furn_fountain' || f.id === 'furn_birdbath'
-                        ? 'sfx_water'
-                        : f.id === 'furn_vinyl'
-                            ? 'sfx_match_4'
-                            : 'sfx_btn';
-                    AudioManager.instance.playSfx(sfx, 0.75);
+                    AudioManager.instance.manor.touch(f.id);
                     const anchor = node.position;
                     spawnSparkles(this.mapFxLayer, anchor.x, anchor.y + 18, 6, '#FFD452');
                     this.showFurnitureQuickPopover(f, anchor);
@@ -1567,6 +1767,7 @@ export class ShopHomeView {
         this.abortShopPress();
         this.clearQuickPopover();
         this.editOutline = null;
+        this.carouselArt = undefined;
         this.mapDecorLayer.destroyAllChildren();
         this.mapDecorLayer.removeAllChildren();
         this.mapCatLayer.destroyAllChildren();
@@ -1579,7 +1780,8 @@ export class ShopHomeView {
         this.mists.clear();
         this.overviewLayer?.destroy();
         this.overviewLayer = this.overviewFocus = null;
-        this.shopMotion = new ShopMotion(this.mapFxLayer);
+        const sound = (node: Node, name: string) => this.motionSound(node, name);
+        this.shopMotion = new ShopMotion(this.mapFxLayer, sound);
         this.layoutFurnishedShop();
         this.renderRoomFinishesAndWallDecors();
 
@@ -1644,7 +1846,7 @@ export class ShopHomeView {
                     if (this.decorEditMode || this.panMoved || this.isConstructing || this.shopOverview) return false;
                     if (fulfilledWish) {
                         AudioManager.instance.playSfx('sfx_win', 0.75);
-                        AudioManager.instance.playSfx('sfx_meow');
+                        AudioManager.instance.manor.pet(pettedCat.resting, true);
                         const bonusFish = 10;
                         const before = save.catAffection[pettedCat.def.id] || 0;
                         const aff = SaveManager.instance.recordWishFulfilled(pettedCat.def.id, bonusFish);
@@ -1657,7 +1859,7 @@ export class ShopHomeView {
                         spawnFloatText(this.fxLayer, `${pettedCat.def.name}心愿达成  ·  鱼干 +${bonusFish}  ·  ${progress}  ${level}`,
                             0, 150, COLORS.cranberry, 24);
                     } else {
-                        AudioManager.instance.playSfx(Math.random() < 0.5 ? 'sfx_purr' : 'sfx_meow');
+                        AudioManager.instance.manor.pet(pettedCat.resting, false);
                         SaveManager.instance.addFish(1);
                         SaveManager.instance.recordPet();
                         const aff = SaveManager.instance.addCatAffection(pettedCat.def.id, 2);
@@ -1670,6 +1872,7 @@ export class ShopHomeView {
                 },
                 cat.zone === 'shop'
             );
+            agent.onMotionSound = sound;
             const oldPos = prevPosMap.get(cat.id);
             if (cat.zone === 'shop') {
                 agent.settleInShop(this.shopMotion);
@@ -1679,6 +1882,9 @@ export class ShopHomeView {
                 }
             } else if (oldPos) {
                 agent.node.setPosition(oldPos.x, oldPos.y, 0);
+            } else if ((cat.zone === 'library' || cat.zone === 'music_room' || cat.zone === 'art_studio' || cat.zone === 'cinema' || cat.zone === 'observatory') && this.isZoneUnlocked(cat.zone)) {
+                const spot = this.arrivalSpot(cat.zone);
+                agent.node.setPosition(spot.x, spot.y, 0);
             } else if (cat.zone === 'flower_shop' && ownedIds.has('furn_birdbath')) {
                 // Keep the arrival pose in the aisle, clear of the basin until the cat hops in.
                 const bath = this.getSafeFurnPos(FURNITURE_LIST.find(f => f.id === 'furn_birdbath')!);
@@ -1711,8 +1917,9 @@ export class ShopHomeView {
             this.clearQuickPopover();
             this.playRugArrival(shield, f);
         } else if (f.zone !== 'shop') {
+            this.activeZone = f.zone;
             // Keep the approaching cat and its destination in the same frame.
-            if (CatAgent.canUseFurniture(f.id)) this.focusZone(f.zone);
+            if (f.zone === 'art_studio' || f.zone === 'cinema' || f.zone === 'observatory' || CatAgent.canUseFurniture(f.id)) this.focusZone(f.zone);
             else this.focusPointInWorld(pos.x, pos.y);
         }
 
@@ -1776,28 +1983,36 @@ export class ShopHomeView {
                 this.refreshCurrency();
                 if (f.zone === 'shop') {
                     this.shopMotion?.furnished(f.id);
+                } else if (f.id === 'furn_fireplace' && unlockedCat === 'cat_owl') {
+                    const spot = this.arrivalSpot('library');
+                    this.catAgents.find(a => a.def.id === unlockedCat)?.welcome(spot.x, spot.y, false, f);
                 } else if (CatAgent.canUseFurniture(f.id)) {
                     const distance = (a: CatAgent) => Math.hypot(a.node.position.x - pos.x, a.node.position.y - pos.y);
                     const nearby = this.catAgents.filter(a => a.def.zone !== 'shop');
-                    nearby.sort((a, b) => Number(b.def.id === unlockedCat) - Number(a.def.id === unlockedCat)
+                    // A level reward can bring these residents home before their furniture is built.
+                    const first = unlockedCat || (f.id === 'furn_rainbow_slide' ? 'cat_golden'
+                        : f.id === 'furn_birdbath' ? 'cat_rose'
+                        : f.id === 'furn_velvet_chair' ? 'cat_melody'
+                        : f.id === 'furn_tatami' || f.id === 'furn_fountain' || f.zone === 'playground' ||
+                            f.zone === 'flower_shop' || f.zone === 'library' || f.zone === 'music_room'
+                            ? f.attractCatId : undefined);
+                    nearby.sort((a, b) => Number(b.def.id === first) - Number(a.def.id === first)
                         || Number(b.def.zone === f.zone) - Number(a.def.zone === f.zone)
                         || distance(a) - distance(b));
                     nearby.some(a => a.noticeFurniture(f, pos));
                 }
 
-                const stIdx = SaveManager.instance.data.furnitureStyleIndex[f.id] || 0;
-                const stName = f.styles[stIdx]?.name || '';
-                const welcomeRug = f.id === 'furn_rug' && unlockedCat;
-                const message = welcomeRug ? '云朵喜欢你选的地毯，决定住下来啦！' : `✨ 「${f.name}·${stName}」建造完工！`;
+                const owned = SaveManager.instance.data.ownedFurniture.length;
+                const message = newlyUnlockedZone ? `${f.name}建好啦 · 第 ${owned} 件`
+                    : `${f.name}建好啦 · ${progressHint(owned)}`;
                 spawnFloatText(this.fxLayer, message, 0, 220, COLORS.textDark, 25);
 
-                if (welcomeRug) {
-                    this.welcomeCat(welcomeRug, f);
-                } else if (unlockedCat) {
+                if (unlockedCat) {
                     const c = CATS.find(x => x.id === unlockedCat);
                     if (c) {
+                        const greet = AudioManager.instance.delayedEffect('cat_mew');
                         tween(this.root).delay(0.55).call(() => {
-                            AudioManager.instance.playSfx('sfx_meow');
+                            greet();
                             spawnFloatText(this.fxLayer, `🐱 新猫咪【${c.name}】搬进庄园啦！`, 0, 150, new Color(220, 96, 62, 255), 24);
                         }).start();
                     }
@@ -1805,12 +2020,12 @@ export class ShopHomeView {
                 if (newlyUnlockedZone) {
                     const zObj = MANOR_ZONES.find(z => z.name === newlyUnlockedZone);
                     tween(this.root).delay(1.15).call(() => {
-                        AudioManager.instance.playSfx('sfx_win');
-                        spawnFloatText(this.fxLayer, `🎉 新区域【${newlyUnlockedZone}】迷雾已解开！`, 0, 80, new Color(188, 72, 138, 255), 25);
+                        spawnFloatText(this.fxLayer, `${newlyUnlockedZone}开放啦 · 可领开业宝箱`, 0, 80, new Color(188, 72, 138, 255), 25);
                         if (zObj) {
                             this.focusZone(zObj.id, true);
                             this.openZoneStoryModal(zObj.id, 0);
                         }
+                        AudioManager.instance.playSfx('sfx_win');
                     }).start();
                 }
             })
@@ -1829,7 +2044,7 @@ export class ShopHomeView {
             }).delay(0.96).call(() => orange.waveOnRug())
                 .delay(0.33).call(() => {
                     cloud.waveOnRug();
-                    AudioManager.instance.playSfx('sfx_meow');
+                    AudioManager.instance.playSfx('cat_chirp', 0.72);
                     const welcome = createSpriteNode(this.fxLayer, HOME_ART + 'mission', 376, 84);
                     onLayout(welcome, () => welcome.setPosition(0, this.openingTop - this.openingHeight * 0.32, 0));
                     createLabel(welcome, '云朵入住啦！', 35, COLORS.textDark, 0, 0, true);
@@ -1878,18 +2093,19 @@ export class ShopHomeView {
         return piece && this.buildGoal(piece);
     }
 
-    private buildGoal(f: FurnitureDef) {
+    private buildGoal(f: FurnitureDef, viewing: ManorZoneId = this.activeZone) {
         const d = SaveManager.instance.data;
         const cat = CATS.find(c => c.id === f.attractCatId && !d.unlockedCats.includes(c.id));
         const zone = MANOR_ZONES.find(z => z.id === f.zone)!;
-        const title = f.zone !== 'shop' ? zone.name + ' · ' + f.name
+        const title = f.zone !== 'shop' || viewing !== 'shop' ? zone.name + ' · ' + f.name
             : f.id === 'furn_plant' ? '为小店添一盆绿植'
             : (f.id === 'furn_rug' ? '铺好地毯' : '建造' + f.name) + (cat ? '，迎接' + cat.name : '');
         const gap = f.cost - d.fish;
         const scale = Math.min(111 / f.width, 77 / f.height);
         return {
             key: f.id, title, icon: f.styles[0].texture, w: f.width * scale, h: f.height * scale,
-            detail: `鱼干 ${d.fish} / ${f.cost}  ·  ${gap > 0 ? '还差 ' + gap : '可建造'}`,
+            detail: f.id === 'furn_rug' ? `鱼干 ${d.fish} / ${f.cost}  ·  ${gap > 0 ? '还差 ' + gap : '可建造'}`
+                : `${gap > 0 ? '还差 ' + gap + ' 鱼干' : f.cost + ' 鱼干可建'} · ${progressHint(d.ownedFurniture.length)}`,
             run: () => this.openQuickRenovateModal(f),
         };
     }
@@ -1900,8 +2116,9 @@ export class ShopHomeView {
 
     private currentGoal() {
         if (this.activeZone === 'shop') return this.needsGoalCard ? this.shopGoal() : undefined;
-        const f = this.nextPiece(this.activeZone);
-        return f && this.buildGoal(f);
+        if (!this.nextPiece(this.activeZone)) return undefined;
+        const { piece } = renovationOptions(SaveManager.instance.data, this.activeZone);
+        return piece && this.buildGoal(piece);
     }
 
     private updateGoal(goal: ReturnType<ShopHomeView['currentGoal']>): void {
@@ -2040,8 +2257,9 @@ export class ShopHomeView {
         };
         const decor = tab('装扮庄园', 'chair', -230, () => this.openFurnitureModal(this.activeZone));
         this.decorBadgeNode = createUINode('DecorDot', decor);
-        this.decorBadgeNode.setPosition(53, 36, 0);
-        drawRoundedPanel(this.decorBadgeNode, 24, 24, 11, COLORS.cranberry, COLORS.white, 2, false);
+        this.decorBadgeNode.setPosition(57, 38, 0);
+        drawRoundedPanel(this.decorBadgeNode, 98, 36, 17, COLORS.cranberry, COLORS.cream, 2, false);
+        this.decorBadgeLabel = createLabel(this.decorBadgeNode, '', 21, COLORS.white, 0, 0, true, 90);
         tab('猫咪乐园', 'cat', 0, () => this.openCatBookModal(0));
         tab('选择关卡', 'flag', 230, () => this.openLevelSelectModal(0));
         const level = getLevelConfig(save.currentLevel);
@@ -2249,12 +2467,17 @@ export class ShopHomeView {
             this.funBadgeNode.active = !!(ready || this.spins);
             this.funBadgeLabel.string = ready && this.spins ? '扭·收' : ready ? '可收' : '可扭';
         }
-        if (this.decorBadgeNode) this.decorBadgeNode.active = FURNITURE_LIST.some(f => this.canBuild(f));
+        if (this.decorBadgeNode && this.decorBadgeLabel) {
+            const { count } = renovationOptions(save);
+            this.decorBadgeNode.active = count > 0;
+            this.decorBadgeLabel.string = `${count}件可选`;
+        }
 
         this.updateZoneTabVisuals();
     }
 
     private closeModals(): void {
+        AudioManager.instance.clearEffects('popup');
         this.modalFrame = null;
         this.modalLayer.destroyAllChildren();
         this.modalLayer.removeAllChildren();
@@ -2265,6 +2488,7 @@ export class ShopHomeView {
         const frame = this.modalFrame;
         if (!frame || frame.closing) return;
         frame.closing = true;
+        AudioManager.instance.clearEffects('popup');
         const shield = createUINode('Closing', frame.mask);
         onLayout(shield, m => ensureUITransform(shield, m.fullW, m.fullH));
         shield.addComponent(BlockInputEvents);
@@ -2295,6 +2519,7 @@ export class ShopHomeView {
         }
         this.closeModals();
 
+        if (!current) AudioManager.instance.playSfx('sfx_paper');
         const mask = createUINode('ModalMask', this.modalLayer);
         drawRoundedPanel(mask, 720, 1280, 0, new Color(40, 28, 20, 160), null, 0, false);
         mask.addComponent(BlockInputEvents);
@@ -2409,11 +2634,15 @@ export class ShopHomeView {
 
         const styleDescLbl = createLabel(panel, `${f.styles[0].name}：${f.styles[0].desc}`, 20, COLORS.textDark, 0, -4, true, 540);
         const attractCat = f.attractCatId ? CATS.find(c => c.id === f.attractCatId) : null;
+        const owned = save.ownedFurniture.length;
+        const milestone = renovationMilestone(owned);
+        const benefit = milestone?.remaining === 1 ? `建好即可开启${milestone.target}`
+            : `建好后 · ${progressHint(owned + 1)}`;
         createLabel(
             panel,
             attractCat && save.unlockedCats.includes(attractCat.id)
                 ? `${attractCat.name} · ${attractCat.breed} 已入住庄园`
-                : attractCat ? `建好后，${attractCat.name} · ${attractCat.breed} 将入住庄园` : '提升繁华度，逐步解锁新区和宝箱',
+                : attractCat ? `建好后，${attractCat.name} · ${attractCat.breed} 将入住庄园` : benefit,
             19,
             new Color(206, 98, 52, 255),
             0,
@@ -2446,6 +2675,10 @@ export class ShopHomeView {
         });
 
         const canAfford = save.fish >= f.cost;
+        const balance = canAfford ? `建好后还剩 ${save.fish - f.cost} 鱼干` : `已有 ${save.fish} / ${f.cost} 鱼干`;
+        const gift = LEVELS.find(l => l.asmr?.rewardFurnitureId === f.id);
+        const note = attractCat ? benefit : gift ? `第 ${gift.id} 关也可免费获得` : '';
+        createLabel(panel, note ? note + ' · ' + balance : balance, 21, COLORS.textMuted, 0, -166, true, 536);
         createCozyButton(
             panel,
             canAfford ? `开始建造 · 消耗 ${f.cost} 鱼干` : `还差 ${f.cost - save.fish} 鱼干 · 去闯关`,
@@ -2526,7 +2759,8 @@ export class ShopHomeView {
         const panel = this.createModalFrame('庄园导览', 654, 940, HOME_ART + 'map');
         const save = SaveManager.instance.data;
 
-        createLabel(panel, '点选区域，查看庄园各处', 22, COLORS.textMuted, 0, 356, false, 580);
+        createLabel(panel, `已有 ${save.ownedFurniture.length} 件家具 · ${progressHint(save.ownedFurniture.length)}`,
+            22, COLORS.textMuted, 0, 356, false, 580);
 
         // Clean 3 cols x 4 rows grid for all 12 rooms!
         MANOR_ZONES.forEach((z, idx) => {
@@ -2662,7 +2896,7 @@ export class ShopHomeView {
         if (!zoneOpen) {
             createLabel(
                 panel,
-                `🔒 ${zDef.name} · 建造家具 ${save.ownedFurniture.length}/${zDef.unlockFurnitureCount} 件解锁`,
+                `${zDef.name} · 任选家具再添 ${zDef.unlockFurnitureCount - save.ownedFurniture.length} 件开放`,
                 24,
                 new Color(214, 96, 56, 255),
                 0,
@@ -2671,14 +2905,20 @@ export class ShopHomeView {
                 600
             );
         } else {
-            const here = this.nextPiece(zoneTab);
-            const next = here || MANOR_ZONES.map(z => this.nextPiece(z.id)).find(Boolean);
-            const pendingCat = zoneTab === 'shop' && !here ? this.shopGoal() : undefined;
-            const goal = pendingCat || (next && this.buildGoal(next));
-            if (goal) {
-                createCozyButton(panel, goal.title + '   ' + goal.detail + '  ›', 600, 66, COLORS.woodSlot, goal.run, 0, 97, 22);
+            const { piece, count } = renovationOptions(save, zoneTab);
+            const pendingCat = zoneTab === 'shop' && !this.nextPiece('shop') ? this.shopGoal() : undefined;
+            if (piece && pendingCat) {
+                createCozyButton(panel, pendingCat.title + ' · ' + pendingCat.detail + '  ›',
+                    600, 66, COLORS.woodSlot, pendingCat.run, 0, 97, 22);
+            } else if (piece) {
+                const goal = this.buildGoal(piece, zoneTab);
+                const cost = count ? `${piece.cost} 鱼干` : `还差 ${piece.cost - save.fish} 鱼干`;
+                const title = `${goal.title} · ${cost}  ›`;
+                createCozyButton(panel, title, 600, 56, COLORS.woodSlot, goal.run, 0, 115, 23);
+                const status = count ? `${count} 件可选` : `已有 ${save.ownedFurniture.length} 件`;
+                createLabel(panel, `${status} · ${progressHint(save.ownedFurniture.length)}`, 21, COLORS.leafInk, 0, 63, true, 580);
             } else {
-                createLabel(panel, '庄园家具已全部建好', 24, COLORS.textMuted, 0, 97);
+                createLabel(panel, '家具已集齐 · 可自由摆设或换造型', 24, COLORS.leafInk, 0, 97, true, 580);
             }
         }
 
@@ -2707,14 +2947,14 @@ export class ShopHomeView {
                         return;
                     }
                     SaveManager.instance.cycleFurnitureStyle(f.id);
-                    AudioManager.instance.playSfx('sfx_hammer');
                     this.focusZone(zoneTab, true);
+                    AudioManager.instance.playSfx('sfx_hammer');
                     this.renderManorWorld(f.id);
                     this.openFurnitureModal(zoneTab);
                 }, 0, -64, 17);
             } else if (!zoneOpen) {
                 createCozyButton(card, `未解锁 · ${f.cost} 鱼干`, 250, 50, new Color(216, 208, 200, 255), () => {
-                    spawnFloatText(this.modalLayer, `先在其他区域建造满 ${zDef.unlockFurnitureCount} 件吧~`, 0, 0, COLORS.textDark, 21);
+                    spawnFloatText(this.modalLayer, `到已开放区域再添 ${zDef.unlockFurnitureCount - save.ownedFurniture.length} 件家具吧`, 0, 0, COLORS.textDark, 21);
                 }, 0, -64, 17);
             } else {
                 const canAfford = save.fish >= f.cost;
@@ -2902,10 +3142,10 @@ export class ShopHomeView {
                     const color = active ? COLORS.mint : owned ? COLORS.pink : save.fish >= st.cost ? COLORS.gold : COLORS.oat;
                     createCozyButton(card, text, 164, 46, color, () => {
                         if (SaveManager.instance.buyOrEquipRoomFinish(selectedZone, kind, st.id)) {
-                            AudioManager.instance.playSfx('sfx_hammer');
                             this.refreshCurrency();
                             this.renderManorWorld();
                             this.focusZone(selectedZone, true);
+                            AudioManager.instance.playSfx('sfx_hammer');
                             this.openWardrobeThemeModal('finish', selectedCatIdx, selectedZone);
                         } else {
                             spawnFloatText(this.modalLayer, `小鱼干不够翻新${section}喵~`, 0, 0, COLORS.textDark, 21);

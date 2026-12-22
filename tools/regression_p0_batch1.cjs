@@ -21,12 +21,15 @@ function node(name) {
         setPosition(x, y, z) { this.position = new Vec(x, y, z); },
         setScale(x, y, z) { this.scale = new Vec(x, y, z); },
         getComponentInChildren() { return { node: node('label') }; },
-        addComponent() { return { node: this, clear: noop, fill: noop, roundRect: noop, stroke: noop, moveTo: noop, lineTo: noop }; },
+        getComponent: () => null,
+        addComponent() { return { node: this, clear: noop, fill: noop, roundRect: noop, stroke: noop, moveTo: noop, lineTo: noop, ellipse: noop, circle: noop }; },
     };
 }
 function tween(target) {
     const steps = [];
     return {
+        delay() { return this; },
+        repeatForever() { return this; },
         to(_, values) { steps.push(() => Object.assign(target, values)); return this; },
         call(fn) { steps.push(fn); return this; },
         start() {
@@ -49,11 +52,12 @@ const engine = {
         setItem(k, v) { this.items.set(k, v); } } },
 };
 const modules = {
-    cc: engine, AudioManager: { AudioManager: { instance: { playSfx: noop } } },
+    cc: engine, AudioManager: { AudioManager: { instance: { playSfx: noop, playMatchCombo: noop } } },
+    AssetManager: { AssetManager: { loadSpriteFrame: noop } },
     UIHelper: {
         COLORS: {}, createUINode: node, createLabel: (_, string) => ({ string }),
         createCozyButton(_, title, w, h, color, action) { buttons.set(title, action); return node(title); },
-        pin: noop, gestureDistance: px => px * 2, drawRoundedPanel: noop, drawPaperPanel: noop, createLevelHeading: noop,
+        pin: noop, gestureDistance: px => px * 2, drawRoundedPanel: n => n.addComponent(), drawPaperPanel: noop, createLevelHeading: noop,
         createSpriteNode: (_, texture) => node(texture), ensureUITransform: noop, createGuideHand: () => null,
         spawnSparkles: noop, spawnFloatText: noop,
     },
@@ -94,7 +98,9 @@ function checkBoard(game) {
         assert.deepEqual(p.node.scale, new Vec(scale, scale, 1));
         if (p.placed) {
             assert(game.canPlace(p, p.gridCol, p.gridRow));
-            assert.deepEqual(game.computeGridSnap(p, x, y), { col: p.gridCol, row: p.gridRow });
+            const snap = game.computeGridSnap(p, x, y);
+            // A drag just above the top row can round to -0, the same grid cell as 0.
+            assert(snap && snap.col === p.gridCol && snap.row === p.gridRow);
         } else {
             assert.deepEqual([x, y, p.gridCol, p.gridRow], [p.trayX, p.trayY, -1, -1]);
         }
@@ -320,12 +326,227 @@ outer: for (let a = 0; a < 25; a++) {
 assert.equal(cases, 31);
 console.log('PASS level 13 original layout + 30 distinct conflicts, repeated input, undo and reset');
 
+// Reproduce a front row with all but one working space filled after layer promotion.
+// Run the real tape, cabinet and mystery placement on that layout.
+class TightOpening extends ShelfSortGame {
+    breakPreMatchesAllLayers() {
+        for (const s of this.slots) s.layers[0] = ['milk', 'jam_jar', 'milk'];
+        this.slots[this.cfg.cols].layers[0][1] = null;
+    }
+}
+const daily = ['2026-12-18', '2026-12-19', '2026-12-20'].map(config.getDailyChallengeLevel).find(l => l.shelf);
+assert(daily);
+for (const level of config.LEVELS.filter(l => l.shelf?.hasLockedCabinet)) {
+    const g = new TightOpening(node('parent'), level, {});
+    const open = g.slots[g.cfg.cols];
+    assert.equal(g.dropIndex(open, open.x), 1, 'last opening in level ' + level.id);
+    const locks = g.slots.filter(s => s.lockCount);
+    assert.equal(locks.length, 1);
+    assert(locks[0].index >= g.cfg.cols && !locks[0].taped && locks[0].lockCount === 2);
+    assert(!locks[0].mysteryMask.some(Boolean));
+}
+for (const level of [daily, config.getLevelConfig(62)]) {
+    const g = new TightOpening(node('parent'), level, {});
+    assert.equal(g.slots[g.cfg.cols].lockCount, 2, 'unchanged daily/endless cabinet');
+}
+const fixedShelf = id => config.getLevelConfig(id).shelf;
+assert.equal(fixedShelf(5).timeLimit, 170);
+assert.equal(config.LEVELS.find(l => l.shelf?.hasCatPaw).id, 10);
+assert(fixedShelf(9).hasTape && fixedShelf(9).hasMystery && fixedShelf(9).hasLockedCabinet);
+const rush12 = config.getLevelConfig(12).orderRush;
+assert.deepEqual([rush12.targetOrders, rush12.timeLimit, rush12.maxIngredientsPerOrder], [9, 65, 3]);
+{
+    const g = new ShelfSortGame(node('parent'), config.getLevelConfig(14), {});
+    assert(!g.cfg.hasTape && !g.cfg.hasCatPaw && g.cfg.hasLockedCabinet && g.cfg.hasConveyor);
+    assert(g.slots.slice(0, 3).every(s => !g.blocked(s)));
+    buttons.get('直接开局（不选祝福）')();
+    const first = g.slots[0].layers;
+    g.update(6.8);
+    assert(g.conveyorWarning.active);
+    g.update(2);
+    assert.equal(g.slots[1].layers, first);
+}
+console.log('PASS fixed openings, daily/endless isolation, early timers, first paw and first conveyor');
+
+// 6C-2: separate conveyor practice from stationary tape/paw play before the finale.
+assert.equal(fixedShelf(16).timeLimit, 190);
+assert(fixedShelf(29).hasConveyor && fixedShelf(29).hasLockedCabinet && fixedShelf(29).hasTape && fixedShelf(29).hasCatPaw);
+for (const id of [22, 27]) {
+    const g = new ShelfSortGame(node('parent'), config.getLevelConfig(id), {});
+    assert(g.cfg.hasMystery && g.cfg.hasOrders);
+    assert.equal(g.cfg.hasConveyor, id === 22);
+    assert.equal(g.cfg.hasCatPaw, id === 27);
+    assert.equal(g.slots.some(s => s.taped), id === 27);
+    buttons.get('直接开局（不选祝福）')();
+    const first = g.slots[0].layers;
+    g.update(6.8);
+    if (id === 22) assert(g.conveyorWarning.active);
+    g.update(2);
+    assert.equal(g.slots[id === 22 ? 1 : 0].layers, first);
+}
+{
+    const { mobileLayout } = load('ui/MobileLayout');
+    const { gestureDistance, createGuideHand } = modules.UIHelper;
+    for (const [windowWidth, windowHeight] of [[360, 640], [393, 852]]) {
+        const { hit } = mobileLayout({ windowWidth, windowHeight });
+        modules.UIHelper.gestureDistance = px => px * hit / 44;
+        let hand;
+        modules.UIHelper.createGuideHand = (_, sx, sy, x, y) => { hand = { sx, sy, x, y }; return null; };
+        const firstCols = new Map([[28, 2], [33, 0], [38, 2], [43, 4], [53, 1]]);
+        for (const { id } of levels) {
+            hand = null;
+            const g = packing(id);
+            g.toLocal = e => new Vec(e.x, e.y);
+            const piece = g.pieces[0];
+            const end = pointer(g, hand.x, hand.y);
+            g.onTouchStart(pointer(g, hand.sx, hand.sy));
+            g.onTouchMove(end);
+            g.onTouchEnd(end);
+            settle();
+            assert(piece.placed, 'guide landing ' + id);
+            if (firstCols.has(id)) assert(piece.gridRow === 0 && piece.gridCol === firstCols.get(id), 'guide cell ' + id);
+            checkBoard(g);
+            assert(g.solveBoard(true), 'guide must allow completion without undo in level ' + id);
+            save.data.props.shuffle = g.pieces.length - 1;
+            for (let i = 1; i < g.pieces.length; i++) hint(g);
+            assert(g.inSealCeremony && g.placedHistory[0] === piece);
+        }
+    }
+    Object.assign(modules.UIHelper, { gestureDistance, createGuideHand });
+}
+console.log('PASS midgame shelf pacing and all 12 packing guides through sealing on both layouts');
+
+// 6C-3: bookshop keeps taped mystery goods, music room keeps the lock without tape.
+for (const id of [39, 44]) {
+    const g = new ShelfSortGame(node('parent'), config.getLevelConfig(id), {});
+    assert(g.cfg.hasConveyor && g.cfg.hasCatPaw && g.cfg.hasOrders && g.cfg.hasGoldenItems);
+    assert.equal(g.slots.some(s => s.taped), id === 39);
+    assert.equal(g.slots.some(s => s.mysteryMask.some(Boolean)), id === 39);
+    assert.equal(g.slots.some(s => s.lockCount === 2), id === 44);
+    if (id === 44) {
+        buttons.get('直接开局（不选祝福）')();
+        const first = g.slots[0].layers;
+        g.update(6.8);
+        assert(g.conveyorWarning.active);
+        g.update(2);
+        assert.equal(g.slots[1].layers, first);
+    }
+}
+console.log('PASS distinct bookshop and music room conveyor openings');
+
+// 6C-4: only the cabinet differs between the two 30-group stationary shelves.
+assert.deepEqual(fixedShelf(51), { ...fixedShelf(46), hasLockedCabinet: false });
+for (const id of [46, 51, 54, 56, 59]) {
+    const g = new ShelfSortGame(node('parent'), config.getLevelConfig(id), {});
+    assert.equal(g.slots.some(s => s.lockCount === 2), id !== 51);
+    assert.equal(g.cfg.hasConveyor, id === 54 || id === 59);
+    assert(g.cfg.hasCatPaw && g.slots.some(s => s.taped));
+}
+console.log('PASS late shelf cabinets and conveyors');
+
+// Each row covers the three shelf levels in a six-level round.
+const shelfCycle = [
+    [61, 14, 'tape mystery lock'], [62, 15, 'tape paw lock'], [64, 13, 'conveyor mystery'],
+    [67, 16, 'tape paw'], [68, 13, 'tape paw lock'], [70, 15, 'paw lock'],
+    [73, 14, 'conveyor mystery'], [74, 15, 'tape paw'], [76, 13, 'paw lock'],
+    [79, 16, 'tape paw lock'], [80, 13, 'tape paw'], [82, 15, 'conveyor mystery'],
+];
+const variants = new Set();
+for (let id = 61; id <= 1140; id++) {
+    const level = config.getLevelConfig(id);
+    const expected = shelfCycle.find(([first]) => first === 61 + (id - 61) % 24);
+    assert.equal(level.mode === 'shelf', !!expected, 'shelf cadence ' + id);
+    if (!expected) continue;
+    const [, itemTypes, flags] = expected;
+    assert.deepEqual(level.shelf, {
+        rows: 4, cols: 3, layers: 3, timeLimit: 200, itemTypes, triplesPerType: 2,
+        hasOrders: true, hasGoldenItems: true, hasTape: flags.includes('tape'),
+        hasCatPaw: flags.includes('paw'), hasLockedCabinet: flags.includes('lock'),
+        hasConveyor: flags.includes('conveyor'), hasMystery: flags.includes('mystery'),
+    }, 'shelf configuration ' + id);
+    assert.equal(level.rewardFish, 125 + Math.min(35, Math.floor((id - 60) / 3)));
+    assert.deepEqual(config.getLevelConfig(id), level);
+    variants.add(JSON.stringify(level.shelf));
+}
+assert.equal(variants.size, 12);
+console.log('PASS 540 endless shelves: 12 configurations, stable retries, cadence and rewards');
+
+// Exercise the generated boards before stubbing board creation for the timer-only suite.
+for (const [id, itemTypes] of shelfCycle) {
+    const g = new ShelfSortGame(node('parent'), config.getLevelConfig(id), {});
+    assert.equal(g.remainingTriples, itemTypes * 2);
+    assert.equal(g.slots.length, 12);
+    assert(g.currentOrderItem && g.goldenItemIds.size === 1);
+    assert.equal(g.slots.some(s => s.taped), g.cfg.hasTape);
+    assert.equal(g.slots.some(s => s.lockCount === 2), g.cfg.hasLockedCabinet);
+    assert.equal(g.slots.some(s => s.mysteryMask.some(Boolean)), g.cfg.hasMystery);
+    assert.equal(!!g.conveyorWarning, g.cfg.hasConveyor);
+    if (id === 80) {
+        save.data.winStreak = 3;
+        g.applySelectedBuff({ id: 'extra_time', name: 'extra time' });
+        settle();
+        assert.equal(g.timeLeft, 235);
+        assert.equal(g.remainingTriples, itemTypes * 2 - 2);
+        save.data.winStreak = 0;
+        continue;
+    }
+    buttons.get('直接开局（不选祝福）')();
+    if (id === 79) {
+        const tape = g.slots.find(s => s.taped);
+        g.tapObstacle(tape);
+        assert(!tape.taped);
+        g.spawnCatPawMischief();
+        const paw = g.slots.find(s => s.pawBlocked);
+        g.tapObstacle(paw);
+        assert(!paw.pawBlocked);
+        const lock = g.slots.find(s => s.lockCount);
+        g.useMagnet();
+        assert.equal(lock.lockCount, 1);
+        g.update(0.3);
+        g.useMagnet();
+        assert.equal(lock.lockCount, 0);
+    }
+    if (!g.cfg.hasConveyor) continue;
+    // Control just the top fronts so the same drag and mystery location work on any shuffle.
+    const [src, dst, last] = g.slots;
+    src.layers[0] = ['milk', 'jam_jar', 'milk'];
+    src.mysteryMask = [true, false, false];
+    dst.layers[0] = ['milk', null, 'milk'];
+    dst.mysteryMask = [false, false, false];
+    last.layers[0] = ['jam_jar', 'milk', 'milk'];
+    last.mysteryMask = [false, false, false];
+    g.uiPosToLocal = e => new Vec(e.x, e.y);
+    const from = pointer(g, src.x, src.y), to = pointer(g, dst.x, dst.y);
+    const before = g.captureSnapshot();
+    g.update(6.7);
+    assert(!g.conveyorWarning.active);
+    g.update(0.1);
+    assert(g.conveyorWarning.active);
+    g.onTouchStart(from);
+    g.onTouchMove(to);
+    assert(g.draggingNode);
+    g.update(3);
+    assert.deepEqual(g.captureSnapshot(), before);
+    assert.equal(g.conveyorTimer, 6.8);
+    g.onTouchEnd(to);
+    assert.equal(dst.layers[0][1], 'jam_jar');
+    g.useUndo();
+    assert.deepEqual(g.captureSnapshot(), before);
+    g.executeMove(last.index, 0, dst.index, 1);
+    assert.equal(g.history.length, 1);
+    const ready = g.captureSnapshot();
+    g.update(2);
+    assert(!g.conveyorWarning.active && !g.history.length && !g.press && !g.draggingNode);
+    const after = g.captureSnapshot();
+    assert.deepEqual(after.slots.slice(0, 3), [ready.slots[2], ready.slots[0], ready.slots[1]]);
+    assert.deepEqual(after.slots.slice(3), ready.slots.slice(3));
+}
+console.log('PASS generated shelves: obstacles, streak, props, warning, drag pause, undo and mystery rotation');
+
 const shelf = ShelfSortGame.prototype;
 for (const fn of ['generateAndBuildBoard','spawnTutorialHand','bindGlobalTouch','applyWinStreakOpeningBoost',
     'checkWinOrDeadlock','updateFeverBar']) shelf[fn] = noop;
-const daily = ['2026-12-18', '2026-12-19', '2026-12-20'].map(config.getDailyChallengeLevel).find(l => l.shelf);
-assert(daily);
-const shelves = [...config.LEVELS.filter(l => l.shelf), daily, config.getLevelConfig(61)];
+const shelves = [...config.LEVELS.filter(l => l.shelf), daily, ...shelfCycle.map(([id]) => config.getLevelConfig(id))];
 for (const level of shelves) {
     const game = new ShelfSortGame(node('parent'), level, { onLose: noop });
     if (!level.shelf.timeLimit) {

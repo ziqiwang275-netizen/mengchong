@@ -3,12 +3,13 @@ CozyCatTidy v7.0 Comprehensive Automated Verification Suite:
 1. Asset integrity: bg_manor_v7.png, all 60 furniture x 3 styles = 180 PNGs, all 20 cats.
 2. Geometry integrity: all 60 furniture & 20 cats sit cleanly inside their 4x3 zone rooms.
 3. Level integrity: all 60 handcrafted levels (ids 1..60), all 12 Packing puzzles exact-cover solvable.
-4. Economy balance simulation across all 12 zones (verified smooth curve ~1.2..4.8 lvls/piece).
+4. Economy regression using the current GameConfig and SaveManager in memory.
 5. Cocos 3.8.8 static redlines: zero bare `new Node(` outside UIHelper.ts.
 """
 import os
 import re
 import json
+import subprocess
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "CozyCatTidy"))
 ASSETS = os.path.join(ROOT, "assets", "resources")
@@ -41,10 +42,8 @@ furn_matches = re.findall(
 )
 assert len(furn_matches) == 60, f"Expected 60 furniture, found {len(furn_matches)}"
 missing_furn_png = []
-zone_costs = {zid: [] for zid in zones}
 for fid, fname, zid, w, h, cost, dx, dy in furn_matches:
-    cost, dx, dy = int(cost), int(dx), int(dy)
-    zone_costs[zid].append(cost)
+    dx, dy = int(dx), int(dy)
     z = zones[zid]
     if abs(dx - z["cx"]) > 300 or abs(dy - z["cy"]) > 380:
         errors.append(f"Furniture {fid} ({dx},{dy}) out of bounds for zone {zid} ({z['cx']},{z['cy']})")
@@ -138,24 +137,10 @@ for lid, body in pack_blocks:
     assert ok, f"Packing level {lid} is UNSOLVABLE!"
 print(f"[PASS] All 12 Packing puzzles mathematically proven 100% exact-cover solvable!")
 
-# 7. Economy Balance Simulation across all 12 zones
-lvl_rewards = {int(h[0]): int(h[3]) for h in lvl_headers}
-print("\n=== 12-ZONE ECONOMY BALANCE REPORT ===")
-print(f"{'Zone':<13} | {'ZoneSum':>7} | {'Mult':>5} | {'BaseLvl':>7} | {'Eff/Lvl':>7} | {'Lvls/Pc':>7}")
-zone_order = [z[0] for z in zone_blocks]
-for z_idx, zid in enumerate(zone_order):
-    paid = [c for c in zone_costs[zid] if c > 0]
-    z_sum = sum(paid)
-    mult = 1.0 + z_idx * 0.20
-    # Representative 5-level band for this zone (Z1=L1..5, Z12=L56..60)
-    l_start = z_idx * 5 + 1
-    avg_base = sum(lvl_rewards[l] for l in range(l_start, l_start + 5)) / 5.0
-    # Average effective fish per level: base*(mult + 0.18 avg streak) + 32 in-level bonus + 28 garden/chest/task amortized
-    eff_per_lvl = avg_base * (mult + 0.18) + 32 + 28
-    lvls_per_pc = (z_sum / len(paid)) / eff_per_lvl
-    print(f"{zid:<13} | {z_sum:>7} | {mult:>4.2f}x | {avg_base:>7.1f} | {eff_per_lvl:>7.1f} | {lvls_per_pc:>7.2f}")
-    if not (0.9 <= lvls_per_pc <= 5.5):
-        errors.append(f"Economy out of balance in {zid}: {lvls_per_pc:.2f} lvls/piece")
+# 7. Exercise every economy profile. Run the Node script directly for 300-seed distributions.
+economy = os.path.join(os.path.dirname(__file__), "regression_economy.cjs")
+print("\n=== 12-ZONE ECONOMY REGRESSION ===", flush=True)
+subprocess.run(["node", economy, "--quick"], check=True)
 
 # 8. Static Cocos 3.8.8 Redlines check (no bare `new Node(` outside UIHelper.ts)
 for root_dir, _, files in os.walk(SCRIPTS):

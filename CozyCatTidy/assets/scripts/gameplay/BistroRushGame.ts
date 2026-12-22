@@ -60,6 +60,11 @@ export class BistroRushGame {
     private readonly teaService: boolean;
     private readonly fairService: boolean;
     private readonly roseService: boolean;
+    private readonly studioService: boolean;
+    private readonly cinemaService: boolean;
+    private readonly observatoryService: boolean;
+    private readonly musicService: boolean;
+    private readonly libraryService: boolean;
     private cfg: OrderRushLevelConfig;
     private cbs: GameplayCallbacks;
 
@@ -90,6 +95,11 @@ export class BistroRushGame {
     private progressLabel: Label | null = null;
     private feverFillGfx: Graphics | null = null;
     private get counterTitle(): string {
+        if (this.observatoryService) return '观星阁楼 · 银河夜茶会';
+        if (this.cinemaService) return '星空影院 · 首映夜零食吧';
+        if (this.studioService) return '奶油画室 · 画展开幕茶歇';
+        if (this.musicService) return '音乐琴房 · 午后独奏茶会';
+        if (this.libraryService) return '魔法书屋 · 夜读咖啡吧';
         if (this.roseService) return '鲜花暖房 · 玫瑰茶室';
         return this.illustrated ? this.cfg.themeLabel.split(' · ')[0] : this.cfg.themeLabel;
     }
@@ -111,6 +121,11 @@ export class BistroRushGame {
         this.teaService = service === 'tea';
         this.fairService = service === 'fair';
         this.roseService = service === 'rose';
+        this.studioService = service === 'studio';
+        this.cinemaService = service === 'cinema';
+        this.observatoryService = service === 'observatory';
+        this.musicService = service === 'music';
+        this.libraryService = service === 'library';
         this.cfg = level.orderRush!;
         this.cbs = cbs;
         this.timeLeft = this.cfg.timeLimit;
@@ -271,9 +286,9 @@ export class BistroRushGame {
         // Warm chapter-themed bistro backdrop shelf
         const theme = getChapterTheme(this.level.id);
         const woodCol = new Color();
-        Color.fromHEX(woodCol, this.roseService ? '#96AD83' : this.fairService ? '#79B3AD' : this.teaService ? '#C87A61' : theme.cabinetHex);
+        Color.fromHEX(woodCol, this.observatoryService ? '#665694' : this.cinemaService ? '#AE4B48' : this.studioService ? '#C69257' : this.musicService ? '#AE7455' : this.libraryService ? '#986441' : this.roseService ? '#96AD83' : this.fairService ? '#79B3AD' : this.teaService ? '#C87A61' : theme.cabinetHex);
         const slotCol = new Color();
-        Color.fromHEX(slotCol, this.roseService ? '#F7D8C9' : this.fairService ? '#DAEAE1' : this.teaService ? '#FFE1C7' : theme.slotBgHex);
+        Color.fromHEX(slotCol, this.observatoryService ? '#B9DEDF' : this.cinemaService ? '#F6D9A1' : this.studioService ? '#ACCAB0' : this.musicService ? '#ADC8D8' : this.libraryService ? '#A5B89C' : this.roseService ? '#F7D8C9' : this.fairService ? '#DAEAE1' : this.teaService ? '#FFE1C7' : theme.slotBgHex);
 
         const counterBg = createUINode('CounterBackdrop', this.boardLayer);
         counterBg.setPosition(0, 205, 0);
@@ -287,7 +302,22 @@ export class BistroRushGame {
             card.setPosition(xs[i], 205, 0);
             drawRoundedPanel(card, 198, 326, 22, COLORS.cream, COLORS.outline, 3.5, true);
 
-            if (this.roseService) {
+            if (this.observatoryService) {
+                createSpriteNode(card, 'textures/a6/observatory/yarn_ball', 43, 43, -71, 97);
+                createSpriteNode(card, 'textures/a6/observatory/bell', 40, 40, 71, 97);
+            } else if (this.cinemaService) {
+                createSpriteNode(card, 'textures/a6/cinema/book', 43, 43, -71, 97);
+                createSpriteNode(card, 'textures/a6/cinema/bell', 40, 40, 71, 97);
+            } else if (this.studioService) {
+                createSpriteNode(card, 'textures/a6/studio/gift_box', 43, 43, -71, 97);
+                createSpriteNode(card, 'textures/a6/studio/yarn_ball', 40, 40, 71, 97);
+            } else if (this.musicService) {
+                createSpriteNode(card, 'textures/a6/music/clef', 40, 40, -71, 97);
+                createSpriteNode(card, 'textures/a6/music/book', 40, 40, 71, 97);
+            } else if (this.libraryService) {
+                createSpriteNode(card, 'textures/a6/library/book', 43, 43, -71, 97);
+                createSpriteNode(card, 'textures/a6/library/quill', 42, 42, 71, 97);
+            } else if (this.roseService) {
                 for (const side of [-1, 1]) {
                     const bud = createSpriteNode(card, 'textures/a6/rose', 42, 42, 71 * side, 97);
                     bud.angle = -side * 24;
@@ -326,7 +356,10 @@ export class BistroRushGame {
         drawPaperPanel(trayPanel, 676, 154);
 
         if (this.illustrated) {
-            const bell = this.roseService ? 'textures/a6/coffee_pot'
+            const bell = this.observatoryService ? 'textures/a6/observatory/paw_cup'
+                : this.cinemaService ? 'textures/a6/cinema/yarn_ball'
+                : this.studioService ? 'textures/a6/studio/gift_box'
+                : this.musicService ? 'textures/a6/music/clef' : this.libraryService ? 'textures/a6/library/bell' : this.roseService ? 'textures/a6/coffee_pot'
                 : this.fairService ? 'textures/a5/ding' : this.teaService ? 'textures/a5/chime' : 'textures/a2/bell';
             createSpriteNode(trayPanel, bell, 59, this.teaService ? 53 : 59, -299, 38);
             this.trayMessage = createLabel(trayPanel, '凑齐自动上菜 · 点盘中食材退回', 24, COLORS.textDark, 14, 51, true, 552);
@@ -525,7 +558,7 @@ export class BistroRushGame {
             slotBg.setPosition(sx, 0, 0);
             drawRoundedPanel(slotBg, 98, 86, 18, COLORS.woodSlot, COLORS.outline, 2.5, false);
             touchTarget(slotBg, 98, 86);
-            if (this.fairService || this.roseService) createSpriteNode(slotBg, 'textures/a5/saucer', 96, 61, 0, -7);
+            if (this.fairService || this.roseService || this.libraryService || this.musicService || this.studioService || this.cinemaService || this.observatoryService) createSpriteNode(slotBg, 'textures/a5/saucer', 96, 61, 0, -7);
             else if (this.illustrated) createSpriteNode(slotBg, this.teaService ? 'textures/a5/lacquer' : 'textures/a2/cubby', 100, 86);
 
             const id = this.trayItems[i];

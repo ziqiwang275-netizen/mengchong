@@ -1,4 +1,4 @@
-import { Color, Graphics, Mask, Node, Sprite, SpriteFrame, Tween, tween, Vec2, Vec3 } from 'cc';
+import { Color, Graphics, Mask, Node, Sprite, SpriteFrame, Tween, tween, UIOpacity, Vec2, Vec3 } from 'cc';
 import type { ShopMotion } from '../ui/ShopMotion';
 import { AssetManager } from '../core/AssetManager';
 import { CAT_HATS, FURNITURE_LIST, MANOR_ZONES } from '../core/GameConfig';
@@ -15,18 +15,71 @@ import {
 } from '../ui/UIHelper';
 
 type CatState = 'walk' | 'sit' | 'nap' | 'happy' | 'interact';
-type InteractMode = 'perch' | 'soak' | 'swing' | 'lounge' | 'slide';
+type InteractMode = 'perch' | 'soak' | 'swing' | 'lounge' | 'slide' | 'paint' | 'sniff' | 'gaze' | 'counter' | 'fish' | 'flowers' | 'reading';
 
-type Pose = 'drape' | 'sit' | 'happy' | 'nap' | 'step_a' | 'step_b' | 'jump';
+type Pose = 'drape' | 'sit' | 'happy' | 'nap' | 'step_a' | 'step_b' | 'jump' | 'paint' | 'sniff' | 'watch' | 'rest' | 'gaze' | 'dream'
+    | 'peek' | 'bliss' | 'aroma' | 'loaf' | 'follow' | 'reach' | 'listen' | 'doze'
+    | 'koi' | 'dip' | 'sky' | 'nest' | 'soothe' | 'sigh' | 'milk' | 'belly'
+    | 'scout' | 'pounce' | 'ride' | 'snooze' | 'bloom' | 'catchPetal' | 'hearth' | 'read' | 'keys' | 'listenIn';
+
+const RESTING: Pose[] = ['nap', 'doze', 'belly', 'snooze', 'hearth', 'nest', 'rest', 'dream', 'loaf', 'listenIn'];
+const POSE_SOUND: Partial<Record<Pose, string>> = {
+    dip: 'room_ripple', reach: 'room_coffee', bliss: 'cat_mew', aroma: 'cat_breath',
+    keys: 'room_keys', catchPetal: 'room_leaves', sigh: 'cat_breath', milk: 'room_cup',
+    scout: 'cat_paws', ride: 'room_horse', gaze: 'room_brass', sniff: 'room_leaves',
+    dream: 'cat_rumble', hearth: 'cat_purr', listenIn: 'cat_cloth', watch: 'cat_cloth',
+};
+
+const RESIDENT_POSES: Partial<Record<Pose, string>> = {
+    peek: 'cat_caramel', bliss: 'cat_caramel', aroma: 'cat_matcha', loaf: 'cat_matcha',
+    follow: 'cat_latte', reach: 'cat_latte', listen: 'cat_tuxedo', doze: 'cat_tuxedo',
+    koi: 'cat_tabby', dip: 'cat_tabby', sky: 'cat_starlight', nest: 'cat_starlight',
+    soothe: 'cat_sakura', sigh: 'cat_sakura', milk: 'cat_shiba_cat', belly: 'cat_shiba_cat',
+    scout: 'cat_golden', pounce: 'cat_golden', ride: 'cat_mint', snooze: 'cat_mint',
+    bloom: 'cat_rose', catchPetal: 'cat_rose', hearth: 'cat_owl', read: 'cat_owl',
+    keys: 'cat_melody', listenIn: 'cat_melody',
+};
 
 // In the 120-unit portrait, positive Y points up. Hat and glasses follow different landmarks.
-const FIT: Record<Pose, { brow: number[]; eyes: number[] }> = {
+const FIT: Record<Pose, { brow: number[]; eyes: number[]; tilt?: number }> = {
     sit:    { brow: [-2, 46, 63], eyes: [-2, 11, 74] },
     happy:  { brow: [0, 46, 63], eyes: [0, 14, 74] },
     drape:  { brow: [-8, 29, 57], eyes: [-2, 2, 60] },
     nap:    { brow: [-20, 20, 56], eyes: [-20, -6, 62] },
     step_a: { brow: [16, 34, 51], eyes: [25, 8, 55] },
     step_b: { brow: [16, 34, 51], eyes: [25, 8, 55] },
+    paint:  { brow: [7, 41, 58], eyes: [17, 25, 65] },
+    gaze:   { brow: [9, 46, 57], eyes: [24, 29, 56] },
+    dream:  { brow: [-15, 6, 59], eyes: [-13, -17, 62] },
+    watch:  { brow: [-6, 46, 60], eyes: [-6, 24, 66] },
+    rest:   { brow: [-14, 13, 59], eyes: [-18, -9, 62] },
+    sniff:  { brow: [20, 33, 52], eyes: [31, 12, 50] },
+    peek:   { brow: [8, 46, 51], eyes: [21, 22, 54] },
+    bliss:  { brow: [5, 46, 51], eyes: [18, 28, 55] },
+    aroma:  { brow: [2, 46, 53], eyes: [20, 30, 54] },
+    loaf:   { brow: [10, 14, 60], eyes: [31, -16, 59] },
+    follow: { brow: [6, 44, 55], eyes: [20, 20, 57] },
+    reach:  { brow: [-7, 45, 50], eyes: [7, 25, 52] },
+    listen: { brow: [9, 31, 59], eyes: [29, 5, 61] },
+    doze:   { brow: [15, 6, 58], eyes: [30, -24, 60] },
+    koi:    { brow: [23, 39, 55], eyes: [31, -2, 57], tilt: -12 },
+    dip:    { brow: [22, 21, 52], eyes: [31, -17, 55], tilt: -8 },
+    sky:    { brow: [0, 44, 54], eyes: [-8, 22, 56], tilt: -22 },
+    nest:   { brow: [-22, 4, 51], eyes: [-12, -26, 53], tilt: 25 },
+    soothe: { brow: [-5, 51, 64], eyes: [-4, 20, 72], tilt: 0 },
+    sigh:   { brow: [-8, 41, 60], eyes: [6, 21, 65], tilt: 18 },
+    milk:   { brow: [-5, 44, 56], eyes: [-5, 14, 65], tilt: 0 },
+    belly:  { brow: [-27, 27, 53], eyes: [-10, 8, 59], tilt: 22 },
+    scout:  { brow: [5, 42, 58], eyes: [12, 7, 60], tilt: -16 },
+    pounce: { brow: [18, 6, 52], eyes: [32, -24, 55], tilt: 2 },
+    ride:   { brow: [-4, 41, 56], eyes: [5, 15, 61], tilt: 24 },
+    snooze: { brow: [-24, 4, 57], eyes: [-15, -29, 60], tilt: 15 },
+    bloom:  { brow: [4, 45, 53], eyes: [26, 26, 55], tilt: 19 },
+    catchPetal: { brow: [-5, 44, 56], eyes: [12, 23, 59], tilt: 20 },
+    hearth: { brow: [-24, 4, 58], eyes: [-5, -26, 62], tilt: 17 },
+    read:   { brow: [17, 43, 54], eyes: [23, 6, 58], tilt: 0 },
+    keys:   { brow: [-2, 43, 57], eyes: [-1, 7, 65], tilt: 0 },
+    listenIn: { brow: [-10, 39, 61], eyes: [3, 9, 68], tilt: 22 },
     jump:   { brow: [0, 46, 56], eyes: [0, 18, 66] },
 };
 
@@ -36,6 +89,7 @@ export function fitCatHat(hat: Node, hatId: string, catId: string, pose: Pose, s
     const scale = size / 120;
     const shift = pose === 'jump' && (catId === 'cat_calico' || catId === 'cat_blue') ? -6 : 0;
     const dy = glasses ? 0 : (CAT_HATS.find(h => h.id === hatId)?.offsetY ?? 46) - 46;
+    hat.angle = FIT[pose].tilt ?? (RESIDENT_POSES[pose] ? (glasses ? 21 : 10) : 0);
     hat.setPosition((x + shift) * scale, (y + dy) * scale, 0);
     ensureUITransform(hat, width * scale, width * scale * 150 / 216);
 }
@@ -80,15 +134,20 @@ interface FurnitureInteractSpec {
     dy: number;
     mode: InteractMode;
     bubble: string;
+    resident?: string;
 }
 
 const INTERACTIVE_FURNITURE: Record<string, FurnitureInteractSpec> = {
     furn_cat_tree: { dx: 0, dy: 72, surface: 87, mode: 'perch', bubble: '✨ 居高临下喵!' },
     furn_ferris_tower: { dx: 0, dy: 66, surface: 99, mode: 'perch', bubble: '🎡 摩天轮最高处!' },
+    furn_fountain: { dx: 87, dy: 14, surface: -17, mode: 'fish', resident: 'cat_tabby', bubble: '小鱼又游回来啦！' },
     furn_onsen_pool: { dx: -4, dy: 8, surface: -24, mode: 'soak', bubble: '♨️ 泡温泉好暖~' },
     furn_wooden_tub: { dx: 0, dy: 14, surface: 22, mode: 'soak', bubble: '🍊 桧木柚子浴~' },
     furn_splash_pool: { dx: 0, dy: 8, surface: -12, mode: 'soak', bubble: '💦 玩水好清凉!' },
     furn_swing: { dx: 0, dy: -4, surface: -40, mode: 'swing', bubble: '🌙 吊篮摇呀摇~' },
+    furn_bakery_case: { dx: 78, dy: -39, surface: -84, mode: 'counter', resident: 'cat_caramel', bubble: '草莓蛋糕好香呀！' },
+    furn_tea_table: { dx: 72, dy: -31, surface: -78, mode: 'counter', resident: 'cat_matcha', bubble: '闻到花茶香了~' },
+    furn_coffee_bar: { dx: 68, dy: -35, surface: -81, mode: 'counter', resident: 'cat_latte', bubble: '一朵小云飘起来啦！' },
     furn_sofa: { dx: 0, dy: 12, surface: -26, mode: 'lounge', bubble: '💤 沙发软绵绵~' },
     furn_tatami: { dx: -36, dy: 8, surface: -15, mode: 'lounge', bubble: '🍵 喝口抹茶茶~' },
     furn_carousel_bed: { dx: 0, dy: 4, surface: -44, mode: 'lounge', bubble: '🎠 木马甜梦中~' },
@@ -97,13 +156,19 @@ const INTERACTIVE_FURNITURE: Record<string, FurnitureInteractSpec> = {
     furn_cafe_rug: { dx: 0, dy: 8, surface: -12, mode: 'lounge', bubble: '🎵 听黑胶打滚~' },
     furn_rainbow_slide: { dx: 0, dy: 10, surface: -2, mode: 'slide', bubble: '🌈 滑滑梯咻——!' },
     // v7.0 Zones 7~12 interactive furniture!
+    furn_rose_arch: { dx: 0, dy: -42, surface: -92, mode: 'flowers', resident: 'cat_rose', bubble: '一片花瓣飘下来啦~' },
+    furn_fireplace: { dx: 65, dy: -57, surface: -101, mode: 'lounge', resident: 'cat_owl', bubble: '烤烤小爪子~' },
+    furn_reading_desk: { dx: 68, dy: 40, surface: 20, mode: 'reading', resident: 'cat_owl', bubble: '再翻一页喵！' },
     furn_birdbath: { dx: 0, dy: 12, surface: 34, mode: 'soak', bubble: '💐 花瓣清凉浴~' },
-    furn_grand_piano: { dx: -20, dy: 28, surface: -12, mode: 'perch', bubble: '🎹 踩出圆舞曲喵!' },
-    furn_velvet_chair: { dx: 0, dy: 12, surface: -22, mode: 'lounge', bubble: '🎵 听古典乐打盹~' },
-    furn_cinema_sofa: { dx: 0, dy: 14, surface: -28, mode: 'lounge', bubble: '🍿 电影太好看啦!' },
+    furn_art_easel: { dx: 72, dy: -43, surface: -104, mode: 'paint', resident: 'cat_palette', bubble: '添一朵爪印花！' },
+    furn_paint_cart: { dx: 98, dy: -22, surface: -83, mode: 'sniff', resident: 'cat_palette', bubble: '画笔旁的花好香呀~' },
+    furn_grand_piano: { dx: -8, dy: 14, surface: -33, mode: 'perch', bubble: '🎹 踩出圆舞曲喵!' },
+    furn_velvet_chair: { dx: 0, dy: 12, surface: -18, mode: 'lounge', bubble: '🎵 听古典乐打盹~' },
+    furn_cinema_sofa: { dx: 0, dy: 14, surface: -19, mode: 'lounge', bubble: '🍿 电影太好看啦!' },
     furn_star_rug: { dx: 0, dy: 8, surface: -10, mode: 'lounge', bubble: '✨ 星光软毯打滚~' },
-    furn_cloud_bed: { dx: 0, dy: 14, surface: -27, mode: 'lounge', bubble: '☁️ 云朵月亮甜梦~' },
-    furn_crystal_pool: { dx: 0, dy: 8, surface: -22, mode: 'soak', bubble: '🔮 水晶池许愿喵~' },
+    furn_telescope: { dx: 117, dy: -45, surface: -95, mode: 'gaze', resident: 'cat_cosmos', bubble: '看，是猫耳朵星！' },
+    furn_cloud_bed: { dx: 0, dy: 14, surface: -23, mode: 'lounge', bubble: '☁️ 云朵月亮甜梦~' },
+    furn_crystal_pool: { dx: 0, dy: 8, surface: -5, mode: 'soak', bubble: '🔮 水晶池许愿喵~' },
 };
 
 const MOOD_THOUGHTS = [
@@ -137,7 +202,14 @@ export class CatAgent {
     public readonly node: Node;
     private visualNode: Node;
     private shadow: Node;
+    private paintMark?: Node;
     private waterline: Node | null = null;
+    private petal?: Node;
+    private page?: Node;
+    private pressedKey?: Node;
+    private welcomePiece?: FurnitureDef;
+    private tentClip?: Node;
+    private pawRipple?: Node;
     private bathClip: Node | null = null;
     private slideElapsed = 0;
     private portrait: Sprite;
@@ -149,6 +221,7 @@ export class CatAgent {
     private hat: Node | null = null;
     private hatId: string;
     private mountTime = 0;
+    private furnitureTime = 0;
     private dropTime = 0;
     private dropHeight = 0;
 
@@ -263,7 +336,19 @@ export class CatAgent {
             if (closeUp && (def.id !== 'cat_orange' && def.id !== 'cat_ragdoll' && def.id !== 'cat_calico'
                 || pose !== 'step_a' && pose !== 'step_b')) continue;
             if (pose === 'drape' && def.id !== 'cat_orange') continue;
-            const path = pose === 'drape' ? 'textures/a5/tree_orange'
+            const studio = pose === 'paint' || pose === 'sniff';
+            if (studio && def.id !== 'cat_palette') continue;
+            const cinema = pose === 'watch' || pose === 'rest';
+            if (cinema && def.id !== 'cat_popcorn') continue;
+            const observatory = pose === 'gaze' || pose === 'dream';
+            if (observatory && def.id !== 'cat_cosmos') continue;
+            const owner = RESIDENT_POSES[pose];
+            if (owner && owner !== def.id) continue;
+            const path = owner ? 'textures/a7/' + pose
+                : observatory ? 'textures/a6/observatory/' + pose
+                : cinema ? 'textures/a6/cinema/' + pose
+                : studio ? 'textures/a6/studio/' + pose
+                : pose === 'drape' ? 'textures/a5/tree_orange'
                 : pose === 'sit' ? def.texture
                 : pose === 'happy' && def.id === 'cat_orange' ? 'textures/cats/cat_orange_happy'
                 : `textures/a3/${def.id}_${pose}`;
@@ -375,7 +460,17 @@ export class CatAgent {
         this.visualNode.angle = Math.sin(g.elapsed * 1.6) * 1.15;
     }
 
+    public onMotionSound?: (node: Node, sound: string) => void;
+
+    public get resting(): boolean {
+        return this.shopMotion ? this.shopMotion.resting(this.def.id) : RESTING.includes(this.pose);
+    }
+
     private showPose(pose: Pose): void {
+        if (pose !== this.pose && (this.state === 'interact' || this.state === 'nap')) {
+            const sound = POSE_SOUND[pose] || (RESTING.includes(pose) ? 'cat_breath' : '');
+            if (sound) this.onMotionSound?.(this.node, sound);
+        }
         this.pose = pose;
         const actual = this.frames[pose] ? pose : 'sit';
         const frame = this.frames[actual];
@@ -390,6 +485,15 @@ export class CatAgent {
     private resetArt(): void {
         Tween.stopAllByTarget(this.visualNode);
         this.slideElapsed = 0;
+        if (this.petal) this.petal.active = false;
+        if (this.page) this.page.active = false;
+        if (this.pressedKey) this.pressedKey.active = false;
+        if (this.tentClip?.active) {
+            this.visualNode.setParent(this.node);
+            this.visualNode.setSiblingIndex(1);
+            this.tentClip.active = false;
+        }
+        if (this.pawRipple) this.pawRipple.active = false;
         if (this.bathClip?.active) {
             this.visualNode.setParent(this.node);
             this.visualNode.setSiblingIndex(1);
@@ -401,23 +505,184 @@ export class CatAgent {
         this.visualNode.setScale(this.facingSign, 1, 1);
         this.shadow.active = true;
         this.shadow.angle = 0;
+        if (this.paintMark) this.paintMark.active = false;
         if (this.waterline) this.waterline.active = false;
         this.shadow.setPosition(0, -54, 0);
         this.shadow.setScale(1, 1, 1);
+    }
+
+    private watchKoi(y: number): void {
+        const t = this.furnitureTime % 3.1;
+        const lean = Math.sin(Math.PI * Math.max(0, 1 - Math.abs(t - 1.6) / 1.2) / 2);
+        const dip = t >= 1.26 && t < 1.96 && this.stateTimer > 0.38;
+        const size = 0.86 + 0.035 * lean;
+        this.showPose(dip ? 'dip' : 'koi');
+        this.visualNode.setScale(this.facingSign * size, size, 1);
+        this.visualNode.setPosition(this.facingSign * 5 * lean, y + 57 * size, 0);
+        this.shadow.active = true;
+        this.shadow.setScale(0.7, 0.65, 1);
+        this.shadow.setPosition(-this.facingSign * 9, y, 0);
+
+        // The toe is 50 units from centre in the dip frame. Let its wake outlast the contact.
+        if (t >= 1.26 && t < 2.45 && (dip || this.pawRipple?.active) && this.frames.dip) {
+            if (!this.pawRipple) {
+                const ring = this.pawRipple = createUINode('KoiRipple', this.node);
+                const g = ring.addComponent(Graphics);
+                g.strokeColor = new Color(238, 255, 253, 246);
+                g.lineWidth = 2;
+                g.ellipse(0, 0, 22, 7);
+                g.ellipse(0, 0, 13, 4);
+                g.stroke();
+                ring.addComponent(UIOpacity);
+            }
+            const progress = (t - 1.26) / 1.19;
+            const radius = 0.38 + progress;
+            this.pawRipple.active = true;
+            this.pawRipple.setPosition(this.facingSign * 49, y + 4, 0);
+            this.pawRipple.setScale(radius, radius, 1);
+            this.pawRipple.getComponent(UIOpacity)!.opacity = 255 * (1 - progress * progress);
+        } else if (this.pawRipple) this.pawRipple.active = false;
+    }
+
+    private tentRest(y: number): void {
+        // The tied curtains narrow above the cushion. Keep wishes and touch bounds outside the stencil.
+        if (!this.tentClip) {
+            const door = this.tentClip = createUINode('TentDoor', this.node);
+            ensureUITransform(door, 108, 164);
+            door.addComponent(Mask).type = Mask.Type.GRAPHICS_STENCIL;
+            const g = door.getComponent(Graphics)!;
+            g.clear();
+            g.moveTo(-46, y - 4);
+            g.lineTo(-52, -12);
+            g.lineTo(-36, 12);
+            g.lineTo(-36, 100);
+            g.lineTo(36, 100);
+            g.lineTo(36, 12);
+            g.lineTo(52, -12);
+            g.lineTo(46, y - 4);
+            g.close();
+            g.fill();
+            door.setSiblingIndex(1);
+        }
+        if (this.visualNode.parent !== this.tentClip) {
+            this.tentClip.active = true;
+            this.visualNode.setParent(this.tentClip);
+        }
+        const t = this.furnitureTime;
+        const peek = Math.max(0, 1 - t / 0.95);
+        const asleep = t >= 2.95 && this.stateTimer > 0.5;
+        const look = !asleep && t > 0.95 && t < 2.95 ? Math.sin((t - 0.95) * Math.PI / 2) : 0;
+        const x = this.facingSign * (peek * peek * 29 - look * 4);
+        const size = (asleep ? 0.77 : 0.67 + look * 0.055) + 0.012 * Math.sin(t * 2.5);
+        this.showPose(asleep ? 'nest' : look > 0 ? 'sky' : 'sit');
+        this.visualNode.angle = -this.facingSign * (peek * 8 + look * 3);
+        this.visualNode.setScale(this.facingSign * size, size, 1);
+        this.visualNode.setPosition(x, y + 57 * size, 0);
+        this.shadow.active = true;
+        this.shadow.setScale(0.7, 0.7, 1);
+        this.shadow.setPosition(x * 0.55, y, 0);
+    }
+
+    // The painted carousel and its passenger rock together, easing to rest before sleep.
+    public get carouselTilt(): number {
+        if (this.def.id !== 'cat_mint' || this.occupiedFurnId !== 'furn_carousel_bed') return 0;
+        const t = this.furnitureTime;
+        return 2.8 * Math.sin(t * 3.4) * Math.min(1, Math.max(0, 3.4 - t));
+    }
+
+    private followDetail(mode: 'flowers' | 'reading', y: number): void {
+        const flowers = mode === 'flowers';
+        const t = this.furnitureTime % 3.5;
+        const reach = Math.sin(Math.PI * Math.max(0, 1 - Math.abs(t - 2.1) / 0.85) / 2);
+        const size = (flowers ? 1.06 : 0.87) + 0.04 * reach + 0.012 * Math.sin(t * 5.4);
+        const x = this.facingSign * (flowers ? 11 : 6) * reach;
+        this.showPose(flowers ? (reach > 0.3 ? 'catchPetal' : 'bloom') : 'read');
+        this.visualNode.angle = this.facingSign * (flowers ? 3 : -4) * reach;
+        this.visualNode.setScale(this.facingSign * size, size, 1);
+        this.visualNode.setPosition(x, y + 57 * size, 0);
+        this.shadow.active = true;
+        this.shadow.setScale(0.82, 0.72, 1);
+        this.shadow.setPosition(0, y, 0);
+
+        if (flowers) {
+            if (!this.petal) {
+                const petal = this.petal = createUINode('RosePetal', this.node);
+                const g = petal.addComponent(Graphics);
+                g.moveTo(0, -10);
+                g.bezierCurveTo(-17, -3, -11, 14, 0, 8);
+                g.bezierCurveTo(9, 13, 13, -4, 0, -10);
+                g.fillColor = new Color(255, 145, 155);
+                g.fill();
+                g.lineWidth = 1.5;
+                g.strokeColor = new Color(184, 75, 91);
+                g.stroke();
+                petal.addComponent(UIOpacity);
+            }
+            // Drift from the arch past the raised paw before the next sniff.
+            const fall = Math.max(0, Math.min(1, (t - 0.75) / 2.6));
+            this.petal.active = fall > 0 && fall < 1;
+            this.petal.angle = 245 * fall - 60;
+            this.petal.setPosition(this.facingSign * (42 + 20 * Math.sin(fall * 4.4)), 116 - 176 * fall, 0);
+            this.petal.getComponent(UIOpacity)!.opacity = 255 * Math.min(1, fall * 7, (1 - fall) * 5);
+        } else {
+            if (!this.page) {
+                const page = this.page = createUINode('StoryPage', this.node);
+                page.setSiblingIndex(1);
+                const g = page.addComponent(Graphics);
+                g.moveTo(0, 0);
+                g.quadraticCurveTo(14, 8, 35, 2);
+                g.lineTo(28, 28);
+                g.quadraticCurveTo(14, 35, 0, 27);
+                g.close();
+                g.fillColor = new Color(255, 240, 195);
+                g.fill();
+                g.strokeColor = new Color(190, 124, 72);
+                g.lineWidth = 1.5;
+                g.stroke();
+                for (const h of [10, 16, 22]) {
+                    g.moveTo(6, h);
+                    g.lineTo(24, h + 1);
+                }
+                g.stroke();
+            }
+            // The page rotates about the spine of the painted book, independent of the cat's side.
+            const turn = Math.max(0, Math.min(1, (t - 1.9) / 1.1));
+            this.page.active = turn > 0 && turn < 1;
+            this.page.setPosition(this.facingSign * 68 + 8, y - 3, 0);
+            this.page.setScale(-this.facingSign * Math.cos(turn * Math.PI), 1 + 0.52 * Math.sin(turn * Math.PI), 1);
+        }
+    }
+
+    private playKeys(beat: number, y: number): void {
+        if (Math.abs(beat) < 0.32 || !this.frames.keys) {
+            if (this.pressedKey) this.pressedKey.active = false;
+            return;
+        }
+        if (!this.pressedKey) {
+            const key = this.pressedKey = createUINode('IvoryKey', this.node);
+            key.setSiblingIndex(1);
+            const g = key.addComponent(Graphics);
+            g.fillColor = new Color(255, 203, 92, 213);
+            g.roundRect(-5, -5, 10, 12, 2);
+            g.fill();
+        }
+        this.pressedKey.active = true;
+        this.pressedKey.setPosition(beat > 0 ? 10 : -10, y - 1, 0);
     }
 
     private onFurniture(mode: InteractMode): void {
         const phase = this.walkCycle;
         const id = this.occupiedFurnId!;
         const sliding = mode === 'slide';
-        const bathing = id === 'furn_onsen_pool' || id === 'furn_wooden_tub' || id === 'furn_splash_pool' || id === 'furn_birdbath';
+        const bathing = id === 'furn_onsen_pool' || id === 'furn_wooden_tub' || id === 'furn_splash_pool' || id === 'furn_birdbath' || id === 'furn_crystal_pool';
         const swing = mode === 'swing' ? Math.sin(phase * 1.15) : 0;
         // The right half of the cafe rug tucks under the sofa. Keep the nap and its shadow on the exposed half.
         const cafeRug = id === 'furn_cafe_rug';
-        const compact = cafeRug || id === 'furn_tatami' || id === 'furn_carousel_bed';
-        const scale = sliding || mode === 'swing' ? 0.71 : mode === 'perch' || compact ? 0.84 : mode === 'soak' ? 0.82 : 0.94;
+        const starRug = id === 'furn_star_rug';
+        const compact = cafeRug || starRug || id === 'furn_velvet_chair' || id === 'furn_tatami' || id === 'furn_carousel_bed';
+        const scale = sliding || mode === 'swing' || (id === 'furn_carousel_bed' && this.def.id === 'cat_mint') ? 0.71 : mode === 'perch' || compact ? 0.84 : mode === 'soak' ? 0.82 : 0.94;
         const mount = INTERACTIVE_FURNITURE[id];
-        let x = cafeRug ? -40 : id === 'furn_tatami' ? -9 : 6 * swing;
+        let x = id === 'furn_cloud_bed' ? 10 : starRug ? -52 : cafeRug ? -40 : id === 'furn_tatami' ? -9 : 6 * swing;
         let y = mount.surface - mount.dy;
         // Each tree variant has its own load-bearing platform, not the same roof line.
         const tree = id === 'furn_cat_tree';
@@ -428,11 +693,14 @@ export class CatAgent {
         }
         const drape = tree && !!this.frames.drape && !this.hat;
         let jumping = false;
+        let crouch = false;
         if (sliding) {
             // Follow the painted chute downhill, then hop back to the platform.
             const cycle = this.slideElapsed % 2.4;
             jumping = cycle > 1.6;
-            const t = jumping ? (2.4 - cycle) / 0.8 : cycle / 1.6;
+            const wait = this.def.id === 'cat_golden' ? 0.5 : 0;
+            crouch = cycle < wait;
+            const t = jumping ? (2.4 - cycle) / 0.8 : Math.max(0, cycle - wait) / (1.6 - wait);
             const travel = t * t * (3 - 2 * t);
             x = -32 + 100 * travel;
             y = 15 - mount.dy - 68 * travel + (jumping ? 62 * Math.sin(Math.PI * t) : 0);
@@ -448,12 +716,130 @@ export class CatAgent {
             this.visualNode.setScale(this.facingSign * s, s, 1);
             return;
         }
+        if (mode === 'flowers' || mode === 'reading') {
+            this.followDetail(mode, y);
+            return;
+        }
+        if (mode === 'fish') {
+            this.watchKoi(y);
+            return;
+        }
+        if (id === 'furn_tent' && this.def.id === 'cat_starlight') {
+            this.tentRest(y);
+            return;
+        }
+        if (mode === 'counter') {
+            const t = this.furnitureTime;
+            let pose: Pose;
+            let lean: number;
+            let size: number;
+            if (id === 'furn_bakery_case') {
+                // Push up against the glass, then close the eyes and lick the lips.
+                lean = (1 - Math.cos(t * 2.2)) / 2;
+                pose = lean > 0.8 ? 'bliss' : 'peek';
+                size = 1.01 + 0.045 * lean;
+            } else if (id === 'furn_tea_table') {
+                const resting = t > 1.85;
+                lean = (1 - Math.cos(t * (resting ? 2.4 : 6.8))) / 2;
+                pose = resting ? 'loaf' : 'aroma';
+                size = resting ? 0.98 + 0.018 * lean : 1.03 + 0.04 * lean;
+            } else {
+                // Follow the rising steam and reach just above the front of the bar.
+                lean = (1 - Math.cos(t * 2.3)) / 2;
+                pose = lean > 0.68 ? 'reach' : 'follow';
+                size = 1.02 + 0.16 * lean;
+            }
+            this.showPose(pose);
+            const reach = this.facingSign * lean * (id === 'furn_coffee_bar' ? 12 : 4);
+            this.visualNode.setScale(this.facingSign * size, size, 1);
+            this.visualNode.setPosition(reach, y + size * 57, 0);
+            this.shadow.setPosition(reach, y, 0);
+            this.shadow.active = true;
+            return;
+        }
+        // Shift weight between the front paws on the ivory keys, easing out before dismount.
+        const beat = id === 'furn_grand_piano'
+            ? Math.sin(phase * 3) * Math.min(1, this.stateTimer * 3, 1 - this.settlingTime / 1.1) : 0;
+        x += beat * 5;
+        if (mode === 'gaze') {
+            // Keep the hind paws planted as the eye approaches the eyepiece.
+            const lean = (1 + Math.cos(phase * 1.2)) / 2;
+            const size = 1.21 + 0.055 * lean;
+            this.showPose('gaze');
+            this.visualNode.setScale(this.facingSign * size, size, 1);
+            this.visualNode.setPosition(this.facingSign * lean * 6, y + size * 57, 0);
+            this.shadow.setPosition(0, y, 0);
+            this.shadow.active = true;
+            return;
+        }
+        if (mode === 'paint' || mode === 'sniff') {
+            // The hind paws stay on the floor. Only the reaching paw touches the canvas.
+            const painting = mode === 'paint';
+            const lean = Math.pow(0.5 + 0.5 * Math.cos(phase * (painting ? 1.4 : 2.8)), 2);
+            const size = (painting ? 1.06 : 1.02) + lean * (painting ? 0.1 : 0.035);
+            const reach = this.facingSign * lean * 5;
+            this.showPose(mode);
+            this.visualNode.setScale(this.facingSign * size, size, 1);
+            this.visualNode.setPosition(reach, y + size * 57, 0);
+            this.shadow.setPosition(0, y, 0);
+            this.shadow.active = true;
+            if (painting && lean > 0.85 && this.frames.paint && !this.paintMark?.active) {
+                const mark = this.paintMark || (this.paintMark = createSpriteNode(this.node, 'textures/a6/studio/paw', 24, 24));
+                mark.setSiblingIndex(0);
+                mark.setPosition(this.facingSign * 48, 52, 0);
+                mark.angle = 18 * this.facingSign;
+                mark.active = true;
+                this.onMotionSound?.(this.node, 'room_brush');
+            }
+            return;
+        }
         const lounge = mode === 'lounge';
         const curl = lounge && this.settlingTime <= 0 && this.stateTimer > 0.62;
         const settle = lounge ? Math.sin(Math.PI * this.settlingTime / 1.1) : 0;
         if (lounge) x += this.facingSign * settle * 5;
-        this.showPose(drape ? 'drape' : curl ? 'nap' : jumping ? 'jump' : sliding ? 'happy' : 'sit');
-        this.visualNode.angle = 6 * swing - (sliding && !jumping ? 10 : 0) - this.facingSign * settle * 5;
+        const movie = curl && this.def.id === 'cat_popcorn';
+        const oreo = curl && id === 'furn_sofa' && this.def.id === 'cat_tuxedo';
+        const milk = curl && id === 'furn_tatami' && this.def.id === 'cat_shiba_cat';
+        const riding = id === 'furn_carousel_bed' && this.def.id === 'cat_mint';
+        const listening = id === 'furn_velvet_chair' && this.def.id === 'cat_melody';
+        const lookout = id === 'furn_ferris_tower' && this.def.id === 'cat_golden';
+        const playing = id === 'furn_grand_piano' && this.def.id === 'cat_melody';
+        const recline = riding ? 'snooze' : listening ? 'listenIn' : id === 'furn_fireplace' ? 'hearth'
+            : milk ? (this.furnitureTime < 3.12 ? 'milk' : 'belly')
+            : oreo ? (this.furnitureTime < 2.85 ? 'listen' : 'doze')
+            : id === 'furn_cloud_bed' && this.def.id === 'cat_cosmos' ? 'dream'
+            : movie && starRug ? 'rest' : movie && id === 'furn_cinema_sofa' ? 'watch' : 'nap';
+        const sakura = this.def.id === 'cat_sakura' && (id === 'furn_onsen_pool' || id === 'furn_wooden_tub');
+        const exhale = sakura ? (1 - Math.cos(this.furnitureTime * 2.05)) / 2 : 0;
+        const tilt = this.carouselTilt;
+        if (riding) x = -tilt * 1.8;
+        if (lookout) x = this.facingSign * 7 * (1 - Math.cos(this.furnitureTime * 1.9));
+        const waving = riding && this.furnitureTime < 2.85;
+        const playingNote = playing && this.furnitureTime > 0.38 && this.stateTimer > 0.4;
+        this.showPose(lookout ? 'scout' : crouch ? 'pounce' : waving ? 'ride'
+            : playingNote ? 'keys' : sakura ? (exhale > 0.65 ? 'sigh' : 'soothe')
+            : drape ? 'drape' : curl ? recline : jumping ? 'jump' : sliding ? 'happy' : 'sit');
+        this.visualNode.angle = 4 * beat + 6 * swing - (sliding && !jumping ? 10 : 0) - this.facingSign * settle * 5;
+        if (lookout) this.visualNode.angle = -this.facingSign * 0.42 * Math.abs(x);
+        if (crouch) this.visualNode.angle = -3 * Math.sin((this.slideElapsed % 2.4) * 2 * Math.PI);
+        if (riding) this.visualNode.angle = tilt * 1.5;
+        if (listening && curl) this.visualNode.angle = 4 * Math.sin(phase * 0.85);
+        if (playing) {
+            // Mirror only on the upstroke, when the pressed paw is back over the middle keys.
+            if (playingNote) {
+                this.facingSign = beat >= 0 ? 1 : -1;
+                x = beat * 12;
+            }
+            this.playKeys(playingNote ? beat : 0, y);
+        }
+        if (oreo && recline === 'listen') this.visualNode.angle = this.facingSign * 3 * Math.sin(phase * 1.6);
+        if (sakura) this.visualNode.angle = this.facingSign * (exhale * 4 + Math.sin(phase * 4) * exhale);
+        if (milk && recline === 'milk') {
+            // Two small sips, then lay the bottle aside before reclining on the cushion.
+            const sip = 1 - Math.cos((this.furnitureTime - 1.1) * Math.PI * 2);
+            this.visualNode.angle = this.facingSign * 2.5 * sip;
+            y += sip * 1.3;
+        }
         // Fixed left paw reaches down toward the tree's pompom.
         this.visualNode.setScale((drape ? 1 : this.facingSign) * scale, sy, 1);
         if (bathing) {
@@ -470,7 +856,7 @@ export class CatAgent {
                 this.visualNode.setParent(this.bathClip);
             }
         }
-        this.visualNode.setPosition(x, (bathing ? -20 : y) + (drape ? 23 : 54) * sy + lift, 0);
+        this.visualNode.setPosition(x, (bathing ? -20 + 6 * exhale : y) + (drape ? 23 : 54) * sy + lift, 0);
         this.shadow.active = mode !== 'soak' && !jumping;
         this.shadow.setScale(mode === 'slide' ? 0.42 : scale, scale, 1);
         this.shadow.setPosition(x, y, 0);
@@ -492,6 +878,18 @@ export class CatAgent {
         }
     }
 
+    // Face the eyepiece into the room when a telescope is moved close to the right wall.
+    static telescopeSide(x: number): number {
+        const room = MANOR_ZONES.find(z => z.id === 'observatory')!;
+        return x > room.centerX + 170 ? -1 : 1;
+    }
+
+    // Keep the cat on the room side when the player moves a counter against a wall.
+    private static counterSide(id: string, x: number, zone: ManorZoneId): number {
+        const center = MANOR_ZONES.find(z => z.id === zone)!.centerX;
+        return x > center + (id === 'furn_coffee_bar' ? -135 : 135) ? -1 : 1;
+    }
+
     static canUseFurniture(id: string): boolean {
         return !!INTERACTIVE_FURNITURE[id];
     }
@@ -500,7 +898,7 @@ export class CatAgent {
     // can reach the piece on this floor. Petting cancels the invitation.
     public noticeFurniture(f: FurnitureDef, pos: { x: number; y: number }): boolean {
         const spec = INTERACTIVE_FURNITURE[f.id];
-        if (!spec || this.shopSeat || this.greeting || this.state !== 'sit') return false;
+        if (!spec || (spec.resident && spec.resident !== this.def.id) || this.shopSeat || this.greeting || this.state !== 'sit') return false;
         const room = MANOR_ZONES.find(z => z.id === f.zone);
         const p = this.node.position;
         if (!room || Math.abs(p.x - room.centerX) > 360 || Math.abs(p.y - room.centerY) > 460 ||
@@ -526,7 +924,7 @@ export class CatAgent {
     }
 
     /** Use the real agent so the player can pet the newcomer as soon as it arrives. */
-    public welcome(x: number, y: number, walkToRug: boolean): void {
+    public welcome(x: number, y: number, walkToRug: boolean, piece?: FurnitureDef): void {
         // Other cats may have been standing on the unopened rug carton.
         for (const other of this.getOtherCats()) {
             if (other === this || Math.abs(other.node.position.y - y) > 150) continue;
@@ -547,6 +945,7 @@ export class CatAgent {
             this.node.setPosition(x, y, 0);
             this.reactToPet();
             this.stateTimer = 4;
+            this.welcomePiece = piece;
             this.showMiniBubble(`${this.def.name} · 到家啦！`, 3.6);
         }
     }
@@ -558,6 +957,7 @@ export class CatAgent {
             return;
         }
         this.noticeTime = 0;
+        this.welcomePiece = undefined;
         this.tryingNew = undefined;
         if (this.mountTime > 0) Tween.stopAllByTarget(this.node);
         if (this.arrivingAtRug) {
@@ -590,6 +990,7 @@ export class CatAgent {
     public triggerSocialGreet(partnerX: number): void {
         this.tryingNew = undefined;
         this.greetCooldown = 14 + Math.random() * 8;
+        this.onMotionSound?.(this.node, 'cat_chirp');
         this.occupiedFurnId = null;
         this.pendingFurnInteract = null;
         this.activeInteractMode = null;
@@ -630,6 +1031,13 @@ export class CatAgent {
         }
         if (this.state === 'happy') {
             this.stateTimer -= dt;
+            if (this.stateTimer <= 0 && this.welcomePiece) {
+                // Finish the original arrival greeting before approaching the new hearth.
+                const f = this.welcomePiece;
+                this.welcomePiece = undefined;
+                this.state = 'sit';
+                if (this.noticeFurniture(f, { x: f.defaultX, y: f.defaultY })) return;
+            }
             if (this.stateTimer <= 0) this.pickNextDecision();
             return;
         }
@@ -638,10 +1046,21 @@ export class CatAgent {
             this.walkCycle += dt * 2.2;
             const mode = this.activeInteractMode || 'lounge';
 
+            const previousTime = this.furnitureTime;
             this.mountTime = Math.max(0, this.mountTime - dt);
-            if (!this.mountTime) this.settlingTime = Math.max(0, this.settlingTime - dt);
+            if (!this.mountTime) {
+                this.furnitureTime += dt;
+                this.settlingTime = Math.max(0, this.settlingTime - dt);
+            }
             if (mode === 'slide' && !this.mountTime) this.slideElapsed += dt;
             this.onFurniture(mode);
+            if (mode === 'reading' && previousTime <= 1.9 && this.furnitureTime > 1.9) {
+                this.onMotionSound?.(this.node, 'room_page');
+            } else if (mode === 'swing' && previousTime <= 0.45 && this.furnitureTime > 0.45) {
+                this.onMotionSound?.(this.node, 'room_swing');
+            } else if (mode === 'soak' && !previousTime && this.furnitureTime > 0) {
+                this.onMotionSound?.(this.node, 'room_ripple');
+            }
             if (mode === 'soak') {
                 this.interactFxCooldown -= dt;
                 if (this.interactFxCooldown <= 0) {
@@ -652,6 +1071,8 @@ export class CatAgent {
 
             this.stateTimer -= dt;
             if (this.stateTimer <= 0) {
+                const afterBath = this.def.id === 'cat_shiba_cat' &&
+                    (this.occupiedFurnId === 'furn_wooden_tub' || this.occupiedFurnId === 'furn_onsen_pool');
                 // Hop cleanly back down off furniture before picking next walk!
                 this.occupiedFurnId = null;
                 this.activeInteractMode = null;
@@ -663,7 +1084,7 @@ export class CatAgent {
                 this.node.setPosition(this.node.position.x, safeY, 0);
                 this.dropHeight = lastY - safeY;
                 this.dropTime = 0.28;
-                this.pickNextDecision();
+                this.pickNextDecision(afterBath);
             }
             return;
         }
@@ -700,6 +1121,7 @@ export class CatAgent {
             this.visualNode.setScale(this.facingSign, 1, 1);
             if (this.dropTime > 0) {
                 this.dropTime = Math.max(0, this.dropTime - dt);
+                if (!this.dropTime) this.onMotionSound?.(this.node, 'cat_paws');
                 const t = 1 - this.dropTime / 0.28;
                 this.showPose('jump');
                 this.visualNode.setPosition(0, this.dropHeight * (1 - t * t) + 14 * Math.sin(Math.PI * t), 0);
@@ -829,17 +1251,48 @@ export class CatAgent {
                 this.stateTimer = 5.0 + Math.random() * 3.0;
                 this.interactFxCooldown = 0.4;
                 this.mountTime = 0.36;
+                this.furnitureTime = 0;
                 this.settlingTime = 1.1;
 
                 // Springy hop onto the furniture mount point!
-                const mx = info.x + info.spec.dx;
+                // Approach from the other side if a moved easel or cart is near the right wall.
+                const studio = info.spec.mode === 'paint' || info.spec.mode === 'sniff';
+                const telescope = info.spec.mode === 'gaze';
+                const counter = info.spec.mode === 'counter';
+                const fishing = info.spec.mode === 'fish';
+                const book = info.spec.mode === 'reading' || info.id === 'furn_fireplace';
+                const side = book ? (info.x > MANOR_ZONES.find(z => z.id === this.currentZone)!.centerX ? -1 : 1)
+                    : fishing ? (info.x < MANOR_ZONES.find(z => z.id === this.currentZone)!.centerX - 140 ? 1 : -1)
+                    : counter ? CatAgent.counterSide(info.id, info.x, this.currentZone)
+                    : telescope ? CatAgent.telescopeSide(info.x)
+                    : studio && info.x > MANOR_ZONES.find(z => z.id === this.currentZone)!.centerX + 170 ? -1 : 1;
+                if (studio || telescope || counter || fishing || book) this.facingSign = -side;
+                if (info.id === 'furn_ferris_tower' && this.def.id === 'cat_golden') {
+                    this.facingSign = info.x > MANOR_ZONES.find(z => z.id === this.currentZone)!.centerX ? -1 : 1;
+                }
+                if (info.spec.mode === 'slide' && this.def.id === 'cat_golden') this.facingSign = 1;
+                let bubble = info.spec.bubble;
+                if (info.id === 'furn_tatami' && this.def.id === 'cat_shiba_cat') bubble = '冰牛奶，咕嘟咕嘟~';
+                if (info.id === 'furn_sofa' && this.def.id === 'cat_tuxedo') {
+                    const save = SaveManager.instance.data;
+                    if (save.ownedFurniture.includes('furn_vinyl')) {
+                        const record = FURNITURE_LIST.find(f => f.id === 'furn_vinyl')!;
+                        const room = MANOR_ZONES.find(z => z.id === record.zone)!;
+                        const p = save.furniturePos[record.id];
+                        const x = p && Math.abs(p.x - room.centerX) <= 320 && Math.abs(p.y - room.centerY) <= 420
+                            ? p.x : record.defaultX;
+                        this.facingSign = x < info.x ? -1 : 1;
+                        bubble = '这首曲子真好听~';
+                    }
+                }
+                const mx = info.x + side * info.spec.dx;
                 const my = info.y + info.spec.dy;
                 tween(this.node)
                     .to(0.22, { position: new Vec3(mx, my + 24, 0) }, { easing: 'quadOut' })
                     .to(0.14, { position: new Vec3(mx, my, 0) }, { easing: 'quadIn' })
                     .start();
                 spawnSparkles(this.fxLayer, mx, my + 12, 7, '#FFD452');
-                this.showMiniBubble(info.spec.bubble, 2.4);
+                this.showMiniBubble(bubble, 2.4);
                 return;
             }
         }
@@ -859,7 +1312,7 @@ export class CatAgent {
         }
     }
 
-    private pickNextDecision(): void {
+    private pickNextDecision(afterBath = false): void {
         this.clearThought();
         this.tryingNew = undefined;
         this.occupiedFurnId = null;
@@ -882,7 +1335,11 @@ export class CatAgent {
         });
 
         let targetZoneId: ManorZoneId = this.currentZone;
-        if (sameFloorUnlocked.length > 1 && Math.random() < 0.30) {
+        // After a bath, Yuzu can walk to a free mat without displacing a visitor.
+        const teaBreak = afterBath && this.currentZone === 'onsen' && !host &&
+            SaveManager.instance.data.ownedFurniture.includes('furn_tatami') &&
+            !others.some(c => c.occupiedFurnId === 'furn_tatami' || c.pendingFurnInteract?.id === 'furn_tatami');
+        if (!teaBreak && sameFloorUnlocked.length > 1 && Math.random() < 0.30) {
             targetZoneId = sameFloorUnlocked[Math.floor(Math.random() * sameFloorUnlocked.length)];
         } else if (unlockedZones.indexOf(this.currentZone) === -1) {
             targetZoneId = unlockedZones[0];
@@ -897,14 +1354,16 @@ export class CatAgent {
                 f.zone === targetZoneId &&
                 save.ownedFurniture.indexOf(f.id) !== -1 &&
                 !!INTERACTIVE_FURNITURE[f.id] &&
+                (!INTERACTIVE_FURNITURE[f.id].resident || INTERACTIVE_FURNITURE[f.id].resident === this.def.id) &&
                 !others.some(c => c !== this && (c.occupiedFurnId === f.id || c.pendingFurnInteract?.id === f.id))
         );
 
         let tx: number;
         let ty: number;
 
-        if (interactableOwned.length > 0 && Math.random() < 0.56) {
-            const pickF = interactableOwned[Math.floor(Math.random() * interactableOwned.length)];
+        const mat = teaBreak && interactableOwned.find(f => f.id === 'furn_tatami');
+        if (mat || (interactableOwned.length > 0 && Math.random() < 0.56)) {
+            const pickF = mat || interactableOwned[Math.floor(Math.random() * interactableOwned.length)];
             const savedP = save.furniturePos[pickF.id];
             const fPos = (savedP && Math.abs(savedP.x - zoneDef.centerX) <= 320 && Math.abs(savedP.y - zoneDef.centerY) <= 420)
                 ? savedP
