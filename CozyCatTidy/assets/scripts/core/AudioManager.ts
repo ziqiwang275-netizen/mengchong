@@ -3,6 +3,13 @@ import { SaveManager } from './SaveManager';
 import { ManorAudio } from './ManorAudio';
 import type { ManorZoneId } from './Types';
 
+const tracks = {
+    cozy: 'bgm_cozy', rush: 'bgm_rush', tidy: 'scene_tidy',
+    nap: 'scene_nap', stars: 'scene_stars', welcome: 'scene_home',
+} as const;
+type Track = keyof typeof tracks;
+const nightRooms = new Set<ManorZoneId>(['terrace', 'library', 'music_room', 'observatory']);
+
 interface Cue {
     name: string;
     time: number;
@@ -74,7 +81,9 @@ export class AudioManager {
     private voices = new Map<Layer, Voice>();
     private _clips = new Map<string, AudioClip>();
     private loading = new Set<string>();
-    private _activeBgmName: 'bgm_cozy' | 'bgm_rush' = 'bgm_cozy';
+    private _activeBgmName: typeof tracks[Track] = tracks.cozy;
+    private roomTrack: 'cozy' | 'stars' = 'cozy';
+    private roomChangeTime = 0;
     public manor: ManorAudio;
     private hidden = false;
     private waitingForGesture = false;
@@ -96,8 +105,11 @@ export class AudioManager {
         };
         this.hidden = false;
         this.waitingForGesture = sys.isBrowser;
-        this._activeBgmName = 'bgm_cozy';
+        this._activeBgmName = tracks.cozy;
+        this.roomTrack = 'cozy';
+        this.roomChangeTime = 0;
         this._bgmSource = makeSource('AudioBGM');
+        this._bgmSource.node?.on(AudioSource.EventType.ENDED, this.finishWelcome, this);
         this._bgmSource.loop = true;
         this._bgmSource.volume = 0.28;
         for (const layer of ['action', 'reward', 'detail'] as const) {
@@ -112,6 +124,7 @@ export class AudioManager {
 
     public dispose(): void {
         this.stopStroke();
+        this._bgmSource?.node?.off(AudioSource.EventType.ENDED, this.finishWelcome, this);
         this.context++;
         this.hidden = true;
         this.musicRequested = false;
@@ -134,7 +147,10 @@ export class AudioManager {
             const voice = this.voices.get(layerOf(name));
             const cue = voice?.pending;
             if (voice && cue?.name === name) voice.pending = undefined;
-            if (err || !clip) return;
+            if (err || !clip) {
+                if (name === tracks.welcome && name === this._activeBgmName) this.setBgmTrack(this.roomTrack);
+                return;
+            }
             this._clips.set(name, clip);
             if (name === this._activeBgmName || (name === 'bgm_cozy' && !this._clips.has(this._activeBgmName))) {
                 this.refreshBgm();
@@ -144,9 +160,17 @@ export class AudioManager {
         });
     }
 
-    public setBgmTrack(track: 'cozy' | 'rush'): void {
-        this._activeBgmName = track === 'rush' ? 'bgm_rush' : 'bgm_cozy';
+    public setBgmTrack(track: Track): void {
+        if (track === 'cozy' || track === 'stars') this.roomTrack = track;
+        this.roomChangeTime = 0;
+        this._activeBgmName = tracks[track];
         this.refreshBgm();
+    }
+
+    private finishWelcome(): void {
+        if (this._activeBgmName === tracks.welcome && this._bgmSource?.clip === this._clips.get(tracks.welcome)) {
+            this.setBgmTrack(this.roomTrack);
+        }
     }
 
     public refreshBgm(): void {
@@ -156,15 +180,18 @@ export class AudioManager {
         if (!save.sfxEnabled) this.clearEffects('all');
         if (save.asmrPureMode) this.manor?.silence();
         if (!save.bgmEnabled || save.asmrPureMode) {
+            if (this._activeBgmName === tracks.welcome) this._activeBgmName = tracks[this.roomTrack];
             if (source.clip) source.stop();
             this.musicRequested = false;
             return;
         }
         this.loadClip(this._activeBgmName);
-        const clip = this._clips.get(this._activeBgmName) || this._clips.get('bgm_cozy');
+        // Keep the current music while the next scene loads, without a detour via the shop.
+        const clip = this._clips.get(this._activeBgmName) || (this.musicRequested && source.playing ? source.clip : this._clips.get(tracks.cozy));
         if (!clip) return;
         if (source.clip !== clip) {
             if (source.clip) source.stop();
+            source.loop = clip !== this._clips.get(tracks.welcome);
             source.clip = clip;
             source.play();
             this.musicRequested = true;
@@ -197,6 +224,13 @@ export class AudioManager {
         // a room accent that would then fire on the player's first tap.
         if (this.hidden || (this.waitingForGesture && !this._bgmSource?.playing)) return;
         this.waitingForGesture = false;
+        // Ignore transient regions while panning. Music still follows the room with SFX off.
+        const target = zone && nightRooms.has(zone) ? 'stars' : 'cozy';
+        this.roomChangeTime = target === this.roomTrack ? 0 : this.roomChangeTime + Math.min(dt, 0.1);
+        if (this.roomChangeTime >= 0.45) {
+            this.roomTrack = target;
+            if (this._activeBgmName !== tracks.welcome) this.setBgmTrack(target);
+        }
         const save = SaveManager.instance.data;
         if (!save.sfxEnabled) {
             this.manor.silence();

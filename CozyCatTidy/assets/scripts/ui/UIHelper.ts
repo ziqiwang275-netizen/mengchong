@@ -1,6 +1,9 @@
 import { mobileLayout } from './MobileLayout';
 import {
+    BlockInputEvents,
     Color,
+    resources,
+    TTFFont,
     EventTouch,
     Graphics,
     Label,
@@ -197,6 +200,57 @@ function drawButtonFace(btn: Node, w: number, h: number, fill: Color, flat: bool
     g.stroke();
 }
 
+// CozyRound is a subset. Never assign it to arbitrary dialogue or changing counters.
+const roundTitles = new Set([
+    '开始营业', '继续营业', '选择关卡', '今日营业祝福', '扭蛋花圃',
+    '活动', '回家', '庄园导览', '设置', '装扮庄园',
+    '装扮工坊', '活动中心', '庄园繁华等级', '开业剧场', '猫咪乐园',
+    '玩法指南', '给云朵挑块地毯', '恢复推荐布局？', '使用智能提示？', '欢迎店长回来！',
+    '差一点就完成了', '激励广告演示', '庄园全景',
+]);
+let titleFont: TTFFont | null = null;
+let waiting: Label[] | null = [];
+
+function applyTitleFont(label: Label): void {
+    if (titleFont) {
+        label.font = titleFont;
+    } else if (waiting) {
+        waiting.push(label);
+        if (waiting.length !== 1) return;
+        resources.load('CozyRound', TTFFont, (error, font) => {
+            if (!error && font) {
+                titleFont = font;
+                for (const item of waiting!) if (item.isValid) item.font = font;
+            }
+            waiting = null; // A failed load leaves the original system face in place.
+        });
+    }
+}
+
+export function fadeIn(node: Node, seconds = 0.14): void {
+    const opacity = node.getComponent(UIOpacity) || node.addComponent(UIOpacity);
+    Tween.stopAllByTarget(opacity);
+    opacity.opacity = 0;
+    tween(opacity).to(seconds, { opacity: 255 }, { easing: 'quadOut' }).start();
+}
+
+export function showPopup(mask: Node, card: Node): void {
+    fadeIn(mask);
+    card.setScale(0.96, 0.96, 1);
+    tween(card).to(0.18, { scale: Vec3.ONE }, { easing: 'quadOut' }).start();
+}
+
+// Block repeated actions during the fade. Apply the original decision immediately.
+export function retirePopup(mask: Node): void {
+    if (!mask.isValid || mask.getChildByName('Closing')) return;
+    const shield = createUINode('Closing', mask);
+    onLayout(shield, m => ensureUITransform(shield, m.fullW, m.fullH));
+    shield.addComponent(BlockInputEvents);
+    const opacity = mask.getComponent(UIOpacity) || mask.addComponent(UIOpacity);
+    Tween.stopAllByTarget(opacity);
+    tween(opacity).to(0.12, { opacity: 0 }).call(() => mask.destroy()).start();
+}
+
 export function createLabel(
     parent: Node,
     text: string,
@@ -221,6 +275,7 @@ export function createLabel(
         lbl.overflow = Label.Overflow.SHRINK;
         ensureUITransform(n, maxWidth, Math.round(fontSize * 1.5));
     }
+    if (bold && roundTitles.has(text)) applyTitleFont(lbl);
     return lbl;
 }
 
@@ -282,7 +337,7 @@ export function createCozyButton(
     // Legacy calls request white lettering on the pastel action buttons.
     const lightFill = fillColor.r * 0.299 + fillColor.g * 0.587 + fillColor.b * 0.114 > 155;
     const ink = lightFill && textColor === COLORS.white ? COLORS.textDark : textColor;
-    createLabel(btn, text, Math.max(22, fontSize), ink, 0, flat ? 1 : 2, true, w - 16);
+    createLabel(btn, text, Math.max(24, fontSize), ink, 0, flat ? 1 : 2, true, w - 16);
 
     bindButtonPress(btn, onClick);
     return btn;

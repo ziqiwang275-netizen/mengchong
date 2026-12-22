@@ -13,7 +13,7 @@ import { HomeLocation, ShopHomeView } from './ui/ShopHomeView';
 import { renovationHint, residentHint } from './ui/RenovationGoal';
 import { showFirstParty } from './ui/CakeParty';
 import {
-    applyLayout,
+    applyLayout, showPopup, retirePopup,
     cancelButtonPress,
     COLORS,
     createCozyButton,
@@ -222,7 +222,7 @@ export class GameApp extends Component {
     public showHome(welcomeCatId?: string): void {
         if (this.transition) return;
         this.beginView();
-        AudioManager.instance.setBgmTrack('cozy');
+        AudioManager.instance.setBgmTrack(welcomeCatId ? 'welcome' : 'cozy');
         this.homeView = new ShopHomeView(this.contentRoot!, {
             onPlayLevel: (levelId: number) => this.startLevel(levelId),
             onPlayDailyChallenge: () => this.startLevelDef(getDailyChallengeLevel()),
@@ -267,16 +267,16 @@ export class GameApp extends Component {
 
         this.session = cbs;
         if (level.mode === 'shelf') {
-            AudioManager.instance.setBgmTrack(level.isDailyChallenge ? 'rush' : 'cozy');
+            AudioManager.instance.setBgmTrack(level.isDailyChallenge ? 'rush' : 'tidy');
             this.activeGame = new ShelfSortGame(this.contentRoot!, level, cbs);
         } else if (level.mode === 'packing') {
-            AudioManager.instance.setBgmTrack('cozy');
+            AudioManager.instance.setBgmTrack('tidy');
             this.activeGame = new PackingGame(this.contentRoot!, level, cbs);
         } else if (level.mode === 'order_rush') {
             AudioManager.instance.setBgmTrack('rush');
             this.activeGame = new BistroRushGame(this.contentRoot!, level, cbs);
         } else {
-            AudioManager.instance.setBgmTrack('cozy');
+            AudioManager.instance.setBgmTrack('nap');
             this.activeGame = new AsmrBonusGame(this.contentRoot!, level, cbs);
         }
         this.ensureAllLayers();
@@ -568,6 +568,7 @@ export class GameApp extends Component {
         const hadStreak = SaveManager.instance.data.winStreak;
         const gems = SaveManager.instance.data.gems;
         const canRevive = !!(this.activeGame && this.activeGame.revive);
+        const reviveSeconds = level.mode === 'order_rush' ? 35 : 45;
 
         const mask = createUINode('LoseMask', this.popupRoot);
         drawRoundedPanel(mask, 720, 1280, 0, new Color(40, 26, 18, 175), null, 0, false);
@@ -580,7 +581,7 @@ export class GameApp extends Component {
 
         const topOff = canRevive ? 70 : 0;
         createSpriteNode(card, 'textures/cats/cat_orange', 144, 144, 0, 145 + topOff);
-        createLabel(card, '差一点点就整理好啦~', 36, COLORS.textDark, 0, 42 + topOff, true);
+        createLabel(card, '差一点就完成了', 36, COLORS.textDark, 0, 42 + topOff, true);
         const loseMsg = hadStreak > 0
             ? `${reason}\n续关即可保住当前 ${hadStreak} 连胜！`
             : reason;
@@ -589,13 +590,13 @@ export class GameApp extends Component {
         if (canRevive) {
             createCozyButton(
                 card,
-                `🎬 看广告保连胜续关 (+45秒)`,
+                `看广告续关 · +${reviveSeconds} 秒`,
                 466,
                 74,
                 COLORS.gold,
                 () => {
-                    this.showSimulatedAdModal('🔥 保住连胜续关 (+45秒)', () => {
-                        if (mask.isValid) mask.destroy();
+                    this.showSimulatedAdModal(`续关 · +${reviveSeconds} 秒`, () => {
+                        if (mask.isValid) retirePopup(mask);
                         if (this.activeGame && this.activeGame.revive) {
                             this.activeGame.revive();
                         }
@@ -609,16 +610,16 @@ export class GameApp extends Component {
             const hasEnoughGems = gems >= 10;
             createCozyButton(
                 card,
-                `💎 花 10 钻石续关（当前持有 ${gems}💎）`,
+                `10 钻石续关 · 现有 ${gems}`,
                 466,
                 68,
                 hasEnoughGems ? new Color(188, 224, 252, 255) : new Color(216, 208, 200, 255),
                 () => {
                     if (!SaveManager.instance.spendGems(10)) {
-                        spawnFloatText(this.popupRoot!, '钻石不足 10 颗！可通过七日签到/今日挑战免费领💎~', 0, 180, COLORS.textDark, 20);
+                        spawnFloatText(this.popupRoot!, '钻石不足，签到或挑战可获得', 0, 180, COLORS.textDark, 20);
                         return;
                     }
-                    if (mask.isValid) mask.destroy();
+                    if (mask.isValid) retirePopup(mask);
                     AudioManager.instance.playSfx('sfx_win', 0.8);
                     if (this.activeGame && this.activeGame.revive) {
                         this.activeGame.revive();
@@ -652,12 +653,13 @@ export class GameApp extends Component {
 
         const card = createUINode('OfflineCard', mask);
         drawPaperPanel(card, 540, 440, 32);
+        showPopup(mask, card);
 
         createSpriteNode(card, 'textures/cats/cat_orange_happy', 140, 140, 0, 115);
         createLabel(card, '欢迎店长回来！', 36, COLORS.textDark, 0, 16, true);
-        createLabel(card, `猫咪们乖乖看店赚了 +${fish} 小鱼干~`, 24, COLORS.textMuted, 0, -34, true);
+        createLabel(card, `猫咪看店赚了 ${fish} 鱼干`, 24, COLORS.textMuted, 0, -34, true);
         createCozyButton(card, '开心收下', 240, 72, COLORS.gold, () => {
-            mask.destroy();
+            retirePopup(mask);
             if (this.homeView) this.homeView.refreshCurrency();
             spawnFloatText(this.popupRoot!, `+${fish} 小鱼干！`, 0, 120, COLORS.textDark, 28);
         }, 0, -135, 25);
@@ -680,6 +682,7 @@ export class GameApp extends Component {
 
         const card = createUINode('AdCard', mask);
         drawPaperPanel(card, 540, 390, 30);
+        showPopup(mask, card);
 
         createLabel(card, '激励广告演示', 32, COLORS.textDark, 0, 116, true);
         createLabel(card, desc, 28, COLORS.textDark, 0, 44, true, 480);
@@ -690,7 +693,7 @@ export class GameApp extends Component {
             .call(() => { if (cdLbl.isValid) cdLbl.string = '正在发放奖励：1 秒...'; })
             .delay(0.9)
             .call(() => {
-                if (mask.isValid) mask.destroy();
+                if (mask.isValid) retirePopup(mask);
                 AudioManager.instance.playSfx('sfx_win', 0.7);
                 onReward();
             })
@@ -698,7 +701,7 @@ export class GameApp extends Component {
         if (onCancel) {
             createCozyButton(card, '取消观看', 216, 66, COLORS.warmPanel, () => {
                 countdown.stop();
-                mask.destroy();
+                retirePopup(mask);
                 onCancel();
             }, 0, -116, 23);
         }

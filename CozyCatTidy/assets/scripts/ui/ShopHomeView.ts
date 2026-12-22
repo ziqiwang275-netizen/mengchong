@@ -47,7 +47,7 @@ import { FurnitureDef, ManorZoneId } from '../core/Types';
 import { CatAgent, fitCatHat } from '../gameplay/CatAgent';
 import {
     COLORS,
-    bindButtonPress, gestureDistance, onLayout, touchTarget,
+    bindButtonPress, fadeIn, gestureDistance, onLayout, touchTarget,
     createCozyButton,
     createLabel,
     createSpriteNode,
@@ -58,6 +58,12 @@ import {
     spawnFloatText,
     spawnSparkles,
 } from '../ui/UIHelper';
+
+const MODE_LABELS = {
+    shelf: '货架分拣', packing: '空间装箱', order_rush: '甜品出餐',
+    asmr_spa: '猫咪洗护', asmr_clean: '深度清洁', asmr_unbox: '拆箱组装',
+    asmr_onsen: '樱花温泉', asmr_garden: '花房种植', asmr_cake: '手作蛋糕',
+};
 
 export interface HomeLocation {
     zone: ManorZoneId;
@@ -414,8 +420,10 @@ export class ShopHomeView {
             tag.setPosition(0, open ? 333 : 0, 0);
             drawRoundedPanel(tag, 584, open ? 139 : 266, 55, COLORS.cream, COLORS.woodDark, 9, false);
             createLabel(tag, zone.name, 92, COLORS.textDark, 0, open ? 0 : 58, true, 546);
-            if (!open) createLabel(tag, '🔒 ' + count + '/' + zone.unlockFurnitureCount, 80,
-                COLORS.textMuted, 0, -56, true, 528);
+            if (!open) {
+                createSpriteNode(tag, 'textures/a2/lock', 94, 94, -156, -56);
+                createLabel(tag, count + '/' + zone.unlockFurnitureCount, 80, COLORS.textMuted, 45, -56, true, 356);
+            }
             tile.on(Node.EventType.TOUCH_END, () => {
                 if (this.panMoved || this.isConstructing || this.mapZoom > 0.48) return;
                 AudioManager.instance.playSfx('sfx_btn');
@@ -1326,8 +1334,7 @@ export class ShopHomeView {
             const note = createUINode('VinylNote', node);
             const piano = id === 'furn_grand_piano';
             const start = piano ? new Vec3(83, 67, 0) : new Vec3(22, 42, 0);
-            if (id === 'furn_vinyl') createLabel(note, '♪', 24, new Color(224, 114, 142, 255), 0, 0, true);
-            else createSpriteNode(note, 'textures/a6/music/clef', 37, 37);
+            createSpriteNode(note, 'textures/a6/music/clef', 37, 37);
             const op = note.addComponent(UIOpacity);
             op.opacity = 0;
             tween(note)
@@ -1467,6 +1474,7 @@ export class ShopHomeView {
         this.clearQuickPopover();
         const pop = this.quickPopoverNode = createUINode('ShopQuick', this.hudLayer);
         const panel = this.shopDock(pop);
+        fadeIn(pop);
         const hint = held ? (f.draggable ? '拖动调整位置，松手进入自由摆设' : '位置固定，松手预览造型')
             : (f.draggable ? '长按家具可直接拖动' : '位置固定，可更换造型');
         createLabel(panel, f.name, 32, COLORS.textDark, 0, held ? 30 : 82, true, 484);
@@ -1498,6 +1506,7 @@ export class ShopHomeView {
         onLayout(mask, m => ensureUITransform(mask, m.fullW, m.fullH));
         mask.on(Node.EventType.TOUCH_START, (e: EventTouch) => { e.propagationStopped = true; });
         const panel = this.shopDock(mask);
+        fadeIn(mask);
         const title = createLabel(panel, '', 24, COLORS.textDark, 0, 107, true, 642);
         const choices: Node[] = [];
 
@@ -1556,7 +1565,7 @@ export class ShopHomeView {
         pop.setPosition(pos.x, pos.y + (f.height * f.scale) / 2 + 40, 0);
         drawRoundedPanel(pop, 278, 58, 22, new Color(255, 252, 242, 246), COLORS.outline, 3, true);
 
-        createCozyButton(pop, '🎨 换造型', 124, 42, COLORS.mint, () => {
+        createCozyButton(pop, '换造型', 124, 42, COLORS.mint, () => {
             const nextIdx = SaveManager.instance.cycleFurnitureStyle(f.id);
             const nextStyle = f.styles[nextIdx];
             AudioManager.instance.playSfx('sfx_hammer');
@@ -1566,7 +1575,7 @@ export class ShopHomeView {
             this.renderManorWorld(f.id);
         }, -66, 0, 17);
 
-        createCozyButton(pop, '🏠 改墙地', 124, 42, COLORS.gold, () => {
+        createCozyButton(pop, '改墙地', 124, 42, COLORS.gold, () => {
             this.clearQuickPopover();
             this.openWardrobeThemeModal('finish', 0, f.zone);
         }, 66, 0, 17);
@@ -1591,7 +1600,7 @@ export class ShopHomeView {
         const badge = createUINode('LockBadge', mist);
         badge.setPosition(0, 20, 0);
         drawRoundedPanel(badge, 500, 172, 28, COLORS.cream, COLORS.outline, 4, true);
-        createLabel(badge, `🔒 ${z.icon} ${z.name} · 待解锁`, 29, COLORS.textDark, 0, 44, true);
+        createLabel(badge, `${z.name} · 待解锁`, 29, COLORS.textDark, 0, 44, true);
         createLabel(badge, z.subtitle, 20, COLORS.textMuted, 0, 4, false);
         createLabel(
             badge,
@@ -1865,7 +1874,7 @@ export class ShopHomeView {
                         const aff = SaveManager.instance.addCatAffection(pettedCat.def.id, 2);
                         this.refreshCurrency();
                         pettedCat.reactToPet(false);
-                        const lvTxt = aff.leveledUp ? ` ❤️好感Lv.${aff.level}！` : '';
+                        const lvTxt = aff.leveledUp ? ` 好感Lv.${aff.level}！` : '';
                         spawnFloatText(this.fxLayer, `${pettedCat.def.name}：喵~ +1小鱼干${lvTxt}`, 0, 120, COLORS.textDark, 22);
                     }
                     return true;
@@ -1967,13 +1976,13 @@ export class ShopHomeView {
         const pCard = createUINode('BuildBar', site);
         pCard.setPosition(Math.max(-240, Math.min(240, shopX)) - shopX, 108, 0);
         drawRoundedPanel(pCard, 196, 42, 16, COLORS.cream, COLORS.outline, 3, true);
-        const pLbl = createLabel(pCard, '🔨 施工建造中...', 18, COLORS.textDark, 0, 0, true);
+        const pLbl = createLabel(pCard, '施工建造中...', 18, COLORS.textDark, 0, 0, true);
 
         tween(site)
             .delay(0.45)
-            .call(() => { if (pLbl.isValid) pLbl.string = '🔨 组装造型 50%...'; })
+            .call(() => { if (pLbl.isValid) pLbl.string = '组装造型 50%...'; })
             .delay(0.45)
-            .call(() => { if (pLbl.isValid) pLbl.string = '✨ 即将完工 95%!'; })
+            .call(() => { if (pLbl.isValid) pLbl.string = '即将完工 95%!'; })
             .delay(0.35)
             .call(() => {
                 if (site.isValid) site.destroy();
@@ -2010,10 +2019,11 @@ export class ShopHomeView {
                 if (unlockedCat) {
                     const c = CATS.find(x => x.id === unlockedCat);
                     if (c) {
+                        AudioManager.instance.setBgmTrack('welcome');
                         const greet = AudioManager.instance.delayedEffect('cat_mew');
                         tween(this.root).delay(0.55).call(() => {
                             greet();
-                            spawnFloatText(this.fxLayer, `🐱 新猫咪【${c.name}】搬进庄园啦！`, 0, 150, new Color(220, 96, 62, 255), 24);
+                            spawnFloatText(this.fxLayer, `新猫咪【${c.name}】搬进庄园啦！`, 0, 150, new Color(220, 96, 62, 255), 24);
                         }).start();
                     }
                 }
@@ -2035,6 +2045,7 @@ export class ShopHomeView {
     // The purchase is already saved. Reopening the app goes straight to the settled pair.
     private playRugArrival(shield: Node, rug: FurnitureDef): void {
         tween(shield).delay(0.88).call(() => {
+            AudioManager.instance.setBgmTrack('welcome');
             AudioManager.instance.playSfx('sfx_win', 0.72);
             this.renderManorWorld(rug.id);
             const orange = this.catAgents.find(a => a.def.id === 'cat_orange')!;
@@ -2217,7 +2228,7 @@ export class ShopHomeView {
             const s = this.headerHeight / 226;
             sign.setScale(s, s, 1);
         });
-        createLabel(sign, '切换区域', 19, ink, 14, 6, true, 145);
+        createLabel(sign, '切换区域', 22, ink, 14, 6, true, 145);
         this.zoneLocLabel = createLabel(sign, '', 30, ink, 14, -23, true, 185);
         this.zoomToggleLabel = tool('Zoom', '全景', 137, 108, 'map', 103, 78, () => {
             if (this.mapZoom <= 0.48) this.focusZone(this.activeZone, true);
@@ -2263,8 +2274,7 @@ export class ShopHomeView {
         tab('猫咪乐园', 'cat', 0, () => this.openCatBookModal(0));
         tab('选择关卡', 'flag', 230, () => this.openLevelSelectModal(0));
         const level = getLevelConfig(save.currentLevel);
-        const mode = level.mode === 'shelf' ? '货架分拣' : level.mode === 'packing' ? '空间装箱'
-            : level.mode === 'order_rush' ? '甜品出餐' : 'ASMR彩蛋';
+        const mode = MODE_LABELS[level.mode];
         const play = button(bottom, 'StartShop', 0, 0, 580, 136, () => this.cbs.onPlayLevel(level.id));
         const face = sprite(play, 'play', 604, 150);
         const heading = createLabel(face, '开始营业', 57, cream, 23, 21, true, 311);
@@ -2389,7 +2399,7 @@ export class ShopHomeView {
     private updateEditTools(): void {
         const f = this.editTarget;
         const style = f && (f.styles[SaveManager.instance.data.furnitureStyleIndex[f.id]] || f.styles[0]);
-        this.editHint.string = f ? f.name + '  ·  ' + style!.name + (f.draggable ? '' : '（固定）') : '轻点选中家具，拖动调整位置';
+        this.editHint.string = f ? f.name + '  ·  ' + style!.name + (f.draggable ? '' : '（固定）') : '选中家具，拖动摆放';
         this.editUndo.opacity = this.shopEdits.canUndo ? 255 : 120;
         this.editStyle.opacity = f ? 255 : 120;
         this.resetPiece.opacity = f?.draggable && SaveManager.instance.data.furniturePos[f.id] ? 255 : 120;
@@ -2409,6 +2419,7 @@ export class ShopHomeView {
         const shop = this.activeZone === 'shop';
         this.editTools.active = on && shop;
         this.bottomHud.active = !this.editTools.active;
+        fadeIn(this.editTools.active ? this.editTools : this.bottomHud);
         this.editTitle.string = shop ? '杂货铺  ·  自由摆设' : '拖动家具移位 · 点家具换造型';
         this.updateEditTools();
         if (this.editBanner) this.editBanner.active = on;
@@ -2498,6 +2509,7 @@ export class ShopHomeView {
         Tween.stopAllByTarget(fade);
         tween(fade).to(0.12, { opacity: 0 }).call(() => {
             if (this.modalFrame === frame) this.closeModals();
+            else if (frame.mask.isValid) frame.mask.destroy();
         }).start();
     }
 
@@ -2517,7 +2529,9 @@ export class ShopHomeView {
             tween(fade).to(0.12, { opacity: 255 }, { easing: 'quadOut' }).start();
             return body;
         }
-        this.closeModals();
+        // Let the next sheet cover the last one while it fades out.
+        if (current) this.dismissModal();
+        else this.closeModals();
 
         if (!current) AudioManager.instance.playSfx('sfx_paper');
         const mask = createUINode('ModalMask', this.modalLayer);
@@ -2533,17 +2547,17 @@ export class ShopHomeView {
         rim.roundRect(-w / 2 - 8, -h / 2 - 3, w + 16, h + 10, 38);
         rim.fill();
         drawPaperPanel(createUINode('Paper', panel), w, h, 32);
-        const y = h / 2 - 47;
+        const y = h / 2 - 52;
         createSpriteNode(panel, HOME_ART + 'mission', w - 186, 78, 0, y);
         createSpriteNode(panel, icon || 'textures/a2/bow', 82, 82, -w / 2 + 56, y);
         createLabel(panel, title, 36, COLORS.textDark, 0, y + 1, true, w - 258);
 
         const close = createUINode('Close', panel);
-        close.setPosition(w / 2 - 53, y, 0);
-        const g = drawRoundedPanel(close, 60, 60, 27, new Color(210, 93, 75), COLORS.binding, 3);
+        close.setPosition(w / 2 - 64, y, 0);
+        const g = drawRoundedPanel(close, 68, 68, 32, new Color(210, 93, 75), COLORS.binding, 3);
         g.lineWidth = 3;
         g.strokeColor = new Color(255, 192, 153);
-        g.circle(0, 1, 25);
+        g.circle(0, 1, 29);
         g.stroke();
         g.lineWidth = 7;
         g.strokeColor = COLORS.cream;
@@ -2552,7 +2566,7 @@ export class ShopHomeView {
             g.lineTo(10, -sign * 10);
             g.stroke();
         }
-        touchTarget(close, 76, 76);
+        touchTarget(close, 96, 96);
         bindButtonPress(close, () => this.dismissModal());
         panel.setScale(0.94, 0.94, 1);
         tween(panel).to(0.18, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
@@ -2584,13 +2598,13 @@ export class ShopHomeView {
         select: () => void, ready = false): void {
         const pitch = 600 / count;
         const w = pitch - 10;
-        const tab = createCozyButton(panel, label, w, 60, active ? COLORS.cranberry : COLORS.woodSlot,
+        const tab = createCozyButton(panel, label, w, 66, active ? COLORS.cranberry : COLORS.woodSlot,
             () => { if (!active) select(); }, (i - (count - 1) / 2) * pitch, y, 24, active ? COLORS.cream : COLORS.textDark, !active);
         if (ready) this.markReady(tab, w / 2 - 6, 26);
     }
 
     private note(parent: Node, text: string, x: number, y: number, w: number, lines = 2): void {
-        const label = createLabel(parent, text, 21, COLORS.textMuted, x, y, false, w);
+        const label = createLabel(parent, text, 23, COLORS.textDark, x, y, false, w);
         label.enableWrapText = true;
         label.horizontalAlign = Label.HorizontalAlign.LEFT;
         ensureUITransform(label.node, w, lines * label.lineHeight + 4);
@@ -2773,12 +2787,13 @@ export class ShopHomeView {
 
             const card = this.paperCard(panel, `ZonePick_${z.id}`, cx, cy, 184, 126,
                 active ? 'selected' : open ? 'plain' : 'muted');
-            createLabel(card, `${z.icon} ${z.name}`, 22, COLORS.textDark, 0, 26, true, 168);
+            createSpriteNode(card, open ? z.icon : 'textures/a2/lock', 43, 43, -64, 26);
+            createLabel(card, z.name, 23, COLORS.textDark, 20, 26, true, 130);
+            touchTarget(card, 184, 126);
             const status = active && open ? '当前位置' : open ? '已开放 · 前往' : `${save.ownedFurniture.length}/${z.unlockFurnitureCount} 件解锁`;
             createLabel(card, status, 20, open ? COLORS.leafInk : COLORS.binding, 0, -22, true, 168);
 
-            card.on(Node.EventType.TOUCH_END, () => {
-                AudioManager.instance.playSfx('sfx_btn');
+            bindButtonPress(card, () => {
                 this.dismissModal();
                 this.focusZone(z.id, true);
             });
@@ -2791,13 +2806,13 @@ export class ShopHomeView {
     }
 
     private openSettingsToolsModal(): void {
-        const panel = this.createModalFrame('贴心设置', 610, 790, HOME_ART + 'gear');
+        const panel = this.createModalFrame('设置', 610, 790, HOME_ART + 'gear');
         const save = SaveManager.instance.data;
         const option = (index: number, art: string, title: string, desc: string, action: string, run: () => void) => {
             const row = this.paperCard(panel, title, 0, 216 - index * 142, 556, 122);
             createSpriteNode(row, art, 84, index === 2 ? 60 : 84, -216, 0);
             createLabel(row, title, 26, COLORS.textDark, -31, 22, true, 278);
-            createLabel(row, desc, 21, COLORS.textMuted, -31, -21, false, 278);
+            createLabel(row, desc, 23, COLORS.textDark, -31, -21, false, 278);
             const tag = createUINode('Action', row);
             tag.setPosition(186, 0, 0);
             drawRoundedPanel(tag, 146, 56, 24, index === 2 ? COLORS.gold : COLORS.mint, null, 0, false);
@@ -2805,7 +2820,7 @@ export class ShopHomeView {
             touchTarget(row, 556, 122);
             bindButtonPress(row, run);
         };
-        option(0, 'textures/a5/goods_bell', '背景音乐', save.asmrPureMode ? '当前为纯 ASMR 拟音' : 'Lo-fi 音乐已开启',
+        option(0, 'textures/a5/goods_bell', '背景音乐', save.asmrPureMode ? '只听拟音' : '背景音乐已开启',
             save.asmrPureMode ? '开启音乐' : '只听拟音', () => {
                 save.asmrPureMode = !save.asmrPureMode;
                 SaveManager.instance.save();
@@ -2822,7 +2837,7 @@ export class ShopHomeView {
             });
         });
         option(3, 'textures/a5/goods_book', '玩法指南', '营业、装修和猫咪心愿', '翻一翻', () => this.openHowToPlayModal());
-        createLabel(panel, '双指捏合或滚动鼠标滚轮，可以缩放庄园全景', 21, COLORS.textMuted, 0, -330, false, 546);
+        createLabel(panel, '双指捏合，缩放庄园', 21, COLORS.textMuted, 0, -330, false, 546);
     }
 
     private openActivityHubModal(tab: 'checkin' | 'challenge' | 'tasks' | 'chests' = 'checkin'): void {
@@ -2868,7 +2883,7 @@ export class ShopHomeView {
             drawRoundedPanel(tab, 142, 64, 21, active ? COLORS.gold : open ? COLORS.warmPanel : COLORS.oat,
                 active ? COLORS.binding : COLORS.seam, active ? 3 : 2, false);
             if (!open) createSpriteNode(tab, 'textures/a2/lock', 30, 32, -49, 1);
-            createLabel(tab, zone.name, 22, open || active ? COLORS.textDark : COLORS.textMuted,
+            createLabel(tab, zone.name, 24, open || active ? COLORS.textDark : COLORS.textMuted,
                 open ? 0 : 15, 0, true, open ? 126 : 98);
             touchTarget(tab, 142, 64);
             bindButtonPress(tab, () => { if (!active) select(zone.id); });
@@ -2918,7 +2933,7 @@ export class ShopHomeView {
                 const status = count ? `${count} 件可选` : `已有 ${save.ownedFurniture.length} 件`;
                 createLabel(panel, `${status} · ${progressHint(save.ownedFurniture.length)}`, 21, COLORS.leafInk, 0, 63, true, 580);
             } else {
-                createLabel(panel, '家具已集齐 · 可自由摆设或换造型', 24, COLORS.leafInk, 0, 97, true, 580);
+                createLabel(panel, '家具已集齐', 24, COLORS.leafInk, 0, 97, true, 580);
             }
         }
 
@@ -2940,7 +2955,7 @@ export class ShopHomeView {
 
             const owned = save.ownedFurniture.indexOf(f.id) !== -1;
             if (owned) {
-                createCozyButton(card, `换造型 · ${curStyle.name}`, 258, 50, COLORS.mint, () => {
+                createCozyButton(card, `换造型 · ${curStyle.name}`, 258, 56, COLORS.mint, () => {
                     if (f.zone === 'shop') {
                         this.closeModals();
                         this.previewStyle(f, true);
@@ -2951,11 +2966,11 @@ export class ShopHomeView {
                     AudioManager.instance.playSfx('sfx_hammer');
                     this.renderManorWorld(f.id);
                     this.openFurnitureModal(zoneTab);
-                }, 0, -64, 17);
+                }, 0, -64, 23);
             } else if (!zoneOpen) {
                 createCozyButton(card, `未解锁 · ${f.cost} 鱼干`, 250, 50, new Color(216, 208, 200, 255), () => {
                     spawnFloatText(this.modalLayer, `到已开放区域再添 ${zDef.unlockFurnitureCount - save.ownedFurniture.length} 件家具吧`, 0, 0, COLORS.textDark, 21);
-                }, 0, -64, 17);
+                }, 0, -64, 23);
             } else {
                 const canAfford = save.fish >= f.cost;
                 createCozyButton(
@@ -2975,12 +2990,12 @@ export class ShopHomeView {
 
     // ==================== 3. NON-FURNITURE: MAGIC GARDEN MODAL ====================
     private openMagicGardenModal(selectedPlot = -1): void {
-        const panel = this.createModalFrame('扭蛋花圃', 654, 1140, HOME_ART + 'garden');
+        const panel = this.createModalFrame('扭蛋花圃', 654, 1120, HOME_ART + 'garden');
         const save = SaveManager.instance.data;
 
         this.funTabs(panel, true);
 
-        createLabel(panel, '每通关一次，已种下的植物成长一格', 22, COLORS.textMuted, 0, 352);
+        createLabel(panel, '每过一关，植物长一格', 22, COLORS.textMuted, 0, 352);
         const targetPlotIdx = selectedPlot >= 0 ? selectedPlot : save.gardenPlots.findIndex(p => p.cropId === null);
         save.gardenPlots.forEach((plot, idx) => {
             const cx = idx % 2 === 0 ? -152 : 152;
@@ -3031,7 +3046,7 @@ export class ShopHomeView {
                             spawnSparkles(this.fxLayer, 0, 0, 18, '#94CE86');
                             this.refreshCurrency();
                             this.openMagicGardenModal(-1);
-                            spawnFloatText(this.modalLayer, `🌱 收获【${res.cropName}】+${res.fish}小鱼干！`, 0, 220, COLORS.textDark, 24);
+                            spawnFloatText(this.modalLayer, `收获【${res.cropName}】+${res.fish}小鱼干！`, 0, 220, COLORS.textDark, 24);
                         }
                     }, 0, -65, 22, COLORS.textDark);
                 } else {
@@ -3057,16 +3072,16 @@ export class ShopHomeView {
             const canPlant = save.fish >= c.seedCost && targetPlotIdx >= 0;
             createCozyButton(item, `${c.seedCost} 鱼干`, 138, 56, canPlant ? COLORS.gold : COLORS.oat, () => {
                 if (targetPlotIdx < 0) {
-                    spawnFloatText(this.modalLayer, '没有空闲花盆啦，先去闯关成熟收获吧！', 0, 0, COLORS.textDark, 21);
+                    spawnFloatText(this.modalLayer, '花盆已满，通关后再来收获', 0, 0, COLORS.textDark, 21);
                     return;
                 }
                 if (SaveManager.instance.plantCrop(targetPlotIdx, c.id)) {
                     AudioManager.instance.playSfx('sfx_place');
                     this.refreshCurrency();
                     this.openMagicGardenModal(-1);
-                    spawnFloatText(this.modalLayer, `🌱 已种下【${c.name}】，通关 ${c.levelsToGrow} 关即可收获！`, 0, 220, COLORS.textDark, 22);
+                    spawnFloatText(this.modalLayer, `种下${c.name} · ${c.levelsToGrow} 关后收获`, 0, 220, COLORS.textDark, 22);
                 } else {
-                    spawnFloatText(this.modalLayer, '小鱼干不够买种子喵~', 0, 0, COLORS.textDark, 22);
+                    spawnFloatText(this.modalLayer, '鱼干不足', 0, 0, COLORS.textDark, 22);
                 }
             }, 0, -105, 21);
         });
@@ -3171,7 +3186,7 @@ export class ShopHomeView {
                 if (hd) fitCatHat(createSpriteNode(cSp, hd.texture, 70, 49), hd.id, curCat.id, 'sit', 132);
             }
             createLabel(catBox, `当前装扮：${curCat.name}（${curCat.breed}）`, 23, COLORS.textDark, 72, 34, true, 340);
-            createLabel(catBox, eqHatId ? '✨ 已佩戴头饰 · 离线产速 +20%！' : '挑选一顶可爱头饰给它戴上吧~', 18, COLORS.textMuted, 72, -2, false, 340);
+            createLabel(catBox, eqHatId ? '已佩戴 · 离线收益 +20%' : '给它挑顶帽子吧', 18, COLORS.textMuted, 72, -2, false, 340);
             if (unlocked.length > 1) {
                 createCozyButton(catBox, '换下一只猫 ▸', 176, 44, COLORS.mint, () => this.openWardrobeThemeModal('hats', (selectedCatIdx + 1) % unlocked.length), 72, -48, 18);
             }
@@ -3263,7 +3278,7 @@ export class ShopHomeView {
 
     // ==================== 4B. STAR GACHA MACHINE (3 STARS / SPIN -> WALL DECORS!) ====================
     private openStarGachaModal(lastResult?: { title: string; desc: string }): void {
-        const panel = this.createModalFrame('扭蛋花圃', 654, 1140, HOME_ART + 'garden');
+        const panel = this.createModalFrame('扭蛋花圃', 654, 1120, HOME_ART + 'garden');
         const save = SaveManager.instance.data;
 
         this.funTabs(panel, false);
@@ -3415,8 +3430,8 @@ export class ShopHomeView {
         const descLbl = createLabel(
             hero,
             dailyLvl.mode === 'order_rush'
-                ? '今日词条：黄金皇冠急单客人概率翻倍！满足黄金急单额外掉落随机稀有道具 + 15🐟！'
-                : '今日词条：全盲盒 + 玻璃锁柜 + 黄金特供齐上阵，开局还可 3 选 1 猫神祝福！',
+                ? '黄金急单概率翻倍，完成可多得 15 鱼干和随机道具'
+                : '开局选一张祝福，留意盲盒、玻璃柜和黄金商品',
             20,
             new Color(118, 76, 52, 255),
             0,
@@ -3466,11 +3481,12 @@ export class ShopHomeView {
         const offlineCap = SaveManager.instance.getOfflineFishCap();
 
         const hero = this.paperCard(panel, 'ProsHero', 0, 276, 592, 174, 'ready');
-        createLabel(hero, `${p.badgeIcon} Lv.${p.level} · ${p.title}`, 27, COLORS.textDark, 0, 50, true);
+        createSpriteNode(hero, p.badgeIcon, 56, 56, -226, 48);
+        createLabel(hero, `Lv.${p.level} · ${p.title}`, 27, COLORS.textDark, 0, 50, true);
         createLabel(hero, `当前繁华度：${p.score} 分${p.level < PROSPERITY_TIERS.length ? `（下一级需 ${p.nextMinScore} 分）` : '（已达传奇满级！）'}`, 20, new Color(206, 92, 48, 255), 0, 6, true);
-        createLabel(hero, `已开 ${zonesOpen}/${MANOR_ZONES.length} 区域 · 通关鱼干 +${multPct}% · 离线鱼干上限 ${offlineCap}🐟`, 18, new Color(64, 146, 92, 255), 0, -40, true, 556);
+        createLabel(hero, `${zonesOpen}/${MANOR_ZONES.length} 区 · 鱼干 +${multPct}% · 离线最多 ${offlineCap} 鱼干`, 23, COLORS.leafInk, 0, -40, true, 556);
 
-        createLabel(panel, '✨ 建造家具、换壁纸地板、挂墙饰、养猫升好感都能提升繁华度！', 18, COLORS.textMuted, 0, 152, false, 580);
+        createLabel(panel, '装扮房间、提升猫咪好感，都能增加繁华度', 23, COLORS.textMuted, 0, 152, false, 580);
 
         // Clean 2 cols x 5 rows grid for all 10 Prosperity Tiers!
         PROSPERITY_TIERS.forEach((t, idx) => {
@@ -3480,8 +3496,9 @@ export class ShopHomeView {
             const cy = 78 - row * 104;
             const reached = p.score >= t.minScore;
             const card = this.paperCard(panel, `Tier_${t.level}`, cx, cy, 286, 88, reached ? 'selected' : 'plain');
-            createLabel(card, `${t.badgeIcon} Lv.${t.level} ${t.title}`, 21, COLORS.textDark, 0, 18, true, 266);
-            createLabel(card, reached ? `已达成 (${t.minScore}分) ✓` : `需 ${t.minScore} 繁华度`, 19, reached ? COLORS.leafInk : COLORS.textMuted, 0, -18, true, 266);
+            createSpriteNode(card, t.badgeIcon, 46, 46, -112, 0);
+            createLabel(card, `Lv.${t.level} ${t.title}`, 22, COLORS.textDark, 24, 18, true, 218);
+            createLabel(card, reached ? `已达成 · ${t.minScore} 分` : `需 ${t.minScore} 繁华度`, 21, reached ? COLORS.leafInk : COLORS.textMuted, 24, -18, true, 218);
         });
     }
 
@@ -3523,24 +3540,24 @@ export class ShopHomeView {
         g.stroke();
 
         // Top Polaroid header caption
-        createLabel(layer, '📸 COZY CAT TIDY · 庄园打卡拍立得', 24, COLORS.textDark, 0, 548, true);
-        createLabel(layer, '可单指拖动或切换全景调整构图，点击下方保存打卡照！', 17, COLORS.textMuted, 0, 496, false);
+        createLabel(layer, 'COZY CAT TIDY · 庄园打卡拍立得', 24, COLORS.textDark, 0, 548, true);
+        createLabel(layer, '拖动画面调整构图', 23, COLORS.textMuted, 0, 496, false);
 
         // Bottom Polaroid handwritten-style signature stamp!
-        createLabel(layer, `${p.badgeIcon} Lv.${p.level} 【${p.title}】 · 繁华度 ${p.score}`, 25, COLORS.textDark, 0, -365, true);
+        createLabel(layer, `Lv.${p.level} ${p.title} · 繁华度 ${p.score}`, 25, COLORS.textDark, 0, -365, true);
         createLabel(
             layer,
-            `🐱 ${save.unlockedCats.length}/${CATS.length} 只猫咪  ·  🛋️ ${save.ownedFurniture.length}/${FURNITURE_LIST.length} 件家具  ·  🔥 ${save.winStreak} 连胜`,
+            `${save.unlockedCats.length}/${CATS.length} 只猫咪  ·  ${save.ownedFurniture.length}/${FURNITURE_LIST.length} 件家具  ·  ${save.winStreak} 连胜`,
             19,
             COLORS.textMuted,
             0,
             -415,
             true
         );
-        createLabel(layer, `📅 ${getTodayDateKey()} · 《猫咪整理屋》我的梦想庄园`, 17, new Color(188, 126, 86, 255), 0, -460, true);
+        createLabel(layer, `${getTodayDateKey()} · 《猫咪整理屋》我的梦想庄园`, 17, new Color(188, 126, 86, 255), 0, -460, true);
 
         // Clean control buttons at the bottom of the Polaroid card
-        createCozyButton(layer, '🗺️ 全景/近景', 194, 62, COLORS.mint, () => {
+        createCozyButton(layer, '全景/近景', 194, 62, COLORS.mint, () => {
             if (this.mapZoom <= 0.48) {
                 this.focusZone(this.activeZone, true);
             } else {
@@ -3548,7 +3565,7 @@ export class ShopHomeView {
             }
         }, -214, -562, 20);
 
-        createCozyButton(layer, '💾 保存打卡照', 216, 62, COLORS.pink, () => {
+        createCozyButton(layer, '保存打卡照', 216, 62, COLORS.pink, () => {
             AudioManager.instance.playSfx('sfx_win', 0.8);
             // Camera flash effect!
             const flash = createUINode('CameraFlash', this.fxLayer);
@@ -3572,7 +3589,7 @@ export class ShopHomeView {
             } catch {
                 // Ignore tainted canvas / platform restriction cleanly
             }
-            spawnFloatText(this.fxLayer, '📸 庄园拍立得打卡照已拍好啦！', 0, 320, COLORS.textDark, 24);
+            spawnFloatText(this.fxLayer, '庄园拍立得打卡照已拍好啦！', 0, 320, COLORS.textDark, 24);
         }, 0, -562, 20, COLORS.white);
 
         createCozyButton(layer, '✕ 退出拍照', 194, 62, COLORS.warmPanel, () => {
@@ -3603,12 +3620,12 @@ export class ShopHomeView {
 
             const row = this.paperCard(panel, `TaskRow_${t.id}`, 0, cy, 594, 96,
                 claimed ? 'muted' : canClaim ? 'ready' : 'plain');
-            createLabel(row, t.title, 22, COLORS.textDark, -74, 20, true, 415);
+            createLabel(row, t.title, 25, COLORS.textDark, -74, 20, true, 415);
             const propTxt = t.rewardProp ? ' + 道具 ×1' : '';
-            createLabel(row, `进度 ${prog}/${t.target}   ·   鱼干 +${t.rewardFish}${propTxt}`, 20, COLORS.textMuted, -74, -19, false, 415);
+            createLabel(row, `鱼干 +${t.rewardFish}${propTxt}`, 23, COLORS.textMuted, -74, -19, false, 415);
 
             if (claimed) {
-                createCozyButton(row, '已领取', 120, 48, new Color(204, 198, 190, 255), () => {}, 216, 0, 18);
+                createLabel(row, '已领取', 23, COLORS.textMuted, 216, 0);
             } else if (canClaim) {
                 createCozyButton(row, '领奖', 124, 56, COLORS.cranberry, () => {
                     const res = SaveManager.instance.claimTask(t.id);
@@ -3616,11 +3633,11 @@ export class ShopHomeView {
                         AudioManager.instance.playSfx('sfx_win');
                         this.refreshCurrency();
                         this.openDailyTasksModal();
-                        spawnFloatText(this.modalLayer, `🎉 领取任务奖励 +${res.rewardFish} 小鱼干！`, 0, 220, COLORS.textDark, 24);
+                        spawnFloatText(this.modalLayer, `领取任务奖励 +${res.rewardFish} 小鱼干！`, 0, 220, COLORS.textDark, 24);
                     }
                 }, 216, 0, 19, COLORS.white);
             } else {
-                createCozyButton(row, `${prog}/${t.target}`, 114, 46, COLORS.cream, () => {}, 216, 0, 18);
+                createLabel(row, `${prog}/${t.target}`, 25, COLORS.textDark, 216, 0);
             }
         });
     }
@@ -3655,7 +3672,7 @@ export class ShopHomeView {
                         spawnSparkles(this.fxLayer, 0, 0, 24, '#FFD452');
                         this.refreshCurrency();
                         this.openMilestoneChestsModal(page);
-                        spawnFloatText(this.modalLayer, `🎁 开启宝箱！+${got.rewardFish}🐟 + 稀有道具！`, 0, 200, COLORS.textDark, 24);
+                        spawnFloatText(this.modalLayer, `开启宝箱！+${got.rewardFish} 鱼干 + 稀有道具！`, 0, 200, COLORS.textDark, 24);
                     }
                 }, 214, 0, 18, COLORS.white);
             } else {
@@ -3677,7 +3694,7 @@ export class ShopHomeView {
         const catDef = CATS.find(c => c.id === line.speakerCatId) || CATS[0];
         const isLast = lineIdx >= story.lines.length - 1;
 
-        const panel = this.createModalFrame(story.title, 636, 680);
+        const panel = this.createModalFrame(story.title, 636, 680, MANOR_ZONES.find(z => z.id === zoneId)?.icon);
 
         // Cozy illustrated portrait stage
         const stage = createUINode('StoryStage', panel);
@@ -3691,15 +3708,15 @@ export class ShopHomeView {
         const moodPill = createUINode('MoodPill', stage);
         moodPill.setPosition(104, 48, 0);
         drawRoundedPanel(moodPill, 210, 42, 18, COLORS.pinkSoft, COLORS.outline, 2.5, false);
-        createLabel(moodPill, line.mood, 19, COLORS.textDark, 0, 0, true);
+        createLabel(moodPill, line.mood, 23, COLORS.textDark, 0, 0, true);
         createLabel(stage, line.speakerName, 30, COLORS.textDark, 104, -14, true);
-        createLabel(stage, `剧情进度：${lineIdx + 1} / ${story.lines.length}`, 18, COLORS.textMuted, 104, -62, true);
+        createLabel(stage, `${lineIdx + 1} / ${story.lines.length}`, 22, COLORS.textMuted, 104, -62, true);
 
         // Story dialogue speech box (proper multi-line wrapping for crisp readability!)
         const dlg = createUINode('DialogueBox', panel);
         dlg.setPosition(0, -104, 0);
         drawRoundedPanel(dlg, 556, 152, 24, new Color(255, 252, 244, 255), COLORS.outline, 3.5, true);
-        const dlgLbl = createLabel(dlg, line.text, 23, COLORS.textDark, 0, 2, true);
+        const dlgLbl = createLabel(dlg, line.text, 26, COLORS.textDark, 0, 2, true);
         dlgLbl.overflow = Label.Overflow.RESIZE_HEIGHT;
         dlgLbl.lineHeight = 35;
         ensureUITransform(dlgLbl.node, 496, 120);
@@ -3708,8 +3725,8 @@ export class ShopHomeView {
         const btnText = !isLast
             ? '继续对话 ▸'
             : alreadyViewed
-                ? '✨ 重温完成 · 回到庄园'
-                : `🎁 收下开业贺礼 (+${story.rewardFish}🐟)`;
+                ? '回到庄园'
+                : `收下 ${story.rewardFish} 鱼干`;
         createCozyButton(
             panel,
             btnText,
@@ -3727,7 +3744,7 @@ export class ShopHomeView {
                         AudioManager.instance.playSfx('sfx_win');
                         spawnSparkles(this.fxLayer, 0, 120, 22, '#FFD452');
                         this.refreshCurrency();
-                        spawnFloatText(this.fxLayer, `🎉 领到开业红包 +${story.rewardFish} 小鱼干！`, 0, 210, new Color(216, 92, 46, 255), 24);
+                        spawnFloatText(this.fxLayer, `领到开业红包 +${story.rewardFish} 小鱼干！`, 0, 210, new Color(216, 92, 46, 255), 24);
                     }
                 }
             },
@@ -3741,7 +3758,7 @@ export class ShopHomeView {
     private openStoryAlbumModal(page = 0): void {
         const panel = this.createModalFrame('开业剧场', 654, 980, 'textures/a5/goods_book');
         const save = SaveManager.instance.data;
-        createLabel(panel, '每解锁一个新区域即可欣赏猫咪开业小剧场并领专属红包！', 18, COLORS.textMuted, 0, 368, false, 590);
+        createLabel(panel, '新房间开放后，首次观看可领鱼干', 23, COLORS.textMuted, 0, 368, false, 590);
 
         const slice = ZONE_STORIES.slice(page * 6, (page + 1) * 6);
         slice.forEach((st, idx) => {
@@ -3755,13 +3772,13 @@ export class ShopHomeView {
 
             const mascot = CATS.find(c => c.id === st.lines[0].speakerCatId) || CATS[0];
             createSpriteNode(row, mascot.texture, 74, 74, -234, 0);
-            createLabel(row, st.title, 19, COLORS.textDark, -18, 20, true, 326);
+            createLabel(row, st.title, 24, COLORS.textDark, -18, 20, true, 326);
             createLabel(
                 row,
                 unlocked
-                    ? (viewed ? '已解锁 · 可随时重温温馨对话' : `观看领取 ${st.rewardFish} 鱼干`)
-                    : `🔒 建造满 ${zDef.unlockFurnitureCount} 件家具解锁`,
-                16,
+                    ? (viewed ? '已观看' : `观看领取 ${st.rewardFish} 鱼干`)
+                    : `建造 ${zDef.unlockFurnitureCount} 件家具解锁`,
+                22,
                 unlocked && !viewed ? new Color(216, 92, 46, 255) : COLORS.textMuted,
                 -18,
                 -18,
@@ -3844,7 +3861,7 @@ export class ShopHomeView {
         const panel = this.createModalFrame('选择关卡', 654, 968, 'textures/a2/ticket');
         const save = SaveManager.instance.data;
 
-        createLabel(panel, '前 60 关可直接体验，61 关起为无限模式', 22, COLORS.textMuted, 0, 358, false, 590);
+        createLabel(panel, '第 61 关起进入无限模式', 22, COLORS.textMuted, 0, 358, false, 590);
 
         const slice = LEVELS.slice(page * 15, (page + 1) * 15);
         slice.forEach((lvl, idx) => {
@@ -3866,14 +3883,15 @@ export class ShopHomeView {
                         ? new Color(224, 208, 252, 255)
                         : new Color(255, 236, 198, 255);
 
-            const tag = isAsmr ? 'ASMR彩蛋' : isPack ? '空间装箱' : isRush ? '甜品出餐' : '货架分拣';
-            const choice = createCozyButton(panel, `${lvl.id}${isDone ? ' ★' : ''}`, 176, 100, bgCol, () => {
+            const tag = MODE_LABELS[lvl.mode];
+            const choice = createCozyButton(panel, String(lvl.id), 176, 100, bgCol, () => {
                 this.cbs.onPlayLevel(lvl.id);
             }, cx, cy, 31, COLORS.textDark, true);
             const title = choice.getComponentInChildren(Label)!;
             title.lineHeight = 36;
             ensureUITransform(title.node, 158, 42);
-            title.node.setPosition(0, 17, 0);
+            title.node.setPosition(isDone ? -16 : 0, 19, 0);
+            if (isDone) createSpriteNode(choice, 'textures/ui/icon_star', 30, 30, 27, 19);
             createLabel(choice, tag, 24, COLORS.textMuted, 0, -21, false, 156);
         });
 
@@ -3889,19 +3907,19 @@ export class ShopHomeView {
             {
                 icon: 'textures/items/mystery_box',
                 title: '1. 营业闯关',
-                desc: '开局挑选猫神祝福。留意货架上的盲盒、玻璃锁柜和黄金特供，及时完成猫咪的限时连单。',
+                desc: '同一格放齐 3 件同款就能打包。留意猫咪的限时订单。',
                 bg: new Color(255, 240, 210, 255),
             },
             {
                 icon: 'textures/furniture/furn_oven_s0',
                 title: '2. 装扮庄园',
-                desc: '12 个区域共有 60 件家具，每件都有 3 款造型。也可以为房间搭配墙纸和地板。',
+                desc: '用鱼干添置家具，换个造型，或给房间选墙纸和地板。',
                 bg: new Color(216, 245, 228, 255),
             },
             {
                 icon: 'textures/walldecor/wall_dreamcatcher',
                 title: '3. 星愿扭蛋与猫咪心愿',
-                desc: '用闯关星扭蛋，收集 6 款墙面挂饰。点猫咪的金色心愿泡泡，赚取鱼干并提升好感。',
+                desc: '用闯关星抽取挂饰。轻点金色气泡，帮猫咪实现心愿。',
                 bg: new Color(255, 224, 232, 255),
             },
         ];
@@ -3912,13 +3930,13 @@ export class ShopHomeView {
             row.setPosition(0, cy, 0);
             drawRoundedPanel(row, 584, 160, 24, c.bg, COLORS.seam, 2, false);
             createSpriteNode(row, c.icon, 90, 90, -224, 0);
-            createLabel(row, c.title, 22, COLORS.textDark, 48, 42, true, 425);
+            createLabel(row, c.title, 25, COLORS.textDark, 48, 42, true, 425);
             this.note(row, c.desc, 60, -20, 420, 3);
         });
 
         createCozyButton(
             panel,
-            `懂啦！立刻去玩第 ${SaveManager.instance.data.currentLevel} 关`,
+            `开始营业 · 第 ${SaveManager.instance.data.currentLevel} 关`,
             430,
             78,
             COLORS.pink,

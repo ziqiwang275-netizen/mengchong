@@ -20,7 +20,7 @@ import { SaveManager } from '../core/SaveManager';
 import { LevelDef } from '../core/Types';
 import {
     COLORS,
-    pin, touchTarget, gestureDistance,
+    pin, touchTarget, gestureDistance, bindButtonPress,
     createCozyButton,
     createGuideHand,
     createLabel,
@@ -202,10 +202,10 @@ export class AsmrBonusGame {
         } else {
             // Default 4-tool puzzle cleaning kit for Furniture Deep Clean, Cat Wash Spa, and Onsen!
             this.tools = [
-                { id: 'brush', name: '粘毛梳', role: '① 先清除表层毛团/树叶杂物', icon: 'textures/asmr/tool_brush', sfx: 'sfx_pickup' },
-                { id: 'soap', name: '清洁泡', role: '② 涂抹顽固泥垢/爪印软化起泡', icon: 'textures/asmr/tool_soap', sfx: 'sfx_bubble' },
-                { id: 'shower', name: '温花洒', role: '③ 冲净厚厚泡沫露出水珠', icon: 'textures/asmr/tool_shower', sfx: 'sfx_water' },
-                { id: 'dryer', name: '暖风干', role: '④ 逐颗烘干水珠闪耀完工！', icon: 'textures/asmr/tool_dryer', sfx: 'sfx_dryer' },
+                { id: 'brush', name: '粘毛梳', role: '先梳掉毛团和落叶', icon: 'textures/asmr/tool_brush', sfx: 'sfx_pickup' },
+                { id: 'soap', name: '清洁泡', role: '在污渍上抹出泡沫', icon: 'textures/asmr/tool_soap', sfx: 'sfx_bubble' },
+                { id: 'shower', name: '温花洒', role: '把泡沫冲干净', icon: 'textures/asmr/tool_shower', sfx: 'sfx_water' },
+                { id: 'dryer', name: '暖风干', role: '吹干剩下的水珠', icon: 'textures/asmr/tool_dryer', sfx: 'sfx_dryer' },
             ];
         }
         if (this.illustratedCake) {
@@ -245,7 +245,7 @@ export class AsmrBonusGame {
         pin(infoCard, 0.8);
         drawPaperPanel(infoCard, 676, 124);
 
-        this.stageTitleLabel = createLabel(infoCard, '🧩 观察遮挡顺序，选对下方工具仔细清理！', 27, COLORS.textDark, 0, 28, true, 610);
+        this.stageTitleLabel = createLabel(infoCard, '选好工具，按顺序清理', 27, COLORS.textDark, 0, 28, true, 610);
         this.toolDescLabel = createLabel(infoCard, '', 24, new Color(158, 67, 37), 0, -4, true, 610);
 
         const pbBg = createUINode('ProgressBg', infoCard);
@@ -266,12 +266,12 @@ export class AsmrBonusGame {
         } else {
             drawRoundedPanel(dock, 668, 168, 30, COLORS.cream, COLORS.outline, 4, true);
             const dockTip = this.level.mode === 'asmr_cake'
-                ? '👆 点击切换工具 · 按【奶油→草莓→烘焙→系丝带】顺序细心制作！'
+                ? '挤奶油、放草莓、烘焙、系丝带'
                 : this.level.mode === 'asmr_unbox'
-                    ? '👆 点击切换工具 · 按【划胶带→敲卡扣→涂养护蜡→抛光】顺序组装！'
+                    ? '划胶带、敲卡扣、上蜡、抛光'
                     : this.level.mode === 'asmr_garden'
-                        ? '👆 点击切换工具 · 按【除草→施肥→浇水→暖阳绽放】顺序培育！'
-                        : '👆 点击切换工具 · 按【表层→软化→冲洗→烘干】顺序逐点细擦！';
+                        ? '除草、施肥、浇水、晒太阳'
+                        : '清理表层、软化、冲洗、吹干';
             createLabel(dock, dockTip, 18, COLORS.textMuted, 0, -56, true, 630);
         }
 
@@ -284,9 +284,8 @@ export class AsmrBonusGame {
             createLabel(slot, t.name, 25, COLORS.textDark, 0, -32, true);
 
             touchTarget(slot, 140, 102);
-            slot.on(Node.EventType.TOUCH_END, () => {
+            bindButtonPress(slot, () => {
                 if (this.finished || this.stroke) return;
-                AudioManager.instance.playSfx('sfx_btn');
                 this.selectTool(t.id, true);
             });
             this.toolButtons.set(t.id, slot);
@@ -712,7 +711,7 @@ export class AsmrBonusGame {
             g.lineWidth = 3;
             g.circle(0, 0, 38);
             g.stroke();
-            createLabel(t.node, blocked ? '🔒污垢' : '污垢', 16, COLORS.white, 0, 0, true);
+            createLabel(t.node, blocked ? '待清理' : '污垢', 16, COLORS.white, 0, 0, true);
         } else if (t.kind === 'foam') {
             // Soft bubbly white soap foam ready to rinse!
             createSpriteNode(t.node, 'textures/asmr/bubble', 78, 78, -10, 6);
@@ -740,10 +739,11 @@ export class AsmrBonusGame {
                 createSpriteNode(t.node, blocked ? 'textures/a2/lock' : 'textures/asmr/tool_cutter', 50, 50, -125, 0);
                 createSpriteNode(t.node, 'textures/a2/ticket', 40, 40, 127, 0);
             }
-            createLabel(t.node, blocked ? `🔒胶带 #${t.orderBadge}` : `划开胶带 #${t.orderBadge}`, 22, COLORS.textDark, 0, 0, true);
+            createLabel(t.node, blocked ? `胶带 #${t.orderBadge}` : `划开胶带 #${t.orderBadge}`, 22, COLORS.textDark, 0, 0, true);
         } else if (t.kind === 'screw') {
             drawRoundedPanel(t.node, 74, 74, 34, blocked ? new Color(210, 204, 198, 200) : COLORS.gold, COLORS.outline, 3.5, true);
-            createLabel(t.node, blocked ? '🔒' : '🔩敲紧', 18, COLORS.textDark, 0, 0, true);
+            if (blocked) createSpriteNode(t.node, 'textures/a2/lock', 42, 42);
+            else createLabel(t.node, '敲紧', 21, COLORS.textDark, 0, 0, true);
         } else if (t.kind === 'polish') {
             g.fillColor = new Color(255, 242, 188, 225);
             g.circle(0, 0, 34);
@@ -752,7 +752,7 @@ export class AsmrBonusGame {
             g.lineWidth = 3;
             g.circle(0, 0, 34);
             g.stroke();
-            createLabel(t.node, this.level.mode === 'asmr_cake' ? '🔥烤香' : '🧴涂蜡', 16, COLORS.textDark, 0, 0, true);
+            createLabel(t.node, this.level.mode === 'asmr_cake' ? '烤香' : '涂蜡', 16, COLORS.textDark, 0, 0, true);
         } else if (t.kind === 'shine') {
             g.fillColor = new Color(188, 242, 224, 225);
             g.circle(0, 0, 35);
@@ -761,7 +761,7 @@ export class AsmrBonusGame {
             g.lineWidth = 3;
             g.circle(0, 0, 35);
             g.stroke();
-            createLabel(t.node, '✨抛光', 16, COLORS.textDark, 0, 0, true);
+            createLabel(t.node, '抛光', 16, COLORS.textDark, 0, 0, true);
         } else if (t.kind === 'ribbon' && this.illustratedCake) {
             // Keep the panel on the disposable marker so it clears together with the text.
             const tag = createUINode('RibbonStep', t.node);
@@ -770,7 +770,7 @@ export class AsmrBonusGame {
             createLabel(tag, blocked ? '烤好后系带' : '系上丝带', 20, blocked ? COLORS.textMuted : COLORS.textDark, 0, 0, true);
         } else if (t.kind === 'ribbon') {
             drawRoundedPanel(t.node, 152, 54, 22, blocked ? new Color(216, 210, 204, 210) : COLORS.pink, COLORS.outline, 3.5, true);
-            createLabel(t.node, blocked ? '🔒待烤好系丝带' : '🎀 系上丝带！', 17, blocked ? COLORS.textMuted : COLORS.textDark, 0, 0, true);
+            createLabel(t.node, blocked ? '待烤好系丝带' : '系上丝带！', 17, blocked ? COLORS.textMuted : COLORS.textDark, 0, 0, true);
         } else if (t.kind === 'cream') {
             g.fillColor = new Color(255, 250, 238, 230);
             g.circle(0, 0, 36);
@@ -788,7 +788,7 @@ export class AsmrBonusGame {
             g.lineWidth = 3;
             g.circle(0, 0, 34);
             g.stroke();
-            createLabel(t.node, '🍓装饰', 16, COLORS.white, 0, 0, true);
+            createLabel(t.node, '装饰', 16, COLORS.white, 0, 0, true);
         }
 
     }
@@ -1151,7 +1151,7 @@ export class AsmrBonusGame {
                 ? `先用【${needed?.name || '拆箱刀'}】按 1→4 顺序划开胶带~`
                 : this.level.mode === 'asmr_garden'
                     ? `先用【${needed?.name || '小花铲'}】铲除杂草，再施肥浇水~`
-                    : `先用【${needed?.name || '工具'}】清除表层障碍，再换工具处理！`;
+                    : `从这里开始`;
         this.guideHandNode = createGuideHand(
             this.fxLayer,
             first.x - 32,
@@ -1223,7 +1223,7 @@ export class AsmrBonusGame {
         if (this.level.asmr?.rewardCatId) {
             if (SaveManager.instance.unlockCat(this.level.asmr.rewardCatId)) {
                 adoptedCatId = this.level.asmr.rewardCatId;
-                bonusMsg = '🐱 新猫咪已欢喜入住你的庄园啦！';
+                bonusMsg = '新伙伴入住了';
             }
         }
         if (stageArt(this.level)?.observatory && this.partyCake) {
@@ -1277,7 +1277,7 @@ export class AsmrBonusGame {
             const id = this.level.asmr.rewardFurnitureId;
             const owned = SaveManager.instance.data.ownedFurniture.includes(id);
             SaveManager.instance.grantFurnitureFree(id);
-            bonusMsg = owned ? '组装完成！庄园里已经有这件家具啦' : '🎉 新家具已免费送进你的庄园！';
+            bonusMsg = owned ? '组装完成！庄园里已经有这件家具啦' : '新家具送到庄园了';
         }
 
         if (this.level.mode === 'asmr_clean') {

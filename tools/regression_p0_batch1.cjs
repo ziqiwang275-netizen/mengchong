@@ -56,7 +56,7 @@ const modules = {
         playSfx: noop, playMatchCombo: noop, delayedEffect(name) { return () => this.playSfx(name); },
     } } },
     AssetManager: { AssetManager: { loadSpriteFrame: noop } },
-    UIHelper: {
+    UIHelper: { showPopup: noop, retirePopup: mask => mask.destroy(), bindButtonPress: (n, fn) => n.on('end', fn),
         COLORS: {}, createUINode: node, createLabel: (_, string) => ({ string }),
         createCozyButton(_, title, w, h, color, action) { buttons.set(title, action); return node(title); },
         pin: noop, gestureDistance: px => px * 2, drawRoundedPanel: n => n.addComponent(), drawPaperPanel: noop, createLevelHeading: noop,
@@ -617,7 +617,7 @@ for (const level of shelves) {
         continue;
     }
     const time = level.shelf.timeLimit;
-    const label = t => '⏱ ' + Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+    const label = t => Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
     assert.equal(game.timerLabel.string, label(time));
     game.currentOrderItem = 'milk';
     game.orderTimeLeft = 28;

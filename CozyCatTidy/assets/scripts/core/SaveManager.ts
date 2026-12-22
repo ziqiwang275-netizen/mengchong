@@ -593,7 +593,7 @@ export class SaveManager {
             return {
                 ok: true,
                 kind: 'wall_decor',
-                title: `✨ 墙面限定挂饰【${pick.name}】`,
+                title: `限定挂饰 · ${pick.name}`,
                 desc: pick.desc,
                 wallDecorId: pick.id,
             };
@@ -606,8 +606,8 @@ export class SaveManager {
             return {
                 ok: true,
                 kind: 'fish_bag',
-                title: `🐟 黄金大鱼干礼袋 (+${fishBonus} 🐟)`,
-                desc: '直接入账！快去给庄园换新壁纸或建大件家具吧~',
+                title: `鱼干礼袋 · +${fishBonus} 鱼干`,
+                desc: '鱼干已收好',
             };
         }
 
@@ -617,8 +617,8 @@ export class SaveManager {
         return {
             ok: true,
             kind: 'prop_pack',
-            title: '🎁 稀有营业道具大礼包',
-            desc: '获得【魔法打包 x1】+【加收纳筐 x1】！',
+            title: '营业道具礼盒',
+            desc: '魔法打包 ×1 · 加收纳筐 ×1',
         };
     }
 

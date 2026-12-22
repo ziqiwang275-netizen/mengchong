@@ -23,7 +23,7 @@ const modules = {
         }),
     },
     AudioManager: { AudioManager: { instance: { playSfx: noop, clearEffects: noop } } },
-    UIHelper: { COLORS: {}, createUINode: node, drawRoundedPanel: noop, drawPaperPanel: noop, createSpriteNode: () => node('sprite'),
+    UIHelper: { showPopup: noop, retirePopup: mask => mask.destroy(), bindButtonPress: (n, fn) => n.on('end', fn), COLORS: {}, createUINode: node, drawRoundedPanel: noop, drawPaperPanel: noop, createSpriteNode: () => node('sprite'),
         createLabel: (_, text) => labels.push(text), createCozyButton: (_, text, w, h, c, fn) => buttons.set(text, fn),
         spawnSparkles: noop },
 };

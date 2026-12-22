@@ -1045,6 +1045,35 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
         assert.equal(count('bgm_rush'), 1);
         assert.equal(bgm.clip, 'bgm_rush');
         assert(nodes.slice(1).every(n => !n.source.playing));
+        a.setBgmTrack('tidy');
+        a.setBgmTrack('nap');
+        finish('scene_tidy');
+        assert.equal(bgm.clip,'bgm_rush');
+        finish('scene_nap');
+        assert.equal(bgm.clip,'scene_nap');
+        a.setBgmTrack('tidy');
+        assert.equal(bgm.clip,'scene_tidy');
+        a.setBgmTrack('cozy');
+        prefs.sfxEnabled = false;
+        for (let i=0; i<3; i++) a.updateManor(.1,'library',false);
+        a.updateManor(.1,'shop',false);
+        assert(!queue.has('scene_stars'));
+        for (let i=0; i<6; i++) a.updateManor(.1,'observatory',false);
+        finish('scene_stars');
+        assert.equal(bgm.clip,'scene_stars');
+        a.setBgmTrack('welcome');
+        finish('scene_home');
+        assert.equal(bgm.clip,'scene_home');
+        assert.equal(bgm.loop,false);
+        a.finishWelcome();
+        assert.equal(bgm.clip,'scene_stars');
+        assert.equal(bgm.loop,true);
+        a.setBgmTrack('welcome');
+        a.setBgmTrack('rush');
+        a.finishWelcome();
+        assert.equal(bgm.clip,'bgm_rush');
+        prefs.sfxEnabled = true;
+        console.log('PASS Poto: lazy scene tracks, stale callbacks, music-only room change, one-shot welcome and return');
         a.setHidden(true);
         prefs.bgmEnabled = false;
         a.setHidden(false);
@@ -1206,9 +1235,18 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
         uuids.add(meta.uuid);
     }
     assert.equal(uuids.size,36);
+    const musicFiles = new Set(['bgm_cozy','bgm_rush','scene_tidy','scene_nap','scene_stars','scene_home']);
+    for (const name of musicFiles) {
+        const file=path.join(audioPath,name+'.mp3');
+        const meta=JSON.parse(fs.readFileSync(file+'.meta','utf8'));
+        assert(fs.statSync(file).size>0 && !fs.existsSync(path.join(audioPath,name+'.wav')));
+        assert.equal(meta.importer,'audio-clip');
+        assert(meta.files.includes('.mp3') && meta.uuid && !uuids.has(meta.uuid));
+        uuids.add(meta.uuid);
+    }
     modules.cc.resources = {load(key, type, done) {
         const name = key.slice(6);
-        assert(fs.existsSync(path.join(audioPath,name+'.wav')), name);
+        assert(fs.existsSync(path.join(audioPath,name+(musicFiles.has(name)?'.mp3':'.wav'))), name);
         assert(!pending.has(name));
         pending.set(name,done);
     }};
@@ -1325,9 +1363,12 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
         advance('library',30);
         assert.equal(bed.clip,'amb_fire');
         prefs.sfxEnabled=false;m.refreshBgm();
+        assert.equal(sources.AudioBGM.clip,'scene_stars');
         const total=events.length;
         advance('cinema',500);m.manor.touch('furn_cinema_screen');flush();
-        assert(!bed.playing && sources.AudioBGM.playing && events.length===total);
+        assert(!bed.playing && sources.AudioBGM.playing);
+        assert.deepEqual(events.slice(total).map(([name])=>name),['bgm_cozy'],
+            'leaving the library with effects off must only switch the music');
         prefs.sfxEnabled=true;
         advance('cafe',25);assert(bed.playing);
         home.root={};home.stopPendingReactions();

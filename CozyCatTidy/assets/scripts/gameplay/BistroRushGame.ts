@@ -40,10 +40,10 @@ interface CustomerSlot {
 }
 
 const GOURMET_COMBOS: { a: string; b: string; label: string; bonus: number }[] = [
-    { a: 'coffee_pot', b: 'matcha_cake', label: '☕ 抹茶拿铁下午茶', bonus: 5 },
-    { a: 'milk', b: 'pudding', label: '🍮 鲜奶布丁套餐', bonus: 5 },
-    { a: 'tuna_can', b: 'pink_can', label: '🐟 豪华双拼罐头', bonus: 5 },
-    { a: 'matcha_cake', b: 'jam_jar', label: '🍓 莓果抹茶双绝', bonus: 5 },
+    { a: 'coffee_pot', b: 'matcha_cake', label: '抹茶拿铁下午茶', bonus: 5 },
+    { a: 'milk', b: 'pudding', label: '鲜奶布丁套餐', bonus: 5 },
+    { a: 'tuna_can', b: 'pink_can', label: '豪华双拼罐头', bonus: 5 },
+    { a: 'matcha_cake', b: 'jam_jar', label: '莓果抹茶', bonus: 5 },
 ];
 
 /**
@@ -105,7 +105,7 @@ export class BistroRushGame {
     }
 
     private get feverTip(): string {
-        return this.illustrated ? '连续出餐，蓄满暂停耐心倒计时' : '🔥 甜品狂欢：连续出餐蓄满冻结耐心 + 双倍小费！';
+        return this.illustrated ? '连续出餐，蓄满后耐心暂不减少' : '甜品狂欢：连续出餐蓄满冻结耐心 + 双倍小费！';
     }
 
     private feverLabel: Label | null = null;
@@ -172,7 +172,7 @@ export class BistroRushGame {
         }
         this.updateFeverBar();
         spawnSparkles(this.fxLayer, 0, 220, 22, '#FFD452');
-        spawnFloatText(this.fxLayer, '🔥 保连胜续关！+35秒 & 全员耐心满格冻结！', 0, 320, new Color(218, 92, 46, 255), 23);
+        spawnFloatText(this.fxLayer, '保连胜续关！+35秒 & 全员耐心满格冻结！', 0, 320, new Color(218, 92, 46, 255), 23);
     }
 
     public update(dt: number): void {
@@ -202,7 +202,7 @@ export class BistroRushGame {
                 if (this.feverLabel) this.feverLabel.string = this.feverTip;
             } else {
                 this.feverEnergy = (this.feverTimeLeft / 8.0) * 100;
-                if (this.feverLabel) this.feverLabel.string = `🔥 狂欢冻结中！耐心暂停 · 每单+5🐟 (${Math.ceil(this.feverTimeLeft)}s)`;
+                if (this.feverLabel) this.feverLabel.string = `狂欢冻结中！耐心暂停 · 每单+5 鱼干 (${Math.ceil(this.feverTimeLeft)}s)`;
             }
             this.updateFeverBar();
         }
@@ -243,7 +243,7 @@ export class BistroRushGame {
         const sec = Math.ceil(this.timeLeft);
         if (!this.timerLabel || this.displayedSecond === sec) return;
         this.displayedSecond = sec;
-        this.timerLabel.string = `⏱ ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+        this.timerLabel.string = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
         this.timerLabel.color = sec <= 12 ? new Color(224, 72, 72, 255) : COLORS.textDark;
     }
 
@@ -262,7 +262,8 @@ export class BistroRushGame {
         const tBg = createUINode('TimerBadge', topPanel);
         tBg.setPosition(252, 0, 0);
         drawRoundedPanel(tBg, 140, 56, 23, new Color(255, 236, 203), COLORS.woodDark, 2.5, false);
-        this.timerLabel = createLabel(tBg, '', 30, COLORS.textDark, 0, 0, true);
+        createSpriteNode(tBg, 'textures/walldecor/wall_clock', 34, 34, -45, 1);
+        this.timerLabel = createLabel(tBg, '', 30, COLORS.textDark, 18, 0, true, 94);
         this.refreshClock();
 
         // Theme + Fever Bar card
@@ -389,7 +390,7 @@ export class BistroRushGame {
         station.setPosition(0, -372, 0);
         pin(station, -0.6);
         drawPaperPanel(station, 676, 404);
-        createLabel(station, this.illustrated ? '点选食材' : '🧑‍🍳 美味餐台（点击食材加入托盘）', 20, COLORS.textDark, 0, 166, true);
+        createLabel(station, this.illustrated ? '备餐台' : '点选食材放入托盘', 23, COLORS.textDark, 0, 166, true);
 
         const ingIds = this.cfg.ingredientIds.slice(0, 6);
         ingIds.forEach((id, idx) => {
@@ -762,14 +763,14 @@ export class BistroRushGame {
 
         spawnSparkles(this.fxLayer, slot.x, slot.y + 85, wasGolden || this.feverTimeLeft > 0 ? 12 : 7, '#FFD452');
         const msg = wasGolden
-            ? `👑 黄金急单达成！+${tip}🐟${propDropTxt}`
+            ? `黄金急单 · +${tip} 鱼干${propDropTxt}`
             : comboPairName
-                ? `${comboPairName}！+${tip}🐟`
+                ? `${comboPairName}！+${tip} 鱼干`
                 : this.feverTimeLeft > 0
-                    ? `🔥 狂欢上菜 x${this.combo}！+${tip}🐟`
+                    ? `狂欢上菜 x${this.combo}！+${tip} 鱼干`
                     : this.combo >= 2
-                        ? `✨ ${catName}超满意！Combo x${this.combo} (+${tip}🐟)`
-                        : `✨ ${catName}吃得超开心！+${tip}🐟`;
+                        ? `${catName} · 连击 ×${this.combo} (+${tip} 鱼干)`
+                        : `${catName}的餐点送到啦 · +${tip} 鱼干`;
         // Keep long VIP tips inside the header, clear of neighboring orders.
         if (this.counterMessage) {
             this.counterMessage.string = msg;
@@ -787,7 +788,7 @@ export class BistroRushGame {
                 serviceSound = 'tray_fever';
                 spawnSparkles(this.fxLayer, 0, 340, 22, '#FFD452');
                 if (!this.illustrated) {
-                    spawnFloatText(this.fxLayer, '🔥 甜品狂欢！全员耐心冻结 + 每单+5🐟！', 0, 355, new Color(224, 88, 44, 255), 24);
+                    spawnFloatText(this.fxLayer, '甜品狂欢！全员耐心冻结 + 每单+5 鱼干！', 0, 355, new Color(224, 88, 44, 255), 24);
                 }
                 this.updateFeverBar();
             }
@@ -842,7 +843,7 @@ export class BistroRushGame {
             this.serveCustomer(target, true);
         } else {
             this.waitingForAd = true;
-            this.cbs.onWatchAd('免费使用【⚡极速出餐】直达上菜', () => {
+            this.cbs.onWatchAd('看广告，立即出餐', () => {
                 if (!this.waitingForAd || this.finished) return;
                 this.waitingForAd = false;
                 this.instantReadyAt = Date.now() + 350;
@@ -880,7 +881,7 @@ export class BistroRushGame {
         const row = Math.floor(idx / 3);
         const bx = -208 + col * 208;
         const by = -372 + 52 - row * 164;
-        this.guideHandNode = createGuideHand(this.fxLayer, bx, by, bx, by, this.illustrated ? '按猫咪订单点选食材' : '点选上方猫咪想要的食材，凑齐自动出餐！', this.illustrated ? -201 : undefined);
+        this.guideHandNode = createGuideHand(this.fxLayer, bx, by, bx, by, this.illustrated ? '照着订单选食材' : '点选上方猫咪想要的食材，凑齐自动出餐！', this.illustrated ? -201 : undefined);
         pin(this.guideHandNode, -0.6);
     }
 }

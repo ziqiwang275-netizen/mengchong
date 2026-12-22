@@ -19,7 +19,7 @@ import { SaveManager } from '../core/SaveManager';
 import { ChapterThemeDef, LevelBuffDef, LevelBuffId, LevelDef, ShelfLevelConfig } from '../core/Types';
 import {
     COLORS,
-    pin, gestureDistance,
+    pin, gestureDistance, bindButtonPress, retirePopup,
     createCozyButton,
     createGuideHand,
     createLabel,
@@ -250,7 +250,7 @@ export class ShelfSortGame {
     private refreshTimer(): void {
         if (!this.timerLabel || this.displayedSecond === Math.ceil(this.timeLeft)) return;
         this.displayedSecond = Math.ceil(this.timeLeft);
-        this.timerLabel.string = `⏱ ${this.formatTime(this.timeLeft)}`;
+        this.timerLabel.string = this.formatTime(this.timeLeft);
         this.timerLabel.color = this.timeLeft <= 15 ? new Color(224, 72, 72, 255) : COLORS.textDark;
     }
 
@@ -406,7 +406,7 @@ export class ShelfSortGame {
             const icoBg = createUINode('IconBg', row);
             icoBg.setPosition(-212, 0, 0);
             drawRoundedPanel(icoBg, 88, 88, 22, COLORS.cream, COLORS.outline, 3, false);
-            createLabel(icoBg, b.icon, 42, COLORS.textDark, 0, -2, false);
+            createSpriteNode(icoBg, b.icon, 74, 74);
 
             createLabel(row, b.name, 29, COLORS.textDark, 26, 28, true, 360);
             const desc = b.id === 'extra_time'
@@ -414,17 +414,16 @@ export class ShelfSortGame {
                 : b.desc;
             createLabel(row, desc, 23, new Color(102, 72, 54, 255), 42, -20, false, 400);
 
-            row.on(Node.EventType.TOUCH_END, () => {
+            bindButtonPress(row, () => {
                 if (!this.pausedByBuffModal) return;
-                AudioManager.instance.playSfx('sfx_btn', 0.7);
-                if (mask.isValid) mask.destroy();
+                retirePopup(mask);
                 this.applySelectedBuff(b);
             });
         });
 
         createCozyButton(card, '直接开局（不选祝福）', 326, 68, COLORS.warmPanel, () => {
             if (!this.pausedByBuffModal) return;
-            if (mask.isValid) mask.destroy();
+            retirePopup(mask);
             this.pausedByBuffModal = false;
             this.refreshTimer();
             this.applyWinStreakOpeningBoost();
@@ -701,7 +700,8 @@ export class ShelfSortGame {
             const tBg = createUINode('TimerBadge', topPanel);
             tBg.setPosition(252, 0, 0);
             drawRoundedPanel(tBg, 140, 56, 23, new Color(255, 236, 203), COLORS.woodDark, 2.5, false);
-            this.timerLabel = createLabel(tBg, '', 30, COLORS.textDark, 0, 0, true);
+            createSpriteNode(tBg, 'textures/walldecor/wall_clock', 34, 34, -45, 1);
+            this.timerLabel = createLabel(tBg, '', 30, COLORS.textDark, 18, 0, true, 94);
             this.refreshTimer();
         } else {
             const tBg = createUINode('RelaxBadge', topPanel);
@@ -734,9 +734,9 @@ export class ShelfSortGame {
             this.orderSprite = iconNode.addComponent(Sprite);
             this.orderSprite.sizeMode = Sprite.SizeMode.CUSTOM;
         } else if (this.illustrated) {
-            createLabel(orderBar, '同一格凑齐 3 件相同商品即可打包', 26, COLORS.textDark, 42, 14, true, 510);
+            createLabel(orderBar, '同格放齐 3 件同款即可打包', 26, COLORS.textDark, 42, 14, true, 510);
         } else {
-            createLabel(orderBar, '奶糖店长：把 3 个相同商品放进同一格即可打包喵~', 21, COLORS.textDark, 42, 26, true, 510);
+            createLabel(orderBar, '同格放齐 3 件同款即可打包', 21, COLORS.textDark, 42, 26, true, 510);
             createLabel(orderBar, '连续打包蓄满下方能量条，触发【喵星狂欢】双倍爽感！', 18, COLORS.textMuted, 42, -2, false, 510);
         }
 
@@ -846,7 +846,7 @@ export class ShelfSortGame {
         const plaque = createUINode('ChapterPlaque', cabinet);
         plaque.setPosition(0, cabinetH / 2 - 9, 0);
         drawRoundedPanel(plaque, 230, 36, 16, COLORS.cream, COLORS.binding, 2.5, false);
-        createLabel(plaque, this.illustrated ? this.theme.name.replace(/^\S+\s+/, '') : this.theme.name, this.illustrated ? 22 : 18, COLORS.textDark, 0, 0, true, 186);
+        createLabel(plaque, this.theme.name, this.illustrated ? 22 : 18, COLORS.textDark, 0, 0, true, 186);
         const art = stageArt(this.level);
         if (art?.flowerShop || art?.library || art?.music || art?.studio || art?.cinema || art?.observatory) {
             for (const side of [-1, 1]) {
@@ -1196,7 +1196,7 @@ export class ShelfSortGame {
 
             createSpriteNode(holder, tex, itemSize, itemSize, 0, centerY);
             if (!isMystery && this.goldenItemIds.has(id)) {
-                createLabel(holder, '✨', 16, COLORS.gold, itemSize * 0.32, centerY + itemSize * 0.34, true);
+                createSpriteNode(holder, 'textures/a2/glint', 28, 28, itemSize * 0.32, centerY + itemSize * 0.34);
             }
             slot.frontNodes[p] = holder;
         }
@@ -1212,7 +1212,7 @@ export class ShelfSortGame {
                 createLabel(badge, `打包${slot.lockCount}组解锁`, 21, COLORS.textDark, 19, 0, true, w - 51);
             } else {
                 drawRoundedPanel(badge, slot.w * 0.78, 42, 16, COLORS.gold, COLORS.outline, 2.5, true);
-                createLabel(badge, `🔒 打包${slot.lockCount}组解锁`, 16, COLORS.textDark, 0, 0, true, slot.w * 0.72);
+                createLabel(badge, `打包${slot.lockCount}组解锁`, 16, COLORS.textDark, 0, 0, true, slot.w * 0.72);
             }
             slot.lockNode = lk;
         }

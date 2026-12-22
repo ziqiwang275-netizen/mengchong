@@ -138,57 +138,57 @@ interface FurnitureInteractSpec {
 }
 
 const INTERACTIVE_FURNITURE: Record<string, FurnitureInteractSpec> = {
-    furn_cat_tree: { dx: 0, dy: 72, surface: 87, mode: 'perch', bubble: '✨ 居高临下喵!' },
-    furn_ferris_tower: { dx: 0, dy: 66, surface: 99, mode: 'perch', bubble: '🎡 摩天轮最高处!' },
+    furn_cat_tree: { dx: 0, dy: 72, surface: 87, mode: 'perch', bubble: '这儿看得远！' },
+    furn_ferris_tower: { dx: 0, dy: 66, surface: 99, mode: 'perch', bubble: '摩天轮最高处!' },
     furn_fountain: { dx: 87, dy: 14, surface: -17, mode: 'fish', resident: 'cat_tabby', bubble: '小鱼又游回来啦！' },
-    furn_onsen_pool: { dx: -4, dy: 8, surface: -24, mode: 'soak', bubble: '♨️ 泡温泉好暖~' },
-    furn_wooden_tub: { dx: 0, dy: 14, surface: 22, mode: 'soak', bubble: '🍊 桧木柚子浴~' },
-    furn_splash_pool: { dx: 0, dy: 8, surface: -12, mode: 'soak', bubble: '💦 玩水好清凉!' },
-    furn_swing: { dx: 0, dy: -4, surface: -40, mode: 'swing', bubble: '🌙 吊篮摇呀摇~' },
+    furn_onsen_pool: { dx: -4, dy: 8, surface: -24, mode: 'soak', bubble: '泡温泉好暖~' },
+    furn_wooden_tub: { dx: 0, dy: 14, surface: 22, mode: 'soak', bubble: '桧木柚子浴~' },
+    furn_splash_pool: { dx: 0, dy: 8, surface: -12, mode: 'soak', bubble: '玩水好清凉!' },
+    furn_swing: { dx: 0, dy: -4, surface: -40, mode: 'swing', bubble: '吊篮摇呀摇~' },
     furn_bakery_case: { dx: 78, dy: -39, surface: -84, mode: 'counter', resident: 'cat_caramel', bubble: '草莓蛋糕好香呀！' },
     furn_tea_table: { dx: 72, dy: -31, surface: -78, mode: 'counter', resident: 'cat_matcha', bubble: '闻到花茶香了~' },
     furn_coffee_bar: { dx: 68, dy: -35, surface: -81, mode: 'counter', resident: 'cat_latte', bubble: '一朵小云飘起来啦！' },
-    furn_sofa: { dx: 0, dy: 12, surface: -26, mode: 'lounge', bubble: '💤 沙发软绵绵~' },
-    furn_tatami: { dx: -36, dy: 8, surface: -15, mode: 'lounge', bubble: '🍵 喝口抹茶茶~' },
-    furn_carousel_bed: { dx: 0, dy: 4, surface: -44, mode: 'lounge', bubble: '🎠 木马甜梦中~' },
-    furn_tent: { dx: 0, dy: -16, surface: -50, mode: 'lounge', bubble: '⛺ 帐篷数星星~' },
-    furn_rug: { dx: 0, dy: 8, surface: -15, mode: 'lounge', bubble: '☀️ 软毯晒肚皮~' },
-    furn_cafe_rug: { dx: 0, dy: 8, surface: -12, mode: 'lounge', bubble: '🎵 听黑胶打滚~' },
-    furn_rainbow_slide: { dx: 0, dy: 10, surface: -2, mode: 'slide', bubble: '🌈 滑滑梯咻——!' },
+    furn_sofa: { dx: 0, dy: 12, surface: -26, mode: 'lounge', bubble: '沙发软绵绵~' },
+    furn_tatami: { dx: -36, dy: 8, surface: -15, mode: 'lounge', bubble: '喝口抹茶茶~' },
+    furn_carousel_bed: { dx: 0, dy: 4, surface: -44, mode: 'lounge', bubble: '木马甜梦中~' },
+    furn_tent: { dx: 0, dy: -16, surface: -50, mode: 'lounge', bubble: '帐篷数星星~' },
+    furn_rug: { dx: 0, dy: 8, surface: -15, mode: 'lounge', bubble: '软毯晒肚皮~' },
+    furn_cafe_rug: { dx: 0, dy: 8, surface: -12, mode: 'lounge', bubble: '听黑胶打滚~' },
+    furn_rainbow_slide: { dx: 0, dy: 10, surface: -2, mode: 'slide', bubble: '滑滑梯咻——!' },
     // v7.0 Zones 7~12 interactive furniture!
     furn_rose_arch: { dx: 0, dy: -42, surface: -92, mode: 'flowers', resident: 'cat_rose', bubble: '一片花瓣飘下来啦~' },
     furn_fireplace: { dx: 65, dy: -57, surface: -101, mode: 'lounge', resident: 'cat_owl', bubble: '烤烤小爪子~' },
     furn_reading_desk: { dx: 68, dy: 40, surface: 20, mode: 'reading', resident: 'cat_owl', bubble: '再翻一页喵！' },
-    furn_birdbath: { dx: 0, dy: 12, surface: 34, mode: 'soak', bubble: '💐 花瓣清凉浴~' },
+    furn_birdbath: { dx: 0, dy: 12, surface: 34, mode: 'soak', bubble: '花瓣清凉浴~' },
     furn_art_easel: { dx: 72, dy: -43, surface: -104, mode: 'paint', resident: 'cat_palette', bubble: '添一朵爪印花！' },
     furn_paint_cart: { dx: 98, dy: -22, surface: -83, mode: 'sniff', resident: 'cat_palette', bubble: '画笔旁的花好香呀~' },
-    furn_grand_piano: { dx: -8, dy: 14, surface: -33, mode: 'perch', bubble: '🎹 踩出圆舞曲喵!' },
-    furn_velvet_chair: { dx: 0, dy: 12, surface: -18, mode: 'lounge', bubble: '🎵 听古典乐打盹~' },
-    furn_cinema_sofa: { dx: 0, dy: 14, surface: -19, mode: 'lounge', bubble: '🍿 电影太好看啦!' },
-    furn_star_rug: { dx: 0, dy: 8, surface: -10, mode: 'lounge', bubble: '✨ 星光软毯打滚~' },
+    furn_grand_piano: { dx: -8, dy: 14, surface: -33, mode: 'perch', bubble: '踩出圆舞曲喵!' },
+    furn_velvet_chair: { dx: 0, dy: 12, surface: -18, mode: 'lounge', bubble: '听古典乐打盹~' },
+    furn_cinema_sofa: { dx: 0, dy: 14, surface: -19, mode: 'lounge', bubble: '电影太好看啦!' },
+    furn_star_rug: { dx: 0, dy: 8, surface: -10, mode: 'lounge', bubble: '星光软毯打滚~' },
     furn_telescope: { dx: 117, dy: -45, surface: -95, mode: 'gaze', resident: 'cat_cosmos', bubble: '看，是猫耳朵星！' },
-    furn_cloud_bed: { dx: 0, dy: 14, surface: -23, mode: 'lounge', bubble: '☁️ 云朵月亮甜梦~' },
-    furn_crystal_pool: { dx: 0, dy: 8, surface: -5, mode: 'soak', bubble: '🔮 水晶池许愿喵~' },
+    furn_cloud_bed: { dx: 0, dy: 14, surface: -23, mode: 'lounge', bubble: '像睡在云朵上' },
+    furn_crystal_pool: { dx: 0, dy: 8, surface: -5, mode: 'soak', bubble: '许个愿吧' },
 };
 
 const MOOD_THOUGHTS = [
-    '🎵 好惬意~',
-    '🐟 想吃鱼干',
-    '✨ 庄园好美',
-    '🐾 巡逻中...',
-    '💕 喜欢这里',
-    '☀️ 暖烘烘~',
+    '好惬意~',
+    '想吃鱼干',
+    '庄园好美',
+    '巡逻中...',
+    '喜欢这里',
+    '暖烘烘~',
 ];
 
 const CAT_WISHES = [
-    '🌟 摸摸下巴!',
-    '🐟 讨块鱼干!',
-    '🧶 陪我玩球!',
-    '📸 拍张萌照!',
-    '💕 抱抱贴贴!',
+    '摸摸下巴!',
+    '讨块鱼干!',
+    '陪我玩球!',
+    '拍张照吧',
+    '抱抱我',
 ];
 
-const GREET_LINES = ['💕 贴贴~', '🐾 嗨呀!', '✨ 一起玩!', '😺 喵呜~'];
+const GREET_LINES = ['贴贴~', '嗨呀!', '一起玩!', '喵呜~'];
 
 /**
  * Autonomous living Cat AI entity (v5):
@@ -1174,7 +1174,7 @@ export class CatAgent {
             this.zzzCooldown -= dt;
             if (this.zzzCooldown <= 0 && !this.activeWish) {
                 this.zzzCooldown = 1.6;
-                this.showMiniBubble('💤 Zzz', 1.2);
+                this.showMiniBubble('Zzz', 1.2);
             }
 
             this.stateTimer -= dt;
@@ -1204,7 +1204,7 @@ export class CatAgent {
             b.on(Node.EventType.TOUCH_START, () => {});
             const tag = createUINode('WishTag', b);
             drawRoundedPanel(tag, 150, 51, 24, COLORS.gold, COLORS.cream, 4, true);
-            createLabel(tag, '♥ ' + text, 23, COLORS.textDark, 0, 1, true, 136);
+            createLabel(tag, text, 24, COLORS.textDark, 0, 1, true, 136);
             this.wishNode = b;
             return;
         }

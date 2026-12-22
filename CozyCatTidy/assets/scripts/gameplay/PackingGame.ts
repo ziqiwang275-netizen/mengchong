@@ -17,7 +17,7 @@ import { SaveManager } from '../core/SaveManager';
 import { LevelDef, PackingLevelConfig, PackingPieceDef } from '../core/Types';
 import {
     COLORS,
-    pin, gestureDistance,
+    pin, gestureDistance, showPopup, retirePopup,
     createCozyButton,
     createGuideHand,
     createLabel,
@@ -174,7 +174,7 @@ export class PackingGame {
         this.finished = false;
         this.timeLeft = Math.max(this.timeLeft, 0) + 45;
         spawnSparkles(this.fxLayer, 0, this.BOX_CENTER_Y, 20, '#FFD452');
-        spawnFloatText(this.fxLayer, '🔥 保连胜续关成功！+45秒继续拼满木箱！', 0, 320, new Color(218, 92, 46, 255), 23);
+        spawnFloatText(this.fxLayer, '保连胜续关成功！+45秒继续拼满木箱！', 0, 320, new Color(218, 92, 46, 255), 23);
     }
 
     public update(dt: number): void {
@@ -195,7 +195,7 @@ export class PackingGame {
         const sec = Math.ceil(this.timeLeft);
         if (!this.timerLabel || this.displayedSecond === sec) return;
         this.displayedSecond = sec;
-        this.timerLabel.string = `⏱ ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+        this.timerLabel.string = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
     }
 
     private buildHUD(): void {
@@ -214,7 +214,8 @@ export class PackingGame {
             const tBg = createUINode('Timer', topPanel);
             tBg.setPosition(252, 0, 0);
             drawRoundedPanel(tBg, 140, 56, 23, new Color(255, 236, 203), COLORS.woodDark, 2.5, false);
-            this.timerLabel = createLabel(tBg, '', 30, COLORS.textDark, 0, 0, true);
+            createSpriteNode(tBg, 'textures/walldecor/wall_clock', 34, 34, -45, 1);
+            this.timerLabel = createLabel(tBg, '', 30, COLORS.textDark, 18, 0, true, 94);
             this.refreshClock();
         } else {
             const tBg = createUINode('Relax', topPanel);
@@ -327,7 +328,7 @@ export class PackingGame {
                     g.roundRect(cx + 4, cy + 4, this.cellSize - 8, this.cellSize - 8, 10);
                     g.stroke();
                     if (isInsulated) {
-                        createLabel(gNode, '❄️保温', 14, new Color(56, 148, 132, 255), cx + this.cellSize / 2, cy + this.cellSize / 2, true);
+                        createLabel(gNode, '保温', 14, new Color(56, 148, 132, 255), cx + this.cellSize / 2, cy + this.cellSize / 2, true);
                     }
                 }
             }
@@ -840,7 +841,7 @@ export class PackingGame {
         const lid = this.boxArt ? createSpriteNode(overlay, this.boxArt.lid, this.boxW + 80, this.boxH + 80) : null;
         if (lid) lid.active = false;
         drawRoundedPanel(seam, flapW + 18, 66, 22, COLORS.gold, COLORS.outline, 4, true);
-        createLabel(seam, this.illustrated ? '轻划或点击胶带封箱' : '👉 轻划或点击封箱胶带 · 贴猫爪认证！', 21, COLORS.textDark, 0, 1, true, flapW);
+        createLabel(seam, this.illustrated ? '轻划或点击胶带封箱' : '轻划或点击封箱胶带 · 贴猫爪认证！', 21, COLORS.textDark, 0, 1, true, flapW);
         tween(seam)
             .repeatForever(tween().to(0.5, { scale: new Vec3(1.04, 1.04, 1) }).to(0.5, { scale: new Vec3(0.97, 0.97, 1) }))
             .start();
@@ -893,7 +894,7 @@ export class PackingGame {
                     const totalBonus = 10 + sealBonus + speedBonus + insBonus;
                     spawnFloatText(
                         this.fxLayer,
-                        `🎀 猫爪认证封箱完成！额外 +${sealBonus + speedBonus + insBonus}🐟！`,
+                        `猫爪认证封箱完成！额外 +${sealBonus + speedBonus + insBonus} 鱼干！`,
                         0,
                         this.boxArt?.silk ? -180 : this.BOX_CENTER_Y + this.boxH / 2 + 54,
                         new Color(216, 92, 46, 255),
@@ -946,15 +947,17 @@ export class PackingGame {
         drawRoundedPanel(mask, 720, 1280, 0, new Color(40, 26, 18, 160), null, 0, false);
         mask.addComponent(BlockInputEvents);
         const card = createUINode('HintConfirm', mask);
+        showPopup(mask, card);
         drawRoundedPanel(card, 596, 376, 32, COLORS.cream, COLORS.outline, 4);
         createLabel(card, '使用智能提示？', 33, COLORS.textDark, 0, 124);
         createLabel(card, '自动放入 1 件商品，必要时退回冲突拼块。', 24, COLORS.textDark, 0, 52, false, 540);
         createLabel(card, '消耗 1 次逗猫洗牌，与货架整理共用。', 25, COLORS.textDark, 0, 6, true, 540);
         createLabel(card, `当前剩余 ${left} 次`, 23, COLORS.textMuted, 0, -39);
+        let decided = false;
         const close = (accepted: boolean) => {
-            if (!mask.active) return;
-            mask.active = false;
-            mask.destroy();
+            if (decided) return;
+            decided = true;
+            retirePopup(mask);
             decide(accepted);
         };
         createCozyButton(card, '暂不使用', 226, 72, COLORS.warmPanel, () => close(false), -130, -113, 25);
