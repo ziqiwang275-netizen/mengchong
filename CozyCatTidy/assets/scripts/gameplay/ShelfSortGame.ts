@@ -32,6 +32,30 @@ import {
     spawnSparkles,
 } from '../ui/UIHelper';
 
+type Material = 'glass' | 'ceramic' | 'wood' | 'paper' | 'soft' | 'tin';
+const MATERIALS: Record<string, Material> = {
+    tuna_can: 'tin', pink_can: 'tin', yarn_ball: 'soft', milk: 'glass',
+    paw_cup: 'ceramic', fish_bag: 'paper', matcha_cake: 'soft', plant: 'ceramic',
+    bell: 'tin', cushion: 'soft', jam_jar: 'glass', coffee_pot: 'ceramic',
+    candle: 'glass', book: 'paper', pudding: 'soft', gift_box: 'paper',
+};
+// The same item ID can be a teapot in one room and a wooden pail in another.
+const SKIN_MATERIALS: Record<string, Material> = {
+    'textures/a5/pail': 'wood', 'textures/a5/basket': 'wood', 'textures/a5/windmill': 'paper',
+    'textures/a5/balloon': 'soft', 'textures/a5/carrot': 'soft',
+    'textures/a6/tart': 'soft', 'textures/a6/lavender': 'soft',
+    'textures/a6/library/candle': 'tin', 'textures/a6/library/coffee_pot': 'tin',
+    'textures/a6/music/pink_can': 'soft', 'textures/a6/music/yarn_ball': 'tin',
+    'textures/a6/studio/gift_box': 'wood', 'textures/a6/studio/yarn_ball': 'wood',
+    'textures/a6/studio/tuna_can': 'soft', 'textures/a6/studio/pink_can': 'soft',
+    'textures/a6/cinema/pudding': 'paper', 'textures/a6/cinema/pink_can': 'glass',
+    'textures/a6/cinema/tuna_can': 'soft', 'textures/a6/cinema/paw_cup': 'glass',
+    'textures/a6/cinema/cushion': 'paper', 'textures/a6/cinema/yarn_ball': 'tin',
+    'textures/a6/cinema/bell': 'wood', 'textures/a6/cinema/gift_box': 'soft',
+    'textures/a6/observatory/pink_can': 'glass', 'textures/a6/observatory/yarn_ball': 'glass',
+    'textures/a6/observatory/fish_bag': 'soft',
+};
+
 const GOODS_BOTTOM_PADDING: Record<string, number> = {
     tuna_can: 25, yarn_ball: 15, paw_cup: 17, matcha_cake: 6, cushion: 19,
     jam_jar: 9, coffee_pot: 14, pudding: 23,
@@ -98,6 +122,10 @@ export class ShelfSortGame {
     private press: { id: number; start: Vec2; slot: SlotData; pos: number; moved: boolean } | null = null;
 
     private combo = 0;
+    // A move and all exposed triples resolve synchronously. Keep one cue per voice.
+    private landing?: Material;
+    private packTone = 0;
+    private opening?: 'shelf_latch' | 'shelf_peel';
     private lastMatchTime = 0;
     private remainingTriples = 0;
     private totalTriples = 0;
@@ -197,14 +225,15 @@ export class ShelfSortGame {
         this.refreshTimer();
         for (const s of this.slots) {
             if (s.pawBlocked || s.taped || s.lockCount > 0) {
+                this.noteOpening(s);
                 s.pawBlocked = false;
                 s.taped = false;
                 s.lockCount = 0;
                 this.renderSlot(s);
             }
         }
-        if (this.countRemainingItems() >= 3) {
-            this.removeExactTriple('#FFD452');
+        if (this.countRemainingItems() >= 3 && this.removeExactTriple('#FFD452')) {
+            this.packTone = this.packTone || 1;
         }
         spawnSparkles(this.fxLayer, 0, 120, 22, '#FFD452');
         this.showNotice('续关成功，加时 45 秒，清除 1 组', 3);
@@ -387,7 +416,7 @@ export class ShelfSortGame {
 
             row.on(Node.EventType.TOUCH_END, () => {
                 if (!this.pausedByBuffModal) return;
-                AudioManager.instance.playSfx('sfx_win', 0.75);
+                AudioManager.instance.playSfx('sfx_btn', 0.7);
                 if (mask.isValid) mask.destroy();
                 this.applySelectedBuff(b);
             });
@@ -416,6 +445,7 @@ export class ShelfSortGame {
             // Unseal 1 tape/lock & auto-clear 1 triple!
             for (const s of this.slots) {
                 if (s.taped || s.lockCount > 0) {
+                    this.noteOpening(s);
                     s.taped = false;
                     s.lockCount = 0;
                     this.renderSlot(s);
@@ -423,7 +453,7 @@ export class ShelfSortGame {
                 }
             }
             if (this.remainingTriples > 2 && this.removeExactTriple('#FFD452')) {
-                AudioManager.instance.playMatchCombo(3);
+                this.packTone = 3;
             }
             this.checkWinOrDeadlock();
         }
@@ -604,7 +634,7 @@ export class ShelfSortGame {
                 for (let k = 0; k < autoClears; k++) {
                     if (this.remainingTriples <= 2) break;
                     if (this.removeExactTriple('#FFD452')) {
-                        AudioManager.instance.playMatchCombo(3);
+                        this.packTone = 3;
                     }
                 }
                 this.checkWinOrDeadlock();
@@ -1312,7 +1342,7 @@ export class ShelfSortGame {
 
         if (slot.taped) {
             slot.taped = false;
-            AudioManager.instance.playSfx('sfx_tape');
+            AudioManager.instance.playSfx('shelf_peel');
             spawnSparkles(this.fxLayer, slot.x, slot.y, 8, '#FFE082');
             this.renderSlot(slot);
         }
@@ -1326,7 +1356,7 @@ export class ShelfSortGame {
         const pos = Math.max(0, Math.min(2, Math.round((start.x - slot.x) * 3 / (slot.w - 18)) + 1));
         this.press = { id: e.getID(), start, slot, pos, moved: false };
         if (this.blocked(slot) || !slot.layers[0][pos]) return;
-        AudioManager.instance.playSfx('sfx_pickup');
+        AudioManager.instance.playSfx('sfx_pickup', 0.72);
         this.setSlotHighlight(slot, pos);
     }
 
@@ -1460,7 +1490,7 @@ export class ShelfSortGame {
         if (unwrappedCount > 0) {
             const bonus = unwrappedCount * 2;
             this.extraBonusFish += bonus;
-            AudioManager.instance.playSfx('sfx_tape', 0.85);
+            this.opening = 'shelf_peel';
             spawnSparkles(this.fxLayer, toSlot.x, toSlot.y, 10, '#D0BAF2');
             this.showReward(bonus);
         }
@@ -1471,7 +1501,7 @@ export class ShelfSortGame {
             if (this.noticeTime <= 0) this.notice.string = '';
         }
 
-        AudioManager.instance.playSfx('sfx_place');
+        this.landing = SKIN_MATERIALS[this.displayItem(itemId).texture] ?? MATERIALS[itemId];
 
         this.promoteBackLayersCleanly(fromSlot);
         this.renderSlot(fromSlot);
@@ -1543,7 +1573,7 @@ export class ShelfSortGame {
                 .call(() => stamp.destroy()).start();
         }
         this.playBoardMicroShake(this.combo >= 3 || this.feverTimeLeft > 0 || isGolden ? 4 : 2);
-        AudioManager.instance.playMatchCombo(this.combo);
+        this.packTone = this.combo;
         spawnSparkles(this.fxLayer, slot.x, slot.y, isGolden || this.feverTimeLeft > 0 ? 20 : 12, isGolden ? '#FFD452' : (ITEM_MAP[matchedId]?.tintHex || '#FFD452'));
 
         // Golden Special triple bonus!
@@ -1583,7 +1613,6 @@ export class ShelfSortGame {
                 this.feverEnergy = Math.min(100, this.feverEnergy + 20);
                 this.updateFeverBar();
             }
-            AudioManager.instance.playSfx('sfx_meow');
             this.showReward(ordReward);
             if (this.vipCheck) {
                 this.vipCheck.string = this.orderStreak > 1 ? `✓ ${this.orderStreak} 连单` : '✓ 已送达';
@@ -1600,7 +1629,7 @@ export class ShelfSortGame {
                 s.lockCount -= 1;
                 this.renderSlot(s);
                 if (s.lockCount === 0) {
-                    AudioManager.instance.playSfx('sfx_win', 0.75);
+                    this.opening = 'shelf_latch';
                     spawnSparkles(this.fxLayer, s.x, s.y, 16, '#BAE4FC');
                 }
             }
@@ -1608,8 +1637,8 @@ export class ShelfSortGame {
 
         for (const s of this.slots) {
             if (s.taped && Math.abs(s.x - slot.x) < slot.w * 1.4 && Math.abs(s.y - slot.y) < slot.h * 1.4) {
+                this.noteOpening(s);
                 s.taped = false;
-                AudioManager.instance.playSfx('sfx_tape', 0.7);
                 this.renderSlot(s);
                 break;
             }
@@ -1684,7 +1713,7 @@ export class ShelfSortGame {
         if (candidates.length === 0) return;
         const target = candidates[Math.floor(Math.random() * candidates.length)];
         target.pawBlocked = true;
-        AudioManager.instance.playSfx('sfx_meow', 0.8);
+        if (!this.packTone && !this.opening) AudioManager.instance.playSfx('sfx_meow', 0.68);
         if (!this.pawExplained) {
             this.showNotice(this.pawTip, 2);
             this.pawExplained = this.notice.string === this.pawTip;
@@ -1732,12 +1761,11 @@ export class ShelfSortGame {
 
     private triggerFeverTime(): void {
         this.feverTimeLeft = this.activeBuff === 'fever_master' ? 11.0 : 8.0;
-        AudioManager.instance.playSfx('sfx_win', 0.85);
-        AudioManager.instance.playSfx('sfx_meow');
         spawnSparkles(this.fxLayer, 0, 407, 12, '#FFD452');
 
         for (const s of this.slots) {
             if (s.pawBlocked || s.taped || s.lockCount > 0) {
+                this.noteOpening(s);
                 s.pawBlocked = false;
                 s.taped = false;
                 s.lockCount = 0;
@@ -1759,6 +1787,22 @@ export class ShelfSortGame {
             .start();
     }
 
+    private noteOpening(slot: SlotData): void {
+        if (slot.lockCount > 0) this.opening = 'shelf_latch';
+        else if (slot.taped && !this.opening) this.opening = 'shelf_peel';
+    }
+
+    private playShelfSounds(): void {
+        const audio = AudioManager.instance;
+        if (this.landing) audio.playSfx('shelf_' + this.landing, this.packTone ? 0.72 : 1);
+        if (this.packTone) audio.playMatchCombo(this.packTone);
+        if (this.opening) audio.playSfx(this.opening);
+        else if (this.packTone) audio.playSfx('shelf_pack');
+        this.opening = undefined;
+        this.landing = undefined;
+        this.packTone = 0;
+    }
+
     private checkWinOrDeadlock(): void {
         if (this.finished) return;
         const leftCount = this.countRemainingItems();
@@ -1769,8 +1813,11 @@ export class ShelfSortGame {
                 this.notice.string = '全部打包好啦！';
                 this.notice.color = COLORS.leafInk;
             }
-            tween(this.root).delay(0.29).call(() => AudioManager.instance.playSfx('sfx_win')).start();
             this.cbs.onWin(this.orderBonusFish + this.feverBonusFish + this.extraBonusFish);
+            // The popup clears old voices. Play the last trio after that clear,
+            // and cancel the chime if the player leaves or backgrounds the game.
+            this.playShelfSounds();
+            tween(this.root).delay(0.39).call(AudioManager.instance.delayedEffect('sfx_win')).start();
             return;
         }
 
@@ -1791,7 +1838,9 @@ export class ShelfSortGame {
                 }
             }
             this.showNotice('剩余玻璃柜已自动打开');
+            this.opening = 'shelf_latch';
         }
+        this.playShelfSounds();
 
         const hasAnyEmpty = this.slots.some(s => !s.taped && !s.pawBlocked && s.lockCount === 0 && s.layers[0].some(x => x === null));
         const hasTapRescue = this.slots.some(s => s.taped || s.pawBlocked);
@@ -1860,10 +1909,11 @@ export class ShelfSortGame {
                 for (const s of this.slots) {
                     if (s.lockCount > 0) {
                         s.lockCount -= 1;
+                        if (!s.lockCount) this.opening = 'shelf_latch';
                         this.renderSlot(s);
                     }
                 }
-                AudioManager.instance.playMatchCombo(4);
+                this.packTone = 4;
                 this.showNotice('魔法打包成功');
                 this.checkWinOrDeadlock();
             }

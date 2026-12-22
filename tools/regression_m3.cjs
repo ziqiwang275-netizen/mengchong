@@ -8,7 +8,10 @@ const noop = () => {};
 const save = { data: { props: { magnet: 2 } }, recordRushOrderServed: noop, save: noop };
 const modules = {
     cc: { Color: class {}, Vec2: { distance: (a, b) => Math.hypot(b.x - a.x, b.y - a.y) } },
-    AudioManager: { AudioManager: { instance: { playSfx: noop, playMatchCombo: noop } } },
+    AudioManager: { AudioManager: { instance: {
+        playSfx: noop, playMatchCombo: noop, delayedEffect(name) { return () => this.playSfx(name); },
+        playStroke: noop, updateStroke: noop,
+    } } },
     SaveManager: { SaveManager: { instance: save } },
     UIHelper: { COLORS: {}, createUINode: () => ({ setPosition: noop }), spawnFloatText: noop, spawnSparkles: noop },
 };
@@ -238,7 +241,51 @@ function kitchen() {
 }
 console.log('PASS order multiplicity, wrong pick, consecutive serve, expiry, rush and ad callbacks');
 {
+    const audio = modules.AudioManager.AudioManager.instance;
+    const heard = [];
+    audio.playSfx = name => heard.push(name);
+    audio.playMatchCombo = n => heard.push('combo'+n);
+    const g = kitchen();
+    for (const [id, item, sound] of [
+        [6,'milk','bottle'], [6,'pink_can','tin'], [12,'paw_cup','cup'], [19,'coffee_pot','cup'],
+        [26,'fish_bag','paper'], [34,'pink_can','plate'], [37,'jam_jar','bottle'], [42,'pink_can','plate'],
+        [47,'tuna_can','plate'], [52,'pink_can','bottle'], [52,'pudding','paper'], [52,'tuna_can','plate'],
+        [57,'matcha_cake','plate'], [65,'pink_can','tin'],
+    ]) {
+        const level = getLevelConfig(id);
+        assert(level.orderRush.ingredientIds.includes(item));
+        const game = kitchen();
+        const service = stageArt(level)?.service;
+        if (service) game[service+'Service'] = true;
+        game.customers = [customer([item,item],10)];
+        game.onPickIngredient(item);
+        assert.deepEqual(heard.splice(0), ['tray_'+sound]);
+    }
+    g.onPickIngredient('jam_jar');
+    assert.deepEqual(heard.splice(0), ['sfx_btn']);
+    const savedProps = save.data.props;
+    save.data.props = { undo:0, shuffle:0, magnet:0 };
+    for (const [i, expected] of ['serve','streak','fever','gold'].entries()) {
+        g.customers = [{...customer(['milk','pudding'],10), isGolden:i===3}];
+        g.onPickIngredient('milk');
+        g.onPickIngredient('pudding');
+        assert.deepEqual(heard.splice(0), ['tray_bottle','tray_plate','combo'+(i+1),'tray_'+expected]);
+    }
+    g.feverTimeLeft = 0;
+    g.feverEnergy = 68;
+    g.customers = [{...customer(['milk','milk'],10), isGolden:true}];
+    g.serveCustomer(g.customers[0], true);
+    assert.equal(g.feverTimeLeft, 8);
+    assert.deepEqual(heard.splice(0), ['combo5','tray_gold']);
+    save.data.props = savedProps;
+    audio.playSfx = audio.playMatchCombo = noop;
+    console.log('PASS 6F-6B: tray materials, wrong pick, order bells, instant and golden/fever priority');
+}
+{
     const pending = [], wins = [];
+    const audio = modules.AudioManager.AudioManager.instance;
+    const sounds = [];
+    audio.playSfx = name => sounds.push(name);
     const g = kitchen();
     g.cfg.targetOrders = 1;
     g.trayMessage = {};
@@ -258,7 +305,10 @@ console.log('PASS order multiplicity, wrong pick, consecutive serve, expiry, rus
     g.serveCustomer(g.customers[0], true);
     assert.equal(g.servedCount, 1);
     assert.deepEqual(wins, []);
+    assert.deepEqual(sounds, ['tray_bottle','tray_bottle','tray_serve']);
     pending.forEach(callback => callback());
+    assert.deepEqual(sounds.slice(3), ['sfx_win']);
+    audio.playSfx = noop;
     assert.deepEqual(wins, [2]);
     // Complete one joint rotation using a known combo. Include one golden order per run.
     const savedProps = save.data.props;
@@ -369,10 +419,41 @@ function runStroke(samples) {
     assert(Math.abs(t.hp - 56) < 0.001);
 }
 for (const samples of [1, 6, 30, 60, 120]) runStroke(samples);
+const foley = modules.AudioManager.AudioManager.instance;
+const heard = [];
+foley.playStroke = x => heard.push(x);
+foley.playSfx = x => heard.push(x);
+const byMode = {
+    asmr_spa: ['comb','suds','rinse','air'],
+    asmr_clean: ['comb','wipe','asmr_clear','rinse','air'],
+    asmr_unbox: ['slice','asmr_peel','asmr_knock','asmr_lock','wax','buff'],
+    asmr_onsen: ['comb','suds','ripple','asmr_drop','air'],
+    asmr_garden: ['spade','soil','sprinkle','sun','asmr_bloom'],
+    asmr_cake: ['pipe','smooth','asmr_berry','bake','satin','asmr_knot'],
+};
+{
+    const g = puzzle(getLevelConfig(3));
+    const [first,second] = g.targets;
+    g.selectedTool = 'brush';
+    g.scrubAt(second.x, second.y, 10);
+    g.scrubAt(-290, -310, 10);
+    g.scrubSegment(first, first);
+    g.selectedTool = 'dryer';
+    g.scrubAt(first.x, first.y, 10);
+    assert.deepEqual(heard, []);
+    g.selectedTool = 'brush';
+    g.scrubAt(first.x, first.y, 10);
+    assert.deepEqual(heard, ['slice']);
+    g.cancelGesture();
+    g.scrubAt(first.x, first.y, 100);
+    assert.deepEqual(heard, ['slice']);
+}
 for (let id = 1; id <= 96; id++) {
     const level = getLevelConfig(id);
     if (!level.mode.startsWith('asmr')) continue;
+    heard.length = 0;
     const g = puzzle(level);
+    g.lastSfxTime = 0;
     const expected = g.targets.reduce((n, t) => n + g.countTargetStages(t), 0);
     for (const tool of g.tools) {
         g.selectedTool = tool.id;
@@ -387,6 +468,13 @@ for (let id = 1; id <= 96; id++) {
         }
     }
     assert(g.finished && g.completedWorkUnits === expected, 'stage ' + id);
+    if (byMode[level.mode]) {
+        assert.deepEqual([...new Set(heard)], byMode[level.mode], 'foley ' + id);
+        const counts = {asmr_clear:7, asmr_peel:4, asmr_lock:4, asmr_drop:7, asmr_bloom:5, asmr_berry:5, asmr_knot:1};
+        for (const [cue, n] of Object.entries(counts)) {
+            if (heard.includes(cue)) assert.equal(heard.filter(x => x === cue).length, n, cue);
+        }
+    } else assert(heard.length && heard.every(x => x.startsWith('sfx_')));
     g.totalWorkUnits = expected;
     g.stageTitleLabel = { string: '还剩 1 处' };
     g.toolDescLabel = { string: '操作中' };

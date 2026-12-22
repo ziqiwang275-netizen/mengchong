@@ -558,7 +558,7 @@ export class PackingGame {
         Tween.stopAllByTarget(hit.node);
         hit.node.setSiblingIndex(this.pieceLayer.children.length - 1);
         // Keep placement and undo history intact until a valid release.
-        AudioManager.instance.playSfx('sfx_pickup');
+        AudioManager.instance.playSfx('sfx_pickup', 0.58);
     }
 
     private onTouchMove(e: EventTouch): void {
@@ -612,7 +612,7 @@ export class PackingGame {
             }
             // Short tap -> Rotate 90 degrees & neatly return to tray
             piece.shape = this.rotateMatrix(piece.shape);
-            AudioManager.instance.playSfx('sfx_btn');
+            AudioManager.instance.playSfx('box_turn');
             const scale = this.getTrayScale(piece);
             this.renderPieceVisual(piece, scale);
             piece.node.setPosition(piece.trayX, piece.trayY, 0);
@@ -626,6 +626,7 @@ export class PackingGame {
         if (snap && this.canPlace(piece, snap.col, snap.row)) {
             this.placePieceOnGrid(piece, snap.col, snap.row);
         } else {
+            AudioManager.instance.playSfx('box_return');
             this.restorePiece(piece);
         }
     }
@@ -732,6 +733,22 @@ export class PackingGame {
         }
     }
 
+    private landingSound(id: string): string {
+        // Match the visible icon. Endless levels reuse the shapes but show the base goods.
+        const art = stageArt(this.level);
+        if (art?.studio && (id === 'gift_box' || id === 'yarn_ball')) return 'box_drop_wood';
+        if (art?.library && (id === 'candle' || id === 'coffee_pot')) return 'box_drop_tin';
+        if (art?.cinema && id === 'pink_can') return 'box_drop_glass';
+        if (art?.cinema && (id === 'pudding' || id === 'cushion')) return 'box_drop_paper';
+        switch (id) {
+            case 'milk': case 'jam_jar': case 'candle': return 'box_drop_glass';
+            case 'plant': case 'paw_cup': case 'coffee_pot': return 'box_drop_ceramic';
+            case 'tuna_can': case 'pink_can': case 'bell': return 'box_drop_tin';
+            case 'book': case 'gift_box': case 'fish_bag': return 'box_drop_paper';
+            default: return 'box_drop_soft';
+        }
+    }
+
     private placePieceOnGrid(piece: PieceState, col: number, row: number, onSettled?: () => void): void {
         Tween.stopAllByTarget(piece.node);
         const rows = piece.shape.length;
@@ -750,12 +767,13 @@ export class PackingGame {
         };
         // A manual drop reserves its cells immediately. A hint is input-locked until it lands.
         if (!onSettled) land();
+        const playLanding = AudioManager.instance.delayedEffect(this.landingSound(piece.def.itemId));
         tween(piece.node)
             .to(onSettled ? 0.24 : 0.1, { position: new Vec3(targetX, targetY, 0), scale: new Vec3(1.035, 0.96, 1) }, { easing: 'quadIn' })
             .call(() => {
                 if (this.finished) return;
                 if (onSettled) land();
-                AudioManager.instance.playSfx('sfx_place', 0.85);
+                playLanding();
                 spawnSparkles(this.fxLayer, targetX, targetY, 5, piece.def.colorHex);
             })
             .to(onSettled ? 0.16 : 0.1, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' })
@@ -786,12 +804,15 @@ export class PackingGame {
 
         if (this.progressLabel) this.progressLabel.string = `${this.pieces.length} 件物品都装好啦！`;
         // The timer has stopped. Let the final piece settle before covering the grid.
-        tween(this.root).delay(0.38).call(() => this.foldFlaps()).start();
+        const playFold = AudioManager.instance.delayedEffect('box_fold');
+        tween(this.root).delay(0.38).call(() => {
+            if (this.finished) return;
+            playFold();
+            this.foldFlaps();
+        }).start();
     }
 
     private foldFlaps(): void {
-        if (this.finished) return;
-        AudioManager.instance.playSfx('sfx_place', 0.55);
         if (this.progressLabel) this.progressLabel.string = '轻划或点击胶带封箱';
 
         const overlay = createUINode('SealCeremony', this.fxLayer);
@@ -830,7 +851,9 @@ export class PackingGame {
             this.finished = true;
             if (seam.isValid) seam.destroy();
 
-            AudioManager.instance.playSfx('sfx_tape');
+            AudioManager.instance.playSfx('box_tape');
+            const playClasp = AudioManager.instance.delayedEffect('box_clasp');
+            const playWin = AudioManager.instance.delayedEffect('sfx_win');
             if (this.progressLabel) this.progressLabel.string = '封箱完成';
 
             // Roll golden sealing tape strip cleanly across box!
@@ -858,7 +881,7 @@ export class PackingGame {
                     sticker.setScale(1.52, 1.52, 1);
                     tween(sticker).to(0.13, { scale: new Vec3(0.94, 0.94, 1) }, { easing: 'quadIn' })
                         .call(() => {
-                            AudioManager.instance.playSfx('sfx_place');
+                            playClasp();
                             spawnSparkles(overlay, sticker.position.x, sticker.position.y, 12, '#FFD452');
                         })
                         .to(0.12, { scale: Vec3.ONE }, { easing: 'quadOut' }).start();
@@ -876,7 +899,7 @@ export class PackingGame {
                         new Color(216, 92, 46, 255),
                         23
                     );
-                    tween(this.root).delay(0.29).call(() => AudioManager.instance.playSfx('sfx_win'))
+                    tween(this.root).delay(0.29).call(playWin)
                         .delay(0.66).call(() => this.cbs.onWin(totalBonus)).start();
                 })
                 .start();
@@ -904,7 +927,7 @@ export class PackingGame {
             spawnFloatText(this.fxLayer, '箱子里还没有物品喵~', 0, -430, COLORS.textMuted, 22);
             return;
         }
-        AudioManager.instance.playSfx('sfx_pickup');
+        AudioManager.instance.playSfx('box_return');
         this.returnToTray(last);
         this.updateProgressLabel();
     }
@@ -912,10 +935,10 @@ export class PackingGame {
     private resetAll(): void {
         if (this.inSealCeremony || this.finished || this.hintBusy || this.dragging) return;
         this.hintGfx.clear();
+        if (this.placedHistory.length) AudioManager.instance.playSfx('box_return');
         this.placedHistory = [];
         for (const p of this.pieces) this.returnToTray(p);
         this.updateProgressLabel();
-        AudioManager.instance.playSfx('sfx_btn');
     }
 
     private confirmHint(left: number, decide: (accepted: boolean) => void): void {
@@ -994,6 +1017,7 @@ export class PackingGame {
             // The target may itself be returning. Wait for every return before moving it again.
             spawnFloatText(this.fxLayer, '调整冲突位置，再帮你放入 1 件', 0, 445, COLORS.textDark, 22);
             this.placedHistory = this.placedHistory.filter(p => conflicts.indexOf(p) === -1);
+            AudioManager.instance.playSfx('box_return', 0.8);
             let pending = conflicts.length;
             for (const p of conflicts) {
                 this.returnToTray(p, () => {

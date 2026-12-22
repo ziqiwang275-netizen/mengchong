@@ -14,7 +14,7 @@ const engine = {
 };
 const modules = {
     cc: engine,
-    AudioManager: { AudioManager: { instance: { playSfx: noop, playMatchCombo: noop } } },
+    AudioManager: { AudioManager: { instance: { playSfx: noop, playMatchCombo: noop, updateStroke: noop, delayedEffect: () => noop } } },
     UIHelper: { COLORS: {}, createUINode: () => ({ setPosition: noop }), createSpriteNode: () => ({ setScale: noop, destroy: noop }), spawnFloatText: noop, spawnSparkles: noop },
 };
 function load(file) {
@@ -298,10 +298,42 @@ cleanOrSpa({ ...getLevelConfig(7), id: 66, asmr: {} }, 'cat_orange', false);
 assert.deepEqual(save.data.unlockedCats, ['cat_orange']);
 console.log('PASS spa: 7, 45, repeated care and offline income, piano, synthetic no-reward fallback, 24 stages each');
 
+// Check accepted moves against the displayed skin, including reused item IDs.
+{
+    const audio = modules.AudioManager.AudioManager.instance;
+    const sounds = [];
+    audio.playSfx = name => sounds.push(name);
+    for (const [id, item, material] of [
+        [1,'milk','glass'], [2,'paw_cup','ceramic'], [5,'book','paper'], [9,'cushion','soft'],
+        [14,'tuna_can','tin'], [22,'coffee_pot','wood'], [31,'pink_can','soft'],
+        [46,'gift_box','wood'], [51,'gift_box','soft'], [56,'pink_can','glass'], [79,'milk','glass'],
+    ]) {
+        const level = getLevelConfig(id);
+        const g = Object.assign(Object.create(ShelfSortGame.prototype), {
+            level, cfg: level.shelf, history: [], movesCount: 0, renderSlot: noop,
+            slots: [[item,item,null], [item,null,null]].map(row => ({
+                layers: [row], mysteryMask: [false,false,false], frontNodes: [], lockCount: 0,
+            })),
+        });
+        g.executeMove(0,0,0,2);
+        g.executeMove(0,0,1,0);
+        assert.deepEqual(sounds, []);
+        g.executeMove(0,0,1,1);
+        assert.deepEqual(sounds.splice(0), ['shelf_'+material]);
+    }
+    audio.playSfx = noop;
+    console.log('PASS 6F-6A: six landing materials, themed skins, endless and invalid moves');
+}
+
 function replay(Shelf, verifyHUD) {
     reset();
     const level = getLevelConfig(10);
     const wins = [];
+    const audio = modules.AudioManager.AudioManager.instance;
+    const sounds = [];
+    audio.playSfx = name => sounds.push(name);
+    audio.playMatchCombo = n => sounds.push('combo'+n);
+    audio.delayedEffect = name => () => audio.playSfx(name);
     const game = Object.assign(Object.create(Shelf.prototype), {
         level, cfg: { ...level.shelf, hasCatPaw: false }, history: [], movesCount: 0,
         cbs: { onWin: amount => wins.push(amount) }, slots: [], currentOrderItem: 'milk',
@@ -330,6 +362,9 @@ function replay(Shelf, verifyHUD) {
     for (let i = 0; i < 6; ++i) {
         game.executeMove(i * 2, 0, i * 2 + 1, 2);
         if (!verifyHUD) continue;
+        assert.deepEqual(sounds.splice(0), ['shelf_glass', 'combo'+(i+1),
+            i === 0 ? 'shelf_peel' : i === 1 ? 'shelf_latch' : 'shelf_pack',
+            ...(i === 5 ? ['sfx_win'] : [])]);
         assert.equal(game.rewardSum, 10 + 5 + 24 + i * 6 + (i === 0 ? 2 : 0));
         if (i === 0) assert.equal(game.rewardLabel.string, '+41 小鱼干');
         if (i === 1) assert.equal(game.slots[6].lockCount, 0);

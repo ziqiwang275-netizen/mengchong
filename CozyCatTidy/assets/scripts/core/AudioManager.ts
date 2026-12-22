@@ -18,7 +18,22 @@ interface Voice {
 
 // One controllable voice per layer. An input never steals a combo or the victory chime.
 type Layer = 'action' | 'reward' | 'detail';
+const CONTACT_HOLD_MS = 55;
+const CONTACT_FADE_MS = 105;
+function contactGain(age: number): number {
+    const remaining = Math.min(1, (CONTACT_HOLD_MS + CONTACT_FADE_MS - age) / CONTACT_FADE_MS);
+    return remaining * remaining;
+}
+
 function layerOf(name: string): Layer {
+    if (name.startsWith('asmr_loop_')) return 'detail';
+    // The first party plays its win immediately. Keep the final knot on action.
+    if (name === 'asmr_drop' || name === 'asmr_bloom' || name === 'asmr_berry') return 'reward';
+    if (name === 'asmr_peel' || name === 'asmr_clear' || name === 'asmr_lock') return 'reward';
+    // A fresh grab must not cut off a landing. Tape can start as the flaps close.
+    if (name.startsWith('box_drop_') || name === 'box_fold' || name === 'box_clasp') return 'detail';
+    if (name === 'tray_serve' || name === 'tray_streak' || name === 'tray_fever' || name === 'tray_gold') return 'detail';
+    if (name === 'shelf_pack' || name === 'shelf_peel' || name === 'shelf_latch') return 'detail';
     if (name.startsWith('room_') || name.startsWith('cat_')) return 'detail';
     if (name.startsWith('sfx_match_') || name === 'sfx_win' || name === 'sfx_harvest') return 'reward';
     if (name === 'sfx_paper' || name === 'sfx_meow' || name === 'sfx_purr' || name === 'sfx_hammer') return 'detail';
@@ -26,10 +41,29 @@ function layerOf(name: string): Layer {
 }
 
 const mix: Record<string, number> = {
+    asmr_loop_ripple: 0.50, asmr_drop: 0.53,
+    asmr_loop_spade: 0.55, asmr_loop_soil: 0.52, asmr_loop_sprinkle: 0.48,
+    asmr_loop_sun: 0.39, asmr_bloom: 0.56,
+    asmr_loop_pipe: 0.53, asmr_loop_smooth: 0.48, asmr_berry: 0.62,
+    asmr_loop_bake: 0.43, asmr_loop_satin: 0.51, asmr_knot: 0.56,
+    asmr_loop_comb: 0.57, asmr_loop_suds: 0.59, asmr_loop_rinse: 0.46, asmr_loop_air: 0.40,
+    asmr_loop_wipe: 0.54, asmr_loop_slice: 0.53, asmr_loop_wax: 0.56, asmr_loop_buff: 0.48,
+    asmr_peel: 0.63, asmr_clear: 0.55, asmr_knock: 0.58, asmr_lock: 0.66,
+    box_drop_soft: 0.64, box_drop_paper: 0.67, box_drop_wood: 0.58,
+    box_drop_ceramic: 0.70, box_drop_glass: 0.76, box_drop_tin: 0.68,
+    box_turn: 0.65, box_return: 0.48, box_fold: 0.69, box_tape: 0.62, box_clasp: 0.74,
+    tray_cup: 0.72, tray_bottle: 0.68, tray_plate: 0.64, tray_paper: 0.54, tray_tin: 0.62,
+    tray_serve: 0.65, tray_streak: 0.63, tray_fever: 0.60, tray_gold: 0.72,
+    shelf_glass: 0.76, shelf_ceramic: 0.72, shelf_wood: 0.61, shelf_paper: 0.60,
+    shelf_soft: 0.69, shelf_tin: 0.69, shelf_pack: 0.49, shelf_peel: 0.61, shelf_latch: 0.68,
     sfx_btn: 0.67, sfx_place: 0.82, sfx_paper: 0.50, sfx_hammer: 0.68,
     sfx_harvest: 0.72, sfx_win: 0.78, sfx_tape: 0.82,
 };
 const gaps: Record<string, number> = {
+    asmr_drop: 145, asmr_bloom: 160, asmr_berry: 130, asmr_knot: 200,
+    asmr_knock: 175, asmr_lock: 125, asmr_clear: 145, asmr_peel: 125,
+    box_turn: 85, box_return: 125,
+    shelf_pack: 135, shelf_peel: 145, shelf_latch: 180,
     sfx_btn: 85, sfx_paper: 240, sfx_hammer: 155, sfx_win: 720, sfx_harvest: 320,
     sfx_meow: 460, sfx_purr: 580, sfx_tape: 260, sfx_bubble: 260, sfx_dryer: 380, sfx_water: 380,
 };
@@ -77,6 +111,7 @@ export class AudioManager {
     }
 
     public dispose(): void {
+        this.stopStroke();
         this.context++;
         this.hidden = true;
         this.musicRequested = false;
@@ -172,7 +207,7 @@ export class AudioManager {
         if (this.manor.quiet && detail.pending?.idle) detail.pending = undefined;
     }
 
-    // Timed home reactions can outlive the room that scheduled them.
+    // Timed reactions and win chimes can outlive the view that scheduled them.
     public delayedEffect(name: string): () => void {
         const context = this.context;
         return () => {
@@ -181,13 +216,15 @@ export class AudioManager {
     }
 
     public clearEffects(scope: 'view' | 'popup' | 'all'): void {
+        this.stopStroke();
         this.context++;
         if (scope === 'all') this.manor?.silence();
         for (const voice of this.voices.values()) {
             // Let the button that opened the next page finish. A result panel
             // belongs to the reward that opened it, including a cold-load win.
             const name = (voice.pending ?? voice.last)?.name;
-            if (scope === 'popup' && (name === 'sfx_win' || name === 'sfx_harvest' || name === 'sfx_hammer')) continue;
+            if (scope === 'popup' && (name === 'sfx_win' || name === 'sfx_harvest'
+                || name === 'sfx_hammer' || name === 'asmr_knot')) continue;
             voice.pending = undefined;
             if (scope !== 'all' && voice.last?.name === 'sfx_btn') continue;
             voice.last = undefined;
@@ -196,6 +233,45 @@ export class AudioManager {
                 voice.source.clip = null;
             }
         }
+    }
+
+    // Only a successful sample of the scrub path renews contact. A held
+    // finger, a miss and a pause between move events all decay on their own.
+    public playStroke(texture: string): void {
+        const voice = this.voices.get('detail');
+        if (!voice || this.hidden || !SaveManager.instance.data.sfxEnabled) return;
+        const name = 'asmr_loop_' + texture;
+        const cue = voice.pending ?? voice.last;
+        if (cue?.name === name) {
+            cue.time = Date.now();
+            return;
+        }
+        this.stopStroke();
+        this.playSfx(name);
+    }
+
+    public updateStroke(release = false): void {
+        const voice = this.voices.get('detail');
+        const cue = voice?.pending ?? voice?.last;
+        if (!voice || !cue?.name.startsWith('asmr_loop_')) return;
+        const now = Date.now();
+        if (release) cue.time = Math.min(cue.time, now - CONTACT_HOLD_MS);
+        const age = now - cue.time;
+        if (age < 0 || age >= CONTACT_HOLD_MS + CONTACT_FADE_MS || !SaveManager.instance.data.sfxEnabled) {
+            this.stopStroke();
+        } else if (!voice.pending) {
+            voice.source.volume = 0.85 * (mix[cue.name] ?? 1) * contactGain(age);
+        }
+    }
+
+    public stopStroke(): void {
+        const voice = this.voices.get('detail');
+        if (!voice) return;
+        if (voice.pending?.name.startsWith('asmr_loop_')) voice.pending = undefined;
+        if (!voice.last?.name.startsWith('asmr_loop_')) return;
+        voice.source.stop();
+        voice.source.loop = false;
+        voice.last = undefined;
     }
 
     public playSfx(name: string, volumeScale = 1.0): void {
@@ -248,19 +324,22 @@ export class AudioManager {
         if (this.hidden || !SaveManager.instance.data.sfxEnabled || age < 0
             || age > (cue.name === 'sfx_win' ? 450 : 180)) return;
         if (cue.idle && this.manor.quiet) return;
+        const loop = cue.name.startsWith('asmr_loop_');
+        if (loop && age >= CONTACT_HOLD_MS + CONTACT_FADE_MS) return;
         const { source } = voice;
         const reward = this.voices.get('reward')?.last;
         const softer = this.catVoice(cue.name) && reward && now - reward.time < 350;
         const level = cue.scale * (mix[cue.name] ?? 1) * (softer ? 0.55 : 1);
         if (source.clip && source.clip !== clip) source.stop();
         source.clip = clip;
-        source.volume = 0.85 * Math.max(0, Math.min(1, level));
+        source.loop = loop;
+        source.volume = 0.85 * Math.max(0, Math.min(1, level)) * (loop ? contactGain(age) : 1);
         source.play();
-        voice.last = { ...cue, time: now };
+        voice.last = loop ? cue : { ...cue, time: now };
     }
 
-    public playMatchCombo(combo: number): void {
+    public playMatchCombo(combo: number, volumeScale = 0.95): void {
         const idx = Math.max(1, Math.min(6, combo));
-        this.playSfx(`sfx_match_${idx}`, 0.95);
+        this.playSfx(`sfx_match_${idx}`, volumeScale);
     }
 }

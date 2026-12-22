@@ -52,7 +52,9 @@ const engine = {
         setItem(k, v) { this.items.set(k, v); } } },
 };
 const modules = {
-    cc: engine, AudioManager: { AudioManager: { instance: { playSfx: noop, playMatchCombo: noop } } },
+    cc: engine, AudioManager: { AudioManager: { instance: {
+        playSfx: noop, playMatchCombo: noop, delayedEffect(name) { return () => this.playSfx(name); },
+    } } },
     AssetManager: { AssetManager: { loadSpriteFrame: noop } },
     UIHelper: {
         COLORS: {}, createUINode: node, createLabel: (_, string) => ({ string }),
@@ -131,6 +133,9 @@ function pointer(game, x, y, id = 1) {
 }
 {
     const g = packing(28);
+    const audio = modules.AudioManager.AudioManager.instance;
+    const sounds = [];
+    audio.playSfx = name => sounds.push(name);
     g.toLocal = e => new Vec(e.x, e.y);
     const piece = g.pieces[0];
     const start = pointer(g, piece.trayX, piece.trayY);
@@ -141,18 +146,22 @@ function pointer(game, x, y, id = 1) {
     assert.equal(g.dragging, piece);
     g.onTouchCancel(start);
     settle();
+    assert.deepEqual(sounds.splice(0), ['sfx_pickup']);
     assert.equal(JSON.stringify(piece.shape), shape);
     checkBoard(g);
     g.onTouchStart(start);
     g.onTouchEnd(pointer(g, start.x + 6, start.y));
     settle();
     assert.deepEqual(piece.shape, g.rotateMatrix(JSON.parse(shape)));
+    assert.deepEqual(sounds.splice(0), ['sfx_pickup','box_turn']);
     const single = g.pieces.find(p => p.shape.length === 1 && p.shape[0].length === 1);
     const cs = g.cellSize, x = g.gridOriginX + cs / 2, y = g.gridOriginY - cs / 2;
     const drag = pointer(g, single.trayX, single.trayY);
     g.onTouchStart(drag);
     g.onTouchEnd(pointer(g, x, y - 42)); // fast release without a move event
+    assert.deepEqual(sounds.splice(0), ['sfx_pickup']);
     settle();
+    assert.deepEqual(sounds.splice(0), ['box_drop_glass']);
     assert(single.placed);
     const placed = pointer(g, x, y);
     const outside = pointer(g, 0, -365);
@@ -161,6 +170,7 @@ function pointer(game, x, y, id = 1) {
         g.onTouchMove(outside);
         g[end](outside);
         settle();
+        assert.deepEqual(sounds.splice(0), end === 'onTouchCancel' ? ['sfx_pickup'] : ['sfx_pickup','box_return']);
         assert.deepEqual([single.gridCol, single.gridRow], [0, 0]);
         checkBoard(g);
     }
@@ -171,6 +181,7 @@ function pointer(game, x, y, id = 1) {
     assert.deepEqual(g.computeGridSnap(single, bx - 0.45 * cs, by), { col: bc - 1, row: br });
     g.undoLast();
     settle();
+    assert.deepEqual(sounds.splice(0), ['box_return']);
     checkBoard(g);
     g.cbs.onLose = noop;
     g.onTouchStart(drag);
@@ -179,6 +190,8 @@ function pointer(game, x, y, id = 1) {
     g.onTouchEnd(pointer(g, x, y - 42));
     settle();
     assert(g.finished && !g.dragging && !single.placed);
+    assert.deepEqual(sounds, ['sfx_pickup']);
+    audio.playSfx = noop;
     checkBoard(g);
 }
 {
@@ -286,6 +299,47 @@ for (const level of levels) {
     }
 }
 console.log('PASS 12 packing boards through final hint and seal trigger');
+
+// Drive the real closing sequence, including the two possible events on the seam.
+{
+    const audio = modules.AudioManager.AudioManager.instance;
+    const heard = [], wins = [], events = new Map();
+    const g = new PackingGame(node('parent'), config.getLevelConfig(4), { onWin: bonus => wins.push(bonus) });
+    const ui = modules.UIHelper;
+    const { createUINode, createSpriteNode } = ui;
+    const eventTypes = engine.Node.EventType;
+    engine.Node.EventType = { TOUCH_MOVE: 'move', TOUCH_END: 'end' };
+    ui.createUINode = name => {
+        const n = node(name);
+        if (name === 'TapeSeam') n.on = (event, fn) => events.set(event, fn);
+        return n;
+    };
+    ui.createSpriteNode = (_, texture) => {
+        const n = node(texture);
+        n.getComponent = () => ({ setAnchorPoint: noop });
+        return n;
+    };
+    audio.playSfx = name => heard.push(name);
+    const before = save.data.totalMatches;
+    for (let i=0; i<g.pieces.length; i++) { g.showHint(); settle(); }
+    assert.deepEqual(heard.splice(0), ['box_drop_tin','box_drop_soft','box_drop_glass','box_drop_soft','box_drop_ceramic','box_fold']);
+    events.get('move')();
+    events.get('end')();
+    assert.deepEqual(heard, ['box_tape']);
+    settle();
+    assert.deepEqual(heard, ['box_tape','box_clasp','sfx_win']);
+    assert.deepEqual(wins, [18]);
+    assert.equal(save.data.totalMatches, before + 2);
+    audio.playSfx = noop;
+    engine.Node.EventType = eventTypes;
+    Object.assign(ui, { createUINode, createSpriteNode });
+    for (const [id, item, material] of [[38,'coffee_pot','tin'], [48,'gift_box','wood'],
+        [48,'yarn_ball','wood'], [53,'pudding','paper'], [53,'pink_can','glass'],
+        [99,'gift_box','paper'], [99,'yarn_ball','soft']]) {
+        assert.equal(packing(id).landingSound(item), 'box_drop_'+material);
+    }
+    console.log('PASS 6F-6C: turn, rejection, cancel, six materials, themed/endless, fold, tape, single clasp and settlement');
+}
 
 // Enumerate distinct legal partial boards which cannot be completed without a rollback.
 const conflict = packing(13);
@@ -492,9 +546,13 @@ for (const [id, itemTypes] of shelfCycle) {
     }
     buttons.get('直接开局（不选祝福）')();
     if (id === 79) {
+        const sounds = [];
+        const audio = modules.AudioManager.AudioManager.instance;
+        audio.playSfx = name => sounds.push(name);
         const tape = g.slots.find(s => s.taped);
         g.tapObstacle(tape);
         assert(!tape.taped);
+        assert.deepEqual(sounds, ['shelf_peel']);
         g.spawnCatPawMischief();
         const paw = g.slots.find(s => s.pawBlocked);
         g.tapObstacle(paw);
@@ -505,6 +563,9 @@ for (const [id, itemTypes] of shelfCycle) {
         g.update(0.3);
         g.useMagnet();
         assert.equal(lock.lockCount, 0);
+        assert.equal(sounds.at(-1), 'shelf_latch');
+        assert(!sounds.includes('sfx_win'));
+        audio.playSfx = noop;
     }
     if (!g.cfg.hasConveyor) continue;
     // Control just the top fronts so the same drag and mystery location work on any shuffle.

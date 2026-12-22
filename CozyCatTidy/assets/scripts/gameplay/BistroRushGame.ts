@@ -668,6 +668,17 @@ export class BistroRushGame {
         this.trayItems = best;
     }
 
+    private traySound(id: string): string {
+        // Theme art can turn the same can into a tart, a sandwich or a soda.
+        if (id === 'milk' || id === 'jam_jar') return 'tray_bottle';
+        if (id === 'coffee_pot' || id === 'paw_cup') return 'tray_cup';
+        if (id === 'fish_bag' || (this.cinemaService && id === 'pudding')) return 'tray_paper';
+        if (id === 'pink_can' && this.cinemaService) return 'tray_bottle';
+        if (id === 'pink_can' && !this.roseService && !this.musicService && !this.studioService) return 'tray_tin';
+        if (id === 'tuna_can' && !this.studioService && !this.cinemaService) return 'tray_tin';
+        return 'tray_plate';
+    }
+
     private onPickIngredient(id: string): void {
         if (this.finished || this.waitingForAd) return;
         const proposed = [...this.trayItems, id];
@@ -686,10 +697,12 @@ export class BistroRushGame {
         }
         this.dismissGuide();
         this.tipTime = 0;
-        AudioManager.instance.playSfx('sfx_pickup', 0.85);
         this.trayItems = proposed;
         const exact = matches.filter(c => c.recipe.length === proposed.length)
             .sort((a, b) => a.patience - b.patience);
+        // The last ingredient skips renderTray(true). Each accepted tap has
+        // its own lift and landing, including the one that closes the order.
+        AudioManager.instance.playSfx(this.traySound(id), exact.length ? 0.76 : 1);
         if (exact.length) this.serveCustomer(exact[0]);
         else this.renderTray(true);
     }
@@ -747,8 +760,6 @@ export class BistroRushGame {
             propDropTxt = ` + 送【${propNames[drop]}】x1`;
         }
 
-        AudioManager.instance.playMatchCombo(this.combo);
-        if (this.combo >= 3 || wasGolden) AudioManager.instance.playSfx('sfx_meow', 0.8);
         spawnSparkles(this.fxLayer, slot.x, slot.y + 85, wasGolden || this.feverTimeLeft > 0 ? 12 : 7, '#FFD452');
         const msg = wasGolden
             ? `👑 黄金急单达成！+${tip}🐟${propDropTxt}`
@@ -767,12 +778,13 @@ export class BistroRushGame {
             spawnFloatText(this.fxLayer, msg, slot.x, slot.y + 115, new Color(218, 96, 46, 255), wasGolden ? 23 : 21);
         }
 
+        let serviceSound = this.combo >= 2 ? 'tray_streak' : 'tray_serve';
         if (this.feverTimeLeft <= 0) {
             this.feverEnergy = Math.min(100, this.feverEnergy + 34);
             this.updateFeverBar();
             if (this.feverEnergy >= 100 && this.servedCount < this.cfg.targetOrders) {
                 this.feverTimeLeft = 8.0;
-                AudioManager.instance.playSfx('sfx_win', 0.8);
+                serviceSound = 'tray_fever';
                 spawnSparkles(this.fxLayer, 0, 340, 22, '#FFD452');
                 if (!this.illustrated) {
                     spawnFloatText(this.fxLayer, '🔥 甜品狂欢！全员耐心冻结 + 每单+5🐟！', 0, 355, new Color(224, 88, 44, 255), 24);
@@ -781,6 +793,9 @@ export class BistroRushGame {
             }
         }
 
+        // One counter bell per order, even when a golden order starts fever.
+        AudioManager.instance.playMatchCombo(this.combo, 0.55);
+        AudioManager.instance.playSfx(wasGolden ? 'tray_gold' : serviceSound);
         slot.cat = null;
         slot.recipe = [];
         slot.respawnDelay = 0.55;
@@ -810,8 +825,8 @@ export class BistroRushGame {
                 this.trayMessage.string = `全部送达 · 本局小费 +${this.tipBonusFish} 鱼干`;
                 this.trayMessage.color = COLORS.leafInk;
             }
-            tween(this.root).delay(0.22).call(() => AudioManager.instance.playSfx('sfx_win'))
-                .delay(0.63).call(() => this.cbs.onWin(this.tipBonusFish)).start();
+            tween(this.root).delay(0.40).call(AudioManager.instance.delayedEffect('sfx_win'))
+                .delay(0.45).call(() => this.cbs.onWin(this.tipBonusFish)).start();
         }
     }
 

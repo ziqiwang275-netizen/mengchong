@@ -79,6 +79,16 @@ interface PuzzleTarget {
     };
 }
 
+// The same tool id can mean a comb, a blade or a spade. Follow the actual material.
+const STROKES: Partial<Record<LevelDef['mode'], Partial<Record<PuzzleTarget['kind'], string>>>> = {
+    asmr_spa: { fur: 'comb', mud: 'suds', foam: 'rinse', water: 'air' },
+    asmr_clean: { fur: 'comb', mud: 'wipe', foam: 'rinse', water: 'air' },
+    asmr_unbox: { tape: 'slice', polish: 'wax', shine: 'buff' },
+    asmr_onsen: { fur: 'comb', mud: 'suds', foam: 'ripple', water: 'air' },
+    asmr_garden: { fur: 'spade', mud: 'soil', foam: 'sprinkle', water: 'sun' },
+    asmr_cake: { cream: 'pipe', petal: 'smooth', polish: 'bake', ribbon: 'satin' },
+};
+
 export class AsmrBonusGame {
     private root: Node;
     private level: LevelDef;
@@ -156,12 +166,14 @@ export class AsmrBonusGame {
     }
 
     public destroy(): void {
+        if (STROKES[this.level.mode]) AudioManager.instance.stopStroke();
         if (this.root && this.root.isValid) {
             this.root.destroy();
         }
     }
 
     public update(dt: number): void {
+        if (STROKES[this.level.mode]) AudioManager.instance.updateStroke();
         if (!this.finished && this.tipTime > 0 && (this.tipTime -= dt) <= 0) this.updateProgressUI();
     }
 
@@ -282,6 +294,7 @@ export class AsmrBonusGame {
     }
 
     private selectTool(toolId: ToolId, showToast: boolean): void {
+        if (this.selectedTool !== toolId && STROKES[this.level.mode]) AudioManager.instance.updateStroke(true);
         if (this.guideHandNode?.isValid && this.selectedTool !== toolId) {
             this.guideHandNode.destroy();
             this.guideHandNode = null;
@@ -827,6 +840,7 @@ export class AsmrBonusGame {
     }
 
     public cancelGesture(): void {
+        if (this.stroke && STROKES[this.level.mode]) AudioManager.instance.updateStroke(true);
         this.stroke = null;
         if (this.toolCursorNode?.isValid) this.toolCursorNode.active = false;
     }
@@ -908,6 +922,10 @@ export class AsmrBonusGame {
             this.guideHandNode = null;
         }
         target.hp = Math.max(0, target.hp - power);
+        const textures = STROKES[this.level.mode];
+        const texture = textures?.[target.kind];
+        if (texture) AudioManager.instance.playStroke(texture);
+        else if (target.kind === 'screw') AudioManager.instance.playSfx('asmr_knock');
         const now = Date.now();
         if (now - this.lastSfxTime > 200) {
             const spec = this.tools.find(s => s.id === this.selectedTool)!;
@@ -915,7 +933,7 @@ export class AsmrBonusGame {
             const interval = sustained ? 420 : spec.sfx === 'sfx_hammer' ? 200 : 290;
             if (now - this.lastSfxTime >= interval) {
                 this.lastSfxTime = now;
-                AudioManager.instance.playSfx(spec.sfx, sustained ? 0.52 : 0.68);
+                if (!textures) AudioManager.instance.playSfx(spec.sfx, sustained ? 0.52 : 0.68);
                 spawnSparkles(this.fxLayer, x, y, 2, target.kind === 'foam' ? '#BAE4FC' : '#FFE082');
             }
         }
@@ -928,7 +946,16 @@ export class AsmrBonusGame {
         if (this.partyCake) decorateCake(this.partyCake, t.x, t.y, t.kind, this.illustratedCake);
         this.completedWorkUnits++;
         const now = Date.now();
-        if (!t.nextStage && now - this.lastFinishSound > 320 && this.completedWorkUnits < this.totalWorkUnits) {
+        if (STROKES[this.level.mode]) {
+            AudioManager.instance.updateStroke(true);
+            if (t.kind === 'tape') AudioManager.instance.playSfx('asmr_peel');
+            if (t.kind === 'screw') AudioManager.instance.playSfx('asmr_lock');
+            if (t.kind === 'mud' && this.level.mode === 'asmr_clean') AudioManager.instance.playSfx('asmr_clear');
+            if (t.kind === 'foam' && this.level.mode === 'asmr_onsen') AudioManager.instance.playSfx('asmr_drop');
+            if (t.kind === 'water' && this.level.mode === 'asmr_garden') AudioManager.instance.playSfx('asmr_bloom');
+            if (t.kind === 'petal' && this.level.mode === 'asmr_cake') AudioManager.instance.playSfx('asmr_berry');
+            if (t.kind === 'ribbon') AudioManager.instance.playSfx('asmr_knot');
+        } else if (!t.nextStage && now - this.lastFinishSound > 320 && this.completedWorkUnits < this.totalWorkUnits) {
             this.lastFinishSound = now;
             AudioManager.instance.playMatchCombo(1);
         }
