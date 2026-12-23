@@ -1,9 +1,10 @@
 import { BlockInputEvents, Color, Node, tween, Tween, UIOpacity, Vec3 } from 'cc';
+import { drawPayout, drawResultActions } from './LevelResult';
 import { AudioManager } from '../core/AudioManager';
 import { CATS, FURNITURE_LIST, MANOR_ZONES, PARTY_CAT_ID, PARTY_LEVEL } from '../core/GameConfig';
 import { SaveManager } from '../core/SaveManager';
 import { CatDef, SaveData } from '../core/Types';
-import { COLORS, createCozyButton, createLabel, createSpriteNode, createUINode, drawPaperPanel, drawRoundedPanel, spawnSparkles } from './UIHelper';
+import { COLORS, createCozyButton, createLabel, createSpriteNode, createUINode, drawResultFrame, drawRoundedPanel, spawnSparkles } from './UIHelper';
 
 export const CAKE_SPOTS: [number, number][] = [[-112, 92], [112, 92], [0, 8], [-108, -108], [108, -108]];
 
@@ -100,36 +101,32 @@ export function showFirstParty(parent: Node, options: PartyOptions): void {
         closed = true;
         Tween.stopAllByTarget(cake);
         const card = createUINode('PartySummary', mask);
-        drawPaperPanel(card, 634, 1080, 40);
-        createLabel(card, '第一次猫咪派对！', 46, COLORS.textDark, 0, 466);
-        createLabel(card, `已完成前 ${PARTY_LEVEL} 个营业关卡`, 25, COLORS.textMuted, 0, 402);
+        drawResultFrame(card, 1160);
+        createLabel(card, '第一次猫咪派对！', 46, COLORS.textDark, 0, 487);
+        createLabel(card, `已完成前 ${PARTY_LEVEL} 个营业关卡`, 25, COLORS.textMuted, 0, 424);
         cake.setParent(card);
         cake.setScale(0.39, 0.39, 1);
-        cake.setPosition(0, 260, 0);
+        cake.setPosition(0, 270, 0);
         guests.forEach((cat, i) => {
             const x = [-186, 188, -200, 200][i];
-            createSpriteNode(card, cat.texture, 124, 124, x, i < 2 ? 315 : 205);
+            createSpriteNode(card, cat.texture, 112, 112, x, i < 2 ? 336 : 214);
         });
-        if (featured) createSpriteNode(card, featured.texture, 112, 112, -205, 81);
+        if (featured) createSpriteNode(card, featured.texture, 102, 102, -205, 88);
         const greeting = !options.cake && newcomer ? `新伙伴 · ${newcomer.name}（${newcomer.breed}）` : caption;
-        createLabel(card, greeting, 27, new Color(171, 69, 72), featured ? 42 : 0, 76, true, 398);
+        createLabel(card, greeting, 27, COLORS.cranberry, featured ? 48 : 0, 88, true, 398);
         const stats = createUINode('PartyStats', card);
-        stats.setPosition(0, -48, 0);
-        drawRoundedPanel(stats, 560, 116, 24, COLORS.warmPanel, null, 0, false);
+        stats.setPosition(0, -33, 0);
+        drawRoundedPanel(stats, 528, 106, 24, COLORS.warmPanel, null, 0, false);
         const counts = [data.unlockedCats.length, data.ownedFurniture.length, save.getUnlockedZoneCount(), data.winStreak];
         ['入住猫咪', '拥有家具', '开放区域', '当前连胜'].forEach((label, i) => {
-            const x = (i - 1.5) * 136;
+            const x = (i - 1.5) * 130;
             createLabel(stats, label, 24, COLORS.textMuted, x, 24);
             createLabel(stats, String(counts[i]), 34, COLORS.textDark, x, -19);
         });
-        createSpriteNode(card, 'textures/ui/icon_fish', 46, 46, -186, -165);
-        const gems = options.gems ? `   钻石 +${options.gems}` : '';
-        createLabel(card, `+${options.fish} 小鱼干   星星 +${options.stars}${gems}`, 29, COLORS.textDark, 33, -165, true, 408);
-        createLabel(card, partyGoal(data), 24, new Color(53, 128, 81), 0, -245, true, 564);
-        createCozyButton(card, '回庄园看看大家', 524, 90, COLORS.mint, options.home, 0, -342, 30);
-        createCozyButton(card, '继续第 16 关', 252, 76, COLORS.pinkSoft, options.next, -138, -452, 26);
+        drawPayout(card, -166, options.fish, options.stars, options.gems);
+        createLabel(card, partyGoal(data), 24, COLORS.leafInk, 0, -267, false, 530);
         let claiming = false;
-        createCozyButton(card, `广告双倍 · 再领 ${options.fish}`, 248, 76, COLORS.warmPanel, () => {
+        drawResultActions(card, -362, '回庄园看看大家', options.home, '继续第 16 关', options.next, options.fish, () => {
             if (claiming) return;
             claiming = true;
             options.double(() => {
@@ -138,7 +135,7 @@ export function showFirstParty(parent: Node, options: PartyOptions): void {
                 save.addFish(options.fish);
                 options.home();
             });
-        }, 138, -452, 21);
+        });
     };
 
     // A missing earlier level was just filled in. Only show the milestone card.

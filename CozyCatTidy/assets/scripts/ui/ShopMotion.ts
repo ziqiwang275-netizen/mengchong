@@ -4,6 +4,7 @@ import { AudioManager } from '../core/AudioManager';
 import { createSpriteNode, createUINode } from './UIHelper';
 import { ShopSlot, TREE_STOPS } from './FurnishedShop';
 
+export const WISH_WIDTH = 176;
 const JUMP_ROUTE = [0, 1, 2, 3, 2, 1, 0];
 const STEP_TIME = 0.87;
 const FLOOR_TIME = 1.94;
@@ -39,17 +40,22 @@ function part(parent: Node, key: string, w: number, h: number, x: number, y: num
 function heart(parent: Node, x: number, y: number): void {
     const n = createUINode('Affection', parent);
     const g = n.addComponent(Graphics);
-    g.fillColor = new Color(245, 99, 103);
-    g.strokeColor = new Color(255, 247, 218);
-    g.lineWidth = 2.5;
-    g.moveTo(0, -15);
-    g.bezierCurveTo(-34, 5, -12, 25, 0, 10);
-    g.bezierCurveTo(12, 25, 34, 5, 0, -15);
+    g.fillColor = new Color(222, 88, 73);
+    g.strokeColor = new Color(255, 246, 215);
+    g.lineWidth = 3;
+    g.moveTo(0, -17);
+    g.bezierCurveTo(-37, 6, -13, 27, 0, 11);
+    g.bezierCurveTo(13, 27, 37, 6, 0, -17);
     g.close();
     g.fill();
     g.stroke();
-    g.fillColor = new Color(255, 224, 199);
-    g.circle(-8, 8, 2.5);
+    g.fillColor = new Color(255, 140, 130);
+    g.moveTo(0, -11);
+    g.bezierCurveTo(-29, 7, -10, 21, 0, 9);
+    g.bezierCurveTo(10, 21, 29, 7, 0, -11);
+    g.fill();
+    g.fillColor = new Color(255, 239, 211);
+    g.ellipse(-9, 9, 3.5, 2.5);
     g.fill();
     n.setPosition(x, y, 0);
     n.setScale(0.3, 0.3, 1);
@@ -386,6 +392,9 @@ export class ShopMotion {
 
     private layoutWishes(slots: Record<string, ShopSlot>): void {
         const cx = slots.furn_counter.x;
+        // The lamp mount follows the awning even before the lamp is built.
+        // Reserve the strip above the cats for the reward ribbon on short screens.
+        const ceiling = slots.furn_lamp.y + slots.furn_lamp.h / 2 - 128;
         const paired = !!this.residents.cat_ragdoll;
         let previous: { x: number; y: number } | undefined;
         for (const id in this.residents) {
@@ -394,17 +403,26 @@ export class ShopMotion {
             if (!wish?.active) continue;
             const { x, y } = node.position;
             const scale = node.scale.x;
-            const height = node.getComponent(UITransform)!.height * scale;
+            const size = node.getComponent(UITransform)!;
             const perch = id === 'cat_calico' || id === 'cat_blue';
-            const offset = perch ? (x < cx ? 1 : -1) * (slots[id].w / 2 + 68)
-                : paired ? (id === 'cat_orange' ? -17 : 17) : 0;
-            const tx = Math.max(cx - 268, Math.min(cx + 268, x + offset));
-            let ty = y + (perch ? 0 : height / 2 + 43) + Math.sin(this.clock * 3 + x * 0.002) * 4;
-            if (previous && Math.abs(tx - previous.x) < 156 && Math.abs(ty - previous.y) < 82) {
-                const top = slots.furn_lamp.y + slots.furn_lamp.h / 2;
-                ty = previous.y + (previous.y + 86 < top ? 86 : -86);
+            const side = x < cx ? 1 : -1;
+            const offset = perch ? side * ((size.width || slots[id].w) * scale / 2 + WISH_WIDTH / 2 + 12)
+                : paired ? (id === 'cat_orange' ? -16 : 16) : 0;
+            const limit = 351 - WISH_WIDTH / 2 - 8;
+            const tx = Math.max(cx - limit, Math.min(cx + limit, x + offset));
+            // Keep the tag clear of the ears when the pair crouch or change poses.
+            const height = Math.max(size.height * scale, slots[id].h);
+            let ty = Math.min(ceiling, y + (perch ? 0 : height / 2 + 56) + Math.sin(this.clock * 2.6) * 3);
+            if (previous && Math.abs(tx - previous.x) < WISH_WIDTH + 6 && Math.abs(ty - previous.y) < 86) {
+                ty = previous.y + ((!perch || ty > previous.y) && previous.y + 90 < ceiling ? 90 : -90);
             }
             wish.setPosition((tx - x) / scale, (ty - y) / scale, 0);
+            const tail = wish.getChildByName('WishTag')?.getChildByName('Tail');
+            if (tail) {
+                const tilt = Math.max(-1, Math.min(1, (y - ty) / 86));
+                tail.angle = perch ? -side * (90 + 36 * tilt) : 0;
+                tail.setPosition(perch ? -side * 73 : Math.max(-48, Math.min(48, x - tx)), perch ? tilt * 15 : -21, 0);
+            }
             previous = { x: tx, y: ty };
         }
     }

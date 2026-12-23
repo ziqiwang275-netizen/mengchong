@@ -23,10 +23,10 @@ import {
     createCozyButton,
     createGuideHand,
     createLabel,
+    createLevelHeading, createCatNote, createPropCount, drawToolTray, touchTarget,
     createSpriteNode,
     createUINode,
-    drawPaperPanel,
-    createLevelHeading,
+    drawResultFrame,
     drawRoundedPanel,
     ensureUITransform,
     spawnSparkles,
@@ -281,8 +281,13 @@ export class ShelfSortGame {
         this.feedbackTime += dt;
         if (this.noticeTime > 0 && (this.noticeTime -= dt) <= 0) this.notice.string = '';
         if (this.rewardTime > 0 && (this.rewardTime -= dt) <= 0) this.rewardPill.active = false;
-        if (this.vipCheck && this.vipCheckTime > 0 && (this.vipCheckTime -= dt) <= 0) this.vipCheck.string = '';
-        if (this.comboLabel.string && Date.now() - this.lastMatchTime >= this.comboWindow) this.comboLabel.string = '';
+        if (this.vipCheck && this.vipCheckTime > 0 && (this.vipCheckTime -= dt) <= 0) {
+            this.vipCheck.string = this.currentOrderItem ? '连单加奖' : '';
+        }
+        if (this.comboLabel.string && Date.now() - this.lastMatchTime >= this.comboWindow) {
+            this.comboLabel.string = '';
+            this.alignFeverCaption();
+        }
     }
 
     private get comboWindow(): number {
@@ -293,6 +298,7 @@ export class ShelfSortGame {
         this.rewardPill.active = false;
         this.rewardTime = this.mergeUntil = this.noticeTime = this.vipCheckTime = 0;
         this.notice.string = this.comboLabel.string = '';
+        this.alignFeverCaption();
         if (this.vipCheck) this.vipCheck.string = '';
         if (this.conveyorWarning) this.conveyorWarning.active = false;
     }
@@ -333,7 +339,7 @@ export class ShelfSortGame {
                 if (this.feverLabel) this.feverLabel.string = '连续打包，蓄满开启狂欢';
             } else {
                 this.feverEnergy = (this.feverTimeLeft / feverDur) * 100;
-                if (this.feverLabel) this.feverLabel.string = `狂欢中 · 每组多得 5 鱼干 · ${Math.ceil(this.feverTimeLeft)} 秒`;
+                if (this.feverLabel) this.feverLabel.string = `狂欢 ${Math.ceil(this.feverTimeLeft)} 秒 · 每组 +5 鱼干`;
             }
             this.updateFeverBar();
         } else if (this.feverEnergy > 0 && Date.now() - this.lastMatchTime > 5500) {
@@ -388,32 +394,44 @@ export class ShelfSortGame {
         mask.on(Node.EventType.TOUCH_START, (e: EventTouch) => { e.propagationStopped = true; });
 
         const card = createUINode('BuffPanel', mask);
-        drawPaperPanel(card, 636, 750, 32);
-        card.setScale(0.82, 0.82, 1);
+        drawResultFrame(card, 954);
+        card.setScale(0.92, 0.92, 1);
         tween(card).to(0.2, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
 
-        createLabel(card, '今日营业祝福', 38, COLORS.textDark, 0, 310, true, 590);
-        createLabel(card, `${this.level.title}  ·  免费选一张`, 24, COLORS.textMuted, 0, 268, false, 590);
-
+        createSpriteNode(card, 'textures/shopHome/orangeOffer', 142, 151, -176, 337);
+        createSpriteNode(card, 'textures/a2/glint', 39, 39, -231, 389);
+        const title = createSpriteNode(card, 'textures/shopHome/mission', 346, 84, 70, 371);
+        createLabel(title, '今日营业祝福', 39, COLORS.textDark, 0, 1, true, 292);
+        createLabel(card, '免费选一张，立即开局', 26, COLORS.textMuted, 70, 295, false, 340);
+        const sealed = this.slots.some(slot => slot.taped || slot.lockCount > 0);
         choices.forEach((b, idx) => {
-            const cy = 148 - idx * 168;
             const row = createUINode(`BuffChoice_${b.id}`, card);
-            row.setPosition(0, cy, 0);
-            const bgCol = new Color();
-            Color.fromHEX(bgCol, b.colorHex);
-            drawRoundedPanel(row, 566, 142, 24, bgCol, COLORS.outline, 3.5, true);
+            row.setPosition(0, 163 - idx * 186, 0);
+            drawRoundedPanel(row, 532, 160, 24, new Color(255, 252, 243), COLORS.seam, 2, true);
+            const medallion = createUINode('BuffIcon', row);
+            medallion.setPosition(-189, 0, 0);
+            const tint = new Color();
+            Color.fromHEX(tint, b.colorHex);
+            tint.a = 136;
+            drawRoundedPanel(medallion, 110, 110, 55, tint, COLORS.wood, 2, false);
+            // The hand-painted crown, cat and fish have wider silhouettes.
+            const [w, h] = b.id === 'vip_gold' ? [92, 64]
+                : b.id === 'gentle_paw' || b.id === 'golden_feast' ? [92, 72] : [84, 84];
+            createSpriteNode(medallion, b.icon, w, h);
 
-            const icoBg = createUINode('IconBg', row);
-            icoBg.setPosition(-212, 0, 0);
-            drawRoundedPanel(icoBg, 88, 88, 22, COLORS.cream, COLORS.outline, 3, false);
-            createSpriteNode(icoBg, b.icon, 74, 74);
-
-            createLabel(row, b.name, 29, COLORS.textDark, 26, 28, true, 360);
-            const desc = b.id === 'extra_time'
-                ? `${this.formatTime(this.timeLeft)} → ${this.formatTime(this.timeLeft + this.extraSeconds)}（+${this.extraSeconds}秒），连击判定更宽松`
-                : b.desc;
-            createLabel(row, desc, 23, new Color(102, 72, 54, 255), 42, -20, false, 400);
-
+            const desc = b.id === 'extra_time' ? `加时 ${this.extraSeconds} 秒，连击时限延至 7 秒`
+                : b.id === 'open_luck' && !sealed ? '开局自动打包 1 组' : b.desc;
+            const name = createLabel(row, b.name, 32, COLORS.textDark, 18, 29, true, 264);
+            const effect = createLabel(row, desc, 25, COLORS.textMuted, 64, -29, false, 356);
+            name.horizontalAlign = effect.horizontalAlign = Label.HorizontalAlign.LEFT;
+            name.enableWrapText = effect.enableWrapText = false;
+            const arrow = createUINode('BuffArrow', row).addComponent(Graphics);
+            arrow.strokeColor = COLORS.binding;
+            arrow.lineWidth = 5;
+            arrow.moveTo(211, 39);
+            arrow.lineTo(221, 29);
+            arrow.lineTo(211, 19);
+            arrow.stroke();
             bindButtonPress(row, () => {
                 if (!this.pausedByBuffModal) return;
                 retirePopup(mask);
@@ -421,13 +439,13 @@ export class ShelfSortGame {
             });
         });
 
-        createCozyButton(card, '直接开局（不选祝福）', 326, 68, COLORS.warmPanel, () => {
+        createCozyButton(card, '跳过祝福', 298, 72, COLORS.woodSlot, () => {
             if (!this.pausedByBuffModal) return;
             retirePopup(mask);
             this.pausedByBuffModal = false;
             this.refreshTimer();
             this.applyWinStreakOpeningBoost();
-        }, 0, -310, 20);
+        }, 0, -368, 26, COLORS.textMuted, true);
     }
 
     private applySelectedBuff(b: LevelBuffDef): void {
@@ -682,74 +700,51 @@ export class ShelfSortGame {
 
         if (srcPt && dstPt) {
             this.guideHandNode = createGuideHand(this.fxLayer, srcPt.x, srcPt.y, dstPt.x, dstPt.y);
-            this.notice.string = this.illustrated ? '拖动商品，或点选后再点空位' : caption;
+            this.notice.string = this.illustrated ? '拖动，或点商品再点空位' : caption;
         }
     }
 
     private buildHUD(): void {
-        const topPanel = createUINode('TopBar', this.hudLayer);
-        topPanel.setPosition(0, 565, 0);
-        pin(topPanel, 0.95);
-        drawPaperPanel(topPanel, 686, 108);
+        const header = createLevelHeading(this.hudLayer, this.level.title, () => this.cbs.onBackHome(),
+            this.cfg.timeLimit > 0 ? 'timer' : 'relax');
+        this.progressLabel = header.progress;
+        this.timerLabel = header.timer;
+        if (this.timerLabel) this.refreshTimer();
 
-        createCozyButton(topPanel, '返回', 98, 70, COLORS.pinkSoft, () => this.cbs.onBackHome(), -272, 0, 26);
-        createLevelHeading(topPanel, this.level.title);
-        this.progressLabel = createLabel(topPanel, '剩余打包：0 组', 26, COLORS.textMuted, -20, -18, true, 356);
-
-        if (this.cfg.timeLimit > 0) {
-            const tBg = createUINode('TimerBadge', topPanel);
-            tBg.setPosition(252, 0, 0);
-            drawRoundedPanel(tBg, 140, 56, 23, new Color(255, 236, 203), COLORS.woodDark, 2.5, false);
-            createSpriteNode(tBg, 'textures/walldecor/wall_clock', 34, 34, -45, 1);
-            this.timerLabel = createLabel(tBg, '', 30, COLORS.textDark, 18, 0, true, 94);
-            this.refreshTimer();
-        } else {
-            const tBg = createUINode('RelaxBadge', topPanel);
-            tBg.setPosition(252, 0, 0);
-            drawRoundedPanel(tBg, 134, 52, 20, new Color(226, 248, 232, 255), COLORS.outline, 3, false);
-            createLabel(tBg, '治愈无限时', 20, COLORS.textDark, 0, 0, true);
-        }
-
-        const orderBar = createUINode('OrderBar', this.hudLayer);
-        orderBar.setPosition(0, 439, 0);
-        pin(orderBar, 0.8);
-        drawPaperPanel(orderBar, 676, 132);
-
-        this.mascotCatNode = createSpriteNode(orderBar, 'textures/cats/cat_orange', 98, 98, -269, 14);
-        if (this.cfg.hasOrders) {
-            createLabel(orderBar, this.illustrated ? 'VIP 限时单 · 连单加奖' : 'VIP 限时订单 · 连单奖更高', this.illustrated ? 26 : 20, COLORS.textDark, -49, 40, true, 325);
-            this.vipCheck = createLabel(orderBar, '', 21, COLORS.leafInk, 153, 37, true, 107);
-            this.orderLabel = createLabel(orderBar, '优先打包指定商品！', this.illustrated ? 24 : 20, COLORS.textMuted, -49, 10, true, 355);
+        const orders = this.cfg.hasOrders;
+        const { note: orderBar, cat } = createCatNote(this.hudLayer, 'OrderBar');
+        this.mascotCatNode = cat;
+        if (orders) {
+            createLabel(orderBar, 'VIP 限时单', 23, COLORS.binding, -105, 32, true, 112);
+            this.orderLabel = createLabel(orderBar, '', 26, COLORS.textDark, 86, 32, true, 244);
+            this.vipCheck = createLabel(orderBar, '连单加奖', 21, COLORS.leafInk, 251, -30, true, 94);
             const otBg = createUINode('OrderTimeBg', orderBar);
-            otBg.setPosition(-49, -13, 0);
-            drawRoundedPanel(otBg, 286, 12, 5, COLORS.woodSlot, COLORS.outline, 1.5, false);
-            const otFill = createUINode('OrderTimeFill', otBg);
-            this.orderTimerGfx = otFill.addComponent(Graphics);
-
+            otBg.setPosition(18, 9, 0);
+            drawRoundedPanel(otBg, 286, 12, 5, COLORS.woodSlot, null, 0, false);
+            this.orderTimerGfx = createUINode('OrderTimeFill', otBg).addComponent(Graphics);
             const iconBg = createUINode('OrderIconBg', orderBar);
-            iconBg.setPosition(260, 15, 0);
-            drawRoundedPanel(iconBg, 86, 86, 21, COLORS.warmPanel, COLORS.woodDark, 2.5, false);
+            iconBg.setPosition(251, 15, 0);
             const iconNode = createUINode('OrderIcon', iconBg);
-            ensureUITransform(iconNode, 76, 76);
+            ensureUITransform(iconNode, 60, 60);
             this.orderSprite = iconNode.addComponent(Sprite);
             this.orderSprite.sizeMode = Sprite.SizeMode.CUSTOM;
-        } else if (this.illustrated) {
-            createLabel(orderBar, '同格放齐 3 件同款即可打包', 26, COLORS.textDark, 42, 14, true, 510);
         } else {
-            createLabel(orderBar, '同格放齐 3 件同款即可打包', 21, COLORS.textDark, 42, 26, true, 510);
-            createLabel(orderBar, '连续打包蓄满下方能量条，触发【喵星狂欢】双倍爽感！', 18, COLORS.textMuted, 42, -2, false, 510);
+            createLabel(orderBar, '同格放 3 件同款，我来打包！', 29, COLORS.textDark, 60, 24, true, 454);
         }
 
+        // Keep the energy track clear of both the mascot and the changing text.
+        const x = orders ? 18 : 60;
+        const w = this.feverTrackWidth;
         const fBg = createUINode('FeverBg', orderBar);
-        fBg.setPosition(0, -39, 0);
-        drawRoundedPanel(fBg, 590, 28, 12, COLORS.woodSlot, COLORS.woodDark, 2, false);
-        const fFill = createUINode('FeverFill', fBg);
-        this.feverFillGfx = fFill.addComponent(Graphics);
-        this.feverLabel = createLabel(fBg, '连续打包，蓄满开启狂欢', 22, COLORS.textDark, -55, 0, true, 400);
-        this.comboLabel = createLabel(fBg, '', 21, new Color(135, 49, 25, 255), 222, 0, true, 126);
+        fBg.setPosition(x, -39, 0);
+        drawRoundedPanel(fBg, w, 12, 6, COLORS.wood, COLORS.seam, 1, false);
+        this.feverFillGfx = createUINode('FeverFill', fBg).addComponent(Graphics);
+        const captionY = orders ? -15 : -12;
+        this.feverLabel = createLabel(orderBar, '连续打包，蓄满开启狂欢', 23, COLORS.textMuted, x, captionY, false, w - 110);
+        this.comboLabel = createLabel(orderBar, '', 22, COLORS.cranberry, x + w / 2 - 46, captionY, true, 96);
         this.updateFeverBar();
 
-        this.notice = createLabel(this.hudLayer, '', 22, COLORS.textDark, 0, 358, true, 640);
+        this.notice = createLabel(this.hudLayer, '', 22, COLORS.textDark, 0, 343, true, 640);
         if (this.illustrated) {
             this.notice.enableOutline = true;
             this.notice.outlineWidth = 4;
@@ -762,38 +757,35 @@ export class ShelfSortGame {
         this.rewardPill.active = false;
 
         const bar = createUINode('PropBar', this.hudLayer);
-        bar.setPosition(0, -545, 0);
-        pin(bar, -0.85);
-        drawPaperPanel(bar, 688, 146, 30);
+        bar.setPosition(0, -541, 0);
+        pin(bar, -0.72);
+        drawToolTray(bar, 178, 160);
 
-        const props: { key: 'undo' | 'magnet' | 'extraSlot' | 'shuffle'; label: string; col: Color; fn: () => void }[] = [
-            { key: 'undo', label: '撤销', col: new Color(255, 232, 186, 255), fn: () => this.useUndo() },
-            { key: 'magnet', label: '魔法打包', col: new Color(255, 198, 210, 255), fn: () => this.useMagnet() },
-            { key: 'extraSlot', label: '加收纳筐', col: new Color(188, 234, 214, 255), fn: () => this.useExtraSlot() },
-            { key: 'shuffle', label: '逗猫洗牌', col: new Color(204, 224, 252, 255), fn: () => this.useShuffle() },
-        ];
+        const props = [
+            { key: 'undo', label: '撤销', fn: () => this.useUndo() },
+            { key: 'magnet', label: '魔法打包', fn: () => this.useMagnet() },
+            { key: 'extraSlot', label: '加收纳筐', fn: () => this.useExtraSlot() },
+            { key: 'shuffle', label: '逗猫洗牌', fn: () => this.useShuffle() },
+        ] as const;
 
         props.forEach((p, idx) => {
-            const px = -240 + idx * 160;
-            const btn = createCozyButton(bar, p.label, 148, 104, p.col, p.fn, px, -3, this.illustrated ? 26 : 22, COLORS.textDark, this.illustrated);
-            if (this.illustrated) {
-                btn.getComponentInChildren(Label)?.node.setPosition(0, -23, 0);
-                createSpriteNode(btn, 'textures/a5/prop_' + p.key, 61, 61, -5, 21);
-            }
+            const btn = createUINode(`Btn_${p.label}`, bar);
+            btn.setPosition(-240 + idx * 160, -2, 0);
+            touchTarget(btn, 142, 112);
+            bindButtonPress(btn, p.fn);
+            createSpriteNode(btn, 'textures/a5/prop_' + p.key, 74, 74, -16, 21);
+            createLabel(btn, p.label, 26, COLORS.textDark, 0, -38, true, 136);
             this.propButtons[p.key] = btn;
-            const badge = createUINode('CountBadge', btn);
-            badge.setPosition(52, 48, 0);
-            drawRoundedPanel(badge, 46, 38, 18, COLORS.cream, COLORS.binding, 2.5, false);
-            const cnt = SaveManager.instance.data.props[p.key];
-            this.propLabels[p.key] = createLabel(badge, cnt > 0 ? `${cnt}` : 'AD', 24, COLORS.textDark, 0, 0, true);
+            this.propLabels[p.key] = createPropCount(btn, 48, 36);
         });
+        this.refreshPropBadges();
     }
 
     private refreshPropBadges(): void {
         const p = SaveManager.instance.data.props;
         (['undo', 'magnet', 'extraSlot', 'shuffle'] as const).forEach(k => {
             if (this.propLabels[k]) {
-                this.propLabels[k].string = p[k] > 0 ? `${p[k]}` : 'AD';
+                this.propLabels[k].string = p[k] > 0 ? `${p[k]}` : '广告';
             }
         });
     }
@@ -824,10 +816,10 @@ export class ShelfSortGame {
         }
 
         const cabinetW = 668;
-        const rowH = rows >= 4 ? 148 : 172;
+        const rowH = rows >= 4 ? 148 : cols === 2 ? 188 : 172;
         const cabinetH = rows * rowH + 44;
         // Leave a line under the order HUD without shrinking the touch targets.
-        const cabinetCenterY = Math.min(58, 326 - cabinetH / 2);
+        const cabinetCenterY = Math.min(10, 326 - cabinetH / 2);
 
         const cabCol = new Color();
         Color.fromHEX(cabCol, this.theme.cabinetHex);
@@ -1133,7 +1125,7 @@ export class ShelfSortGame {
             slot.lockNode = undefined;
         }
 
-        const itemSize = Math.min(slot.w / 3.15, slot.h * 0.72, 86);
+        const itemSize = Math.min(slot.w / 3.15, slot.h * 0.72, 94);
         const stepX = (slot.w - 18) / 3;
         // Leave the next row visible above tall cans, even when both rows use the same column.
         const deepShelf = this.illustrated && slot.layers.length > 1;
@@ -1552,6 +1544,7 @@ export class ShelfSortGame {
         }
         this.lastMatchTime = now;
         this.comboLabel.string = this.combo > 1 ? `连击 ×${this.combo}` : '';
+        this.alignFeverCaption();
         this.promoteBackLayersCleanly(slot);
         this.syncRemainingTriples();
         // The old trio is visual only. New stock is immediately playable.
@@ -1703,7 +1696,7 @@ export class ShelfSortGame {
             });
         }
         if (item && this.orderLabel) {
-            this.orderLabel.string = this.illustrated ? `${catDef.name} · ${item.name} × 3` : `${catDef.name}想要：3个【${item.name}】`;
+            this.orderLabel.string = `${catDef.name} · ${item.name} × 3`;
         }
     }
 
@@ -1744,8 +1737,19 @@ export class ShelfSortGame {
 
     private updateProgressUI(): void {
         if (this.progressLabel) {
-            this.progressLabel.string = `剩余打包：${this.remainingTriples} / ${this.totalTriples} 组`;
+            this.progressLabel.string = `待打包 ${this.remainingTriples}/${this.totalTriples} 组`;
         }
+    }
+
+    private alignFeverCaption(): void {
+        if (!this.feverLabel) return;
+        const orders = this.cfg.hasOrders;
+        const offset = this.comboLabel.string ? 52 : 0;
+        this.feverLabel.node.setPosition((orders ? 18 : 60) - offset, orders ? -15 : -12, 0);
+    }
+
+    private get feverTrackWidth(): number {
+        return this.cfg.hasOrders ? 376 : 444;
     }
 
     private updateFeverBar(): void {
@@ -1753,9 +1757,10 @@ export class ShelfSortGame {
         this.feverFillGfx.clear();
         const pct = Math.max(0, Math.min(1, this.feverEnergy / 100));
         if (pct <= 0.01) return;
-        const fillW = Math.max(18, 582 * pct);
+        const width = this.feverTrackWidth;
+        const fillW = Math.max(12, width * pct);
         this.feverFillGfx.fillColor = this.feverTimeLeft > 0 ? new Color(255, 138, 92, 255) : COLORS.gold;
-        this.feverFillGfx.roundRect(-291, -9, fillW, 18, 7);
+        this.feverFillGfx.roundRect(-width / 2, -6, fillW, 12, 5);
         this.feverFillGfx.fill();
     }
 
@@ -1928,13 +1933,14 @@ export class ShelfSortGame {
         this.consumeOrAd('extraSlot', '加收纳筐', () => {
             this.extraSlotAdded = true;
             this.history = [];
-            const extra = this.createSlotVisual(this.slots.length, 0, -372, 240, 120, [[null, null, null]], true);
+            const basketY = -386;
+            const extra = this.createSlotVisual(this.slots.length, 0, basketY, 240, 120, [[null, null, null]], true);
             this.slots.push(extra);
             this.renderSlot(extra);
             extra.node.setScale(0.3, 0.3, 1);
             tween(extra.node).to(0.25, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
             AudioManager.instance.playSfx('sfx_place');
-            this.rewardPill.setPosition(230, -372, 0);
+            this.rewardPill.setPosition(230, basketY, 0);
             this.showNotice('临时收纳筐已就位');
         });
     }

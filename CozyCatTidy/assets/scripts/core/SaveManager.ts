@@ -2,6 +2,7 @@ import { sys } from 'cc';
 import {
     CAT_HATS,
     CATS,
+    DAILY_CHALLENGE_REWARDS,
     DAILY_TASKS,
     FURNITURE_LIST,
     GARDEN_CROPS,
@@ -282,10 +283,9 @@ export class SaveManager {
     } {
         const today = getTodayDateKey();
         const firstToday = this.data.lastDailyChallengeDate !== today;
-        const base = firstToday ? 180 : 45;
+        const { fish: base, stars: earnedStars, gems: earnedGems } = firstToday
+            ? DAILY_CHALLENGE_REWARDS.first : DAILY_CHALLENGE_REWARDS.replay;
         const zoneScaled = Math.round((base + bonusFish) * this.getZoneRewardMultiplier());
-        const earnedStars = firstToday ? 3 : 0;
-        const earnedGems = firstToday ? 10 : 0;
 
         this.data.lastDailyChallengeDate = today;
         this.data.fish += zoneScaled;

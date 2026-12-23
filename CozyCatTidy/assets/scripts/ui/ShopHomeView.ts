@@ -23,6 +23,7 @@ import { AudioManager } from '../core/AudioManager';
 import {
     CAT_HATS,
     CATS,
+    DAILY_CHALLENGE_REWARDS,
     DAILY_TASKS,
     FURNITURE_LIST,
     GARDEN_CROPS,
@@ -53,16 +54,28 @@ import {
     createSpriteNode,
     createUINode,
     drawRoundedPanel,
+    drawButtonFace,
+    drawModalTray,
+    drawToolTray,
     drawPaperPanel,
     ensureUITransform,
     spawnFloatText,
     spawnSparkles,
 } from '../ui/UIHelper';
 
+const CATS_PER_PAGE = 5;
+const PROP_NAMES = { undo: '撤销', magnet: '魔法打包', extraSlot: '加收纳筐', shuffle: '洗牌' };
+
 const MODE_LABELS = {
-    shelf: '货架分拣', packing: '空间装箱', order_rush: '甜品出餐',
-    asmr_spa: '猫咪洗护', asmr_clean: '深度清洁', asmr_unbox: '拆箱组装',
-    asmr_onsen: '樱花温泉', asmr_garden: '花房种植', asmr_cake: '手作蛋糕',
+    shelf: { full: '货架分拣', icon: 'a5/goods_jam_jar' },
+    packing: { full: '空间装箱', icon: 'asmr/cardboard_box' },
+    order_rush: { full: '甜品出餐', icon: 'a5/goods_pudding' },
+    asmr_spa: { full: '猫咪洗护', icon: 'asmr/tool_shower' },
+    asmr_clean: { full: '深度清洁', icon: 'asmr/tool_brush' },
+    asmr_unbox: { full: '拆箱组装', icon: 'asmr/build_hammer' },
+    asmr_onsen: { full: '樱花温泉', icon: 'furniture/furn_wooden_tub_s0' },
+    asmr_garden: { full: '花房种植', icon: 'a5/starflower' },
+    asmr_cake: { full: '手作蛋糕', icon: 'a5/goods_matcha_cake' },
 };
 
 export interface HomeLocation {
@@ -155,6 +168,7 @@ export class ShopHomeView {
     private shopOverview = false;
     private overviewLayer: Node | null = null;
     private overviewFocus: Node | null = null;
+    private overviewName: Label | null = null;
     // Keep each item's sorted place while its art is still outside the camera.
     private scenery: { root: Node; x: number; y: number; marker: boolean; mount?: () => void }[] = [];
     private mists = new Map<ManorZoneId, Node>();
@@ -216,6 +230,11 @@ export class ShopHomeView {
     private goalTitle: Label | null = null;
     private goalArt: Node | null = null;
     private goalKey = '';
+    private goalPrice: Label;
+    private goalShortfall: Label;
+    private goalFish: Node;
+    private goalBadge: Node;
+    private buildMarkers = new Map<FurnitureDef, { crate: Node; price: Label }>();
 
     private get openingHeight(): number {
         return this.safeHalf * 2 - this.headerHeight - this.dockHeight - this.playHeight - this.guideHeight;
@@ -224,8 +243,10 @@ export class ShopHomeView {
     private get openingZoom(): number { return 720 / 702; }
     private get openingTop(): number { return this.safeHalf - this.headerHeight; }
 
+    private gardenIcon: Node | null = null;
     private funBadgeNode: Node | null = null;
     private funBadgeLabel: Label | null = null;
+    private decorIcon: Node | null = null;
     private decorBadgeNode: Node | null = null;
     private decorBadgeLabel: Label | null = null;
     private polaroidLayer: Node | null = null;
@@ -236,7 +257,12 @@ export class ShopHomeView {
     private editBanner: Node | null = null;
     private editTools: Node;
     private editTitle: Label;
+    private editInstruction: Label;
+    private editSample: Node;
+    private editSampleTexture = '';
+    private setPlayEmphasis: (editing: boolean) => void;
     private editHint: Label;
+    private editDetail: Label;
     private editUndo: UIOpacity;
     private editStyle: UIOpacity;
     private editTarget: FurnitureDef | null = null;
@@ -264,6 +290,7 @@ export class ShopHomeView {
     private pinchStartZoom = 1.0;
     private zoomToggleLabel: Label | null = null;
     private catAgents: CatAgent[] = [];
+    private homeNotice: Node | null = null;
     private zSortTimer = 0;
 
     public get location(): HomeLocation {
@@ -390,40 +417,54 @@ export class ShopHomeView {
         if (this.overviewLayer) this.overviewLayer.active = overview;
         if (!overview || this.overviewLayer) return;
 
-        // One large target per room above cats and decor. Use the same access
-        // rules as the room picker: locked rooms show their requirements.
+        // Keep touch targets in world space. Size captions in design units at full overview.
         const layer = this.overviewLayer = createUINode('Overview', this.mapWorld);
         const count = SaveManager.instance.data.ownedFurniture.length;
-        const unlocked = MANOR_ZONES.filter(zone => this.isZoneUnlocked(zone.id)).length;
-        const title = createUINode('MapTitle', layer);
-        createLabel(title, '庄园全景', 144, COLORS.textDark, 0, 0, true);
-        for (const side of [-1, 1]) {
-            createSpriteNode(title, 'textures/a2/glint', 86, 86, side * 393, 0);
-            const line = createUINode('Rule', title);
-            drawRoundedPanel(line, 322, 10, 5, COLORS.wood, null, 0, false);
-            line.setPosition(side * 649, 0, 0);
+        const next = MANOR_ZONES.find(zone => zone.unlockFurnitureCount > count);
+        const scale = 1 / this.MIN_ZOOM;
+        const width = MANOR_WIDTH * this.MIN_ZOOM;
+        const height = MANOR_HEIGHT * this.MIN_ZOOM;
+        const sheet = createUINode('ManorSheet', layer);
+        sheet.setScale(scale, scale, 1);
+        this.overviewCaptions(sheet, height, count, next);
+
+        // Thin wood rails separate the rooms without covering the cats or the furniture.
+        const rails = createUINode('RoomRails', sheet).addComponent(Graphics);
+        const beam = (x: number, y: number, w: number, h: number) => {
+            rails.fillColor = COLORS.binding;
+            rails.roundRect(x - w / 2, y - h / 2, w, h, 3);
+            rails.fill();
+            rails.fillColor = COLORS.wood;
+            rails.roundRect(x - w / 2 + 1.5, y - h / 2 + 1.5, w - 3, h - 3, 2);
+            rails.fill();
+        };
+        for (let i = 0; i <= 4; i++) beam((i - 2) * width / 4, 0, i === 0 || i === 4 ? 12 : 8, height + 9);
+        for (let i = 0; i <= 3; i++) {
+            const y = (i - 1.5) * height / 3;
+            beam(0, y, width + 12, 12);
+            createSpriteNode(sheet, HOME_ART + 'boards', width + 8, 9, 0, y);
+            for (const side of [-1, 1]) createSpriteNode(sheet, 'textures/a2/screw', 12, 12, side * width / 2, y);
         }
-        const hint = createLabel(layer, '已开放 ' + unlocked + ' / ' + MANOR_ZONES.length + '   ·   点击房间查看近景',
-            100, COLORS.textMuted, 0, 0, true).node;
-        onLayout(layer, () => {
-            const offset = (this.mapHalfHeight / this.MIN_ZOOM + MANOR_HEIGHT / 2) / 2;
-            title.setPosition(0, offset, 0);
-            hint.setPosition(0, -offset, 0);
-        });
+
         for (const zone of MANOR_ZONES) {
-            const open = this.isZoneUnlocked(zone.id);
             const tile = createUINode(zone.id, layer);
             tile.setPosition(zone.centerX, zone.centerY, 0);
-            if (open) ensureUITransform(tile, 716, 916);
-            else drawRoundedPanel(tile, 706, 906, 32, new Color(255, 242, 219, 183), null, 0, false);
-            const tag = createUINode('RoomName', tile);
-            tag.setPosition(0, open ? 333 : 0, 0);
-            drawRoundedPanel(tag, 584, open ? 139 : 266, 55, COLORS.cream, COLORS.woodDark, 9, false);
-            createLabel(tag, zone.name, 92, COLORS.textDark, 0, open ? 0 : 58, true, 546);
-            if (!open) {
-                createSpriteNode(tag, 'textures/a2/lock', 94, 94, -156, -56);
-                createLabel(tag, count + '/' + zone.unlockFurnitureCount, 80, COLORS.textMuted, 45, -56, true, 356);
+            ensureUITransform(tile, 716, 916);
+            const art = createUINode('RoomCaption', tile);
+            art.setScale(scale, scale, 1);
+            const gap = zone.unlockFurnitureCount - count;
+            const upcoming = zone === next;
+            if (gap > 0) {
+                drawRoundedPanel(art, 164, 209, 3, new Color(255, 244, 225, upcoming ? 67 : 126), null, 0, false);
+                const need = createUINode('FurnitureNeeded', art);
+                need.setPosition(0, -73, 0);
+                drawRoundedPanel(need, 134, 43, 19, upcoming ? new Color(255, 223, 138) : new Color(255, 249, 231, 218),
+                    upcoming ? COLORS.woodDark : null, 2, false);
+                createSpriteNode(need, 'textures/a2/lock', 29, 32, -45, 1);
+                createLabel(need, `差 ${gap} 件`, 23, upcoming ? COLORS.cranberry : COLORS.textMuted, 16, 0, true, 92);
             }
+            const tag = createSpriteNode(art, HOME_ART + 'pill', 154, 55, 0, 73);
+            createLabel(tag, zone.name, 26, gap > 0 && !upcoming ? COLORS.textMuted : COLORS.textDark, 0, 0, true, 126);
             tile.on(Node.EventType.TOUCH_END, () => {
                 if (this.panMoved || this.isConstructing || this.mapZoom > 0.48) return;
                 AudioManager.instance.playSfx('sfx_btn');
@@ -431,9 +472,47 @@ export class ShopHomeView {
             });
         }
         const focus = this.overviewFocus = createUINode('SelectedZone', layer);
-        drawRoundedPanel(focus, 682, 882, 38, new Color(255, 213, 114, 12),
-            new Color(244, 139, 42), 32, false);
+        focus.setScale(scale, scale, 1);
+        const rim = drawRoundedPanel(focus, 161, 207, 11, new Color(255, 247, 209, 8), COLORS.leafInk, 6, false);
+        rim.strokeColor = COLORS.cream;
+        rim.lineWidth = 2;
+        rim.roundRect(-76, -99, 152, 198, 7);
+        rim.stroke();
+        const here = createUINode('CurrentRoom', focus);
+        here.setPosition(0, 73, 0);
+        drawRoundedPanel(here, 148, 45, 21, COLORS.leafInk, COLORS.cream, 2, false);
+        createSpriteNode(here, 'textures/ui/cat_paw_overlay', 30, 30, -53, 1);
+        this.overviewName = createLabel(here, '', 25, COLORS.cream, 15, 0, true, 104);
+        this.overviewName.enableWrapText = false;
         this.updateZoneTabVisuals();
+    }
+
+    private overviewCaptions(sheet: Node, height: number, count: number, next?: typeof MANOR_ZONES[number]): void {
+        const unlocked = SaveManager.instance.getUnlockedZoneCount();
+        const heading = createUINode('MapTitle', sheet);
+        createSpriteNode(heading, HOME_ART + 'map', 61, 47, -293, 0);
+        createLabel(heading, '庄园全景', 36, COLORS.textDark, -178, 0, true, 160);
+        const total = createLabel(heading, `已开放 ${unlocked} / ${MANOR_ZONES.length} 区`, 27, COLORS.leafInk, 191, 0, true, 266);
+        total.horizontalAlign = Label.HorizontalAlign.RIGHT;
+
+        const hint = createUINode('MapHint', sheet);
+        const paper = createSpriteNode(hint, HOME_ART + 'mission', 654, 92);
+        const icon = createSpriteNode(hint, next?.icon || HOME_ART + 'cat', 56, 56, -249, 0);
+        const message = next ? `再添 ${next.unlockFurnitureCount - count} 件家具，开放${next.name}` : '所有房间已开放';
+        const goal = createLabel(hint, message, 28, COLORS.textDark, 30, 0, true, 478);
+        const help = createLabel(hint, '轻点房间查看近景', 23, COLORS.textMuted, 30, -20, false, 450);
+        onLayout(sheet, () => {
+            const space = this.mapHalfHeight - height / 2;
+            const offset = height / 2 + space / 2;
+            heading.setPosition(0, offset, 0);
+            hint.setPosition(0, -offset, 0);
+            const tall = space >= 123;
+            ensureUITransform(paper, 654, tall ? 108 : 68);
+            icon.setScale(tall ? 1 : 0.76, tall ? 1 : 0.76, 1);
+            goal.node.setPosition(30, tall ? 17 : 0, 0);
+            goal.string = tall || next ? message : '轻点房间查看近景';
+            help.node.active = tall;
+        });
     }
 
     private refreshRooms(force = false): void {
@@ -642,10 +721,15 @@ export class ShopHomeView {
         }
         if (this.modalLayer.children.length > 0 || this.shopOverview || this.decorEditMode) return;
         let carouselTilt = 0;
+        let previousWish: Node | null = null;
         for (const agent of this.catAgents) {
             agent.update(dt);
             if (agent.occupiedFurnId === 'furn_carousel_bed') carouselTilt = agent.carouselTilt;
             this.refreshVisitor(agent);
+            if (agent.activeWish && agent.def.zone !== 'shop') {
+                const zoom = this.mapWorld.scale.x;
+                previousWish = agent.layoutVisitorWish(-this.mapWorld.position.x / zoom, 360 / zoom, previousWish);
+            }
         }
         if (this.carouselArt?.isValid) this.carouselArt.angle = carouselTilt;
         if (this.shopMotion && this.rooms.get('shop')?.active) {
@@ -1076,7 +1160,7 @@ export class ShopHomeView {
         for (const wd of WALL_DECORS) {
             if (save.ownedWallDecor.indexOf(wd.id) === -1) continue;
             if (!this.isZoneUnlocked(wd.zone)) continue;
-            const n = createSpriteNode(this.mapWallDecorLayer, wd.texture, wd.width, wd.height, wd.x, wd.y);
+            const n = this.gardenArt(this.mapWallDecorLayer, wd.texture, wd.width, wd.height, wd.x, wd.y);
             tween(n)
                 .repeatForever(
                     tween()
@@ -1455,9 +1539,30 @@ export class ShopHomeView {
         });
     }
 
-    // Keep the controls outside the room even when the selected piece is at a screen edge.
+    private closeButton(parent: Node, x: number, y: number, run: () => void): void {
+        const close = createUINode('Close', parent);
+        close.setPosition(x, y, 0);
+        const g = drawRoundedPanel(close, 68, 68, 32, new Color(210, 93, 75), COLORS.binding, 3);
+        g.lineWidth = 3;
+        g.strokeColor = new Color(255, 192, 153);
+        g.circle(0, 1, 29);
+        g.stroke();
+        g.lineWidth = 7;
+        g.strokeColor = COLORS.cream;
+        for (const sign of [-1, 1]) {
+            g.moveTo(-10, sign * 10);
+            g.lineTo(10, -sign * 10);
+            g.stroke();
+        }
+        touchTarget(close, 96, 96);
+        bindButtonPress(close, run);
+    }
+
+    // The frame fills the existing navigation area. Only the gaps grow on taller phones.
     private shopDock(parent: Node): Node {
         const base = createUINode('FurnitureDock', parent);
+        const frame = createUINode('Frame', base);
+        drawToolTray(frame, 300);
         const controls = createUINode('Controls', base);
         onLayout(base, m => {
             const rail = this.dockHeight + this.playHeight;
@@ -1465,9 +1570,17 @@ export class ShopHomeView {
             drawRoundedPanel(base, m.fullW + 10, rail + inset + 6, 0, COLORS.cream, COLORS.wood, 4, false);
             base.setPosition(0, -this.safeHalf + (rail - inset) / 2 - 3, 0);
             controls.setPosition(0, inset / 2 + 3, 0);
+            frame.setPosition(controls.position);
+            frame.setScale(1, (rail - 12) / 300, 1);
         });
         base.on(Node.EventType.TOUCH_START, (e: EventTouch) => { e.propagationStopped = true; });
         return controls;
+    }
+
+    private dockRow(panel: Node, y: number): Node {
+        const row = createUINode('DockRow', panel);
+        onLayout(row, () => row.setPosition(0, y * (this.dockHeight + this.playHeight) / 265, 0));
+        return row;
     }
 
     private showQuickDock(f: FurnitureDef, held = false): void {
@@ -1475,20 +1588,59 @@ export class ShopHomeView {
         const pop = this.quickPopoverNode = createUINode('ShopQuick', this.hudLayer);
         const panel = this.shopDock(pop);
         fadeIn(pop);
-        const hint = held ? (f.draggable ? '拖动调整位置，松手进入自由摆设' : '位置固定，松手预览造型')
-            : (f.draggable ? '长按家具可直接拖动' : '位置固定，可更换造型');
-        createLabel(panel, f.name, 32, COLORS.textDark, 0, held ? 30 : 82, true, 484);
-        createLabel(panel, hint, 23, COLORS.textMuted, 0, held ? -26 : 34, false, 514);
+        const selected = this.mapDecorLayer.getChildByName(f.id);
+        if (!held && selected) {
+            const focus = this.furnitureFocus(selected);
+            pop.once(Node.EventType.NODE_DESTROYED, () => { if (focus.isValid) focus.destroy(); });
+        }
+        const style = f.styles[SaveManager.instance.data.furnitureStyleIndex[f.id]] || f.styles[0];
+        const heading = this.dockRow(panel, held ? 0 : 48);
+        const scale = Math.min(112 / f.width, 88 / f.height);
+        createSpriteNode(heading, style.texture, f.width * scale, f.height * scale, -240, 0);
+        const hint = held ? (f.draggable ? '拖动移位，松手进入自由摆设' : '位置固定，松手预览造型')
+            : style.name + (f.draggable ? ' · 长按可拖动' : ' · 位置固定');
+        const width = held ? 454 : 370;
+        const x = -154 + width / 2;
+        createLabel(heading, f.name, 32, COLORS.textDark, x, 20, true, width).horizontalAlign = Label.HorizontalAlign.LEFT;
+        createLabel(heading, hint, 24, COLORS.textMuted, x, -24, false, width).horizontalAlign = Label.HorizontalAlign.LEFT;
         if (held) return;
-        createCozyButton(panel, '×', 66, 66, COLORS.warmPanel, () => this.clearQuickPopover(), 292, 71, 36);
-        createCozyButton(panel, '换造型', 208, 90, COLORS.mint, () => this.previewStyle(f), -222, -56, 28);
-        createCozyButton(panel, f.draggable ? '移动' : '自由摆设', 208, 90, COLORS.gold,
-            () => this.setDecorEditMode(true, f), 0, -56, 27);
-        createCozyButton(panel, '改墙地', 208, 90, COLORS.warmPanel,
-            () => this.openWardrobeThemeModal('finish', 0, 'shop'), 222, -56, 27);
+        this.closeButton(heading, 258, 0, () => this.clearQuickPopover());
+        const actions = this.dockRow(panel, -55);
+        createCozyButton(actions, '选造型', 196, 78, COLORS.cranberry, () => this.previewStyle(f), -208, 0, 28, COLORS.cream);
+        createCozyButton(actions, f.draggable ? '移动' : '自由摆设', 196, 78, COLORS.woodSlot,
+            () => this.setDecorEditMode(true, f), 0, 0, 27);
+        createCozyButton(actions, '改墙地', 196, 78, COLORS.woodSlot,
+            () => this.openWardrobeThemeModal('finish', 0, 'shop'), 208, 0, 27);
         tween(pop).delay(5).call(() => {
             if (this.quickPopoverNode === pop) this.clearQuickPopover();
         }).start();
+    }
+
+    // Construction, the first rug and in-room previews share the same three illustrated samples.
+    private furnitureSamples(parent: Node, f: FurnitureDef, initial: number,
+        select: (index: number) => void, compact = false): void {
+        const w = compact ? 194 : 186;
+        const h = compact ? 76 : 154;
+        const cards = f.styles.map((style, i) => {
+            const card = createUINode('FurnitureSample', parent);
+            card.setPosition((i - 1) * (compact ? 207 : 202), 0, 0);
+            const scale = Math.min((compact ? 64 : 150) / f.width, (compact ? 58 : 88) / f.height);
+            createSpriteNode(card, style.texture, f.width * scale, f.height * scale, compact ? -55 : 0, compact ? 0 : 20);
+            const title = createLabel(card, style.name, compact ? 24 : 25, COLORS.textDark,
+                compact ? 35 : 0, compact ? 1 : -47, true, compact ? 108 : 164);
+            bindButtonPress(card, () => choose(i));
+            return { card, title };
+        });
+        const choose = (index: number) => {
+            cards.forEach(({ card, title }, i) => {
+                const active = i === index;
+                drawRoundedPanel(card, w, h, 20, active ? new Color(255, 235, 195) : COLORS.cream,
+                    active ? COLORS.cranberry : COLORS.seam, active ? 4 : 2, false);
+                title.color = active ? COLORS.cranberry : COLORS.textDark;
+            });
+            select(index);
+        };
+        choose(initial);
     }
 
     private previewStyle(f: FurnitureDef, catalog = false): void {
@@ -1507,8 +1659,11 @@ export class ShopHomeView {
         mask.on(Node.EventType.TOUCH_START, (e: EventTouch) => { e.propagationStopped = true; });
         const panel = this.shopDock(mask);
         fadeIn(mask);
-        const title = createLabel(panel, '', 24, COLORS.textDark, 0, 107, true, 642);
-        const choices: Node[] = [];
+        const heading = this.dockRow(panel, 84);
+        createLabel(heading, f.name, 29, COLORS.textDark, -135, 0, true, 286).horizontalAlign = Label.HorizontalAlign.LEFT;
+        const status = createLabel(heading, '', 24, COLORS.textMuted, 145, 0, true, 266);
+        status.horizontalAlign = Label.HorizontalAlign.RIGHT;
+        const styles = this.dockRow(panel, 18);
 
         // Keep the existing input node, resident agents, wish timers and motion clock.
         const display = (index: number) => {
@@ -1523,26 +1678,12 @@ export class ShopHomeView {
             if (this.decorEditMode) this.selectShopPiece(f, piece);
             else this.shopMotion?.update(0, this.shopSlots);
         };
-        const choose = (index: number) => {
+        this.furnitureSamples(styles, f, original, index => {
             if (this.preview !== draft) return;
             display(index);
-            title.string = f.name + '  ·  ' + (original === index ? '当前造型' : '预览中，尚未保存');
-            choices.forEach((card, i) => {
-                drawRoundedPanel(card, 206, 100, 22, i === index ? new Color(255, 231, 188) : COLORS.warmPanel,
-                    i === index ? COLORS.cranberry : COLORS.seam, i === index ? 4 : 2, false);
-            });
-        };
-        f.styles.forEach((style, i) => {
-            const card = createUINode('StyleChoice', panel);
-            card.setPosition((i - 1) * 222, 30, 0);
-            ensureUITransform(card, 206, 100);
-            const scale = Math.min(145 / f.width, 54 / f.height);
-            createSpriteNode(card, style.texture, f.width * scale, f.height * scale, 0, 16);
-            createLabel(card, style.name, 23, COLORS.textDark, 0, -29, true, 185);
-            bindButtonPress(card, () => choose(i));
-            choices.push(card);
-        });
-        choose(original);
+            status.string = original === index ? '使用中' : '预览中 · 未保存';
+            status.color = original === index ? COLORS.leafInk : COLORS.cranberry;
+        }, true);
         const finish = (apply: boolean) => {
             if (this.preview !== draft) return;
             if (apply && draft.apply(data, this.decorEditMode ? this.shopEdits : undefined)) {
@@ -1555,32 +1696,45 @@ export class ShopHomeView {
             if (this.decorEditMode) this.updateEditTools();
             if (catalog) this.openFurnitureModal('shop');
         };
-        createCozyButton(panel, '取消', 282, 82, COLORS.warmPanel, () => finish(false), -153, -76, 27);
-        createCozyButton(panel, '应用造型', 282, 82, COLORS.mint, () => finish(true), 153, -76, 27);
+        const actions = this.dockRow(panel, -68);
+        createCozyButton(actions, '取消', 220, 64, COLORS.woodSlot, () => finish(false), -194, 0, 26);
+        createCozyButton(actions, '应用造型', 372, 64, COLORS.cranberry, () => finish(true), 118, 0, 27, COLORS.cream);
     }
 
     private showFurnitureQuickPopover(f: FurnitureDef, pos: { x: number; y: number }): void {
         this.clearQuickPopover();
-        const pop = createUINode('FurnQuickPop', this.mapFxLayer);
-        pop.setPosition(pos.x, pos.y + (f.height * f.scale) / 2 + 40, 0);
-        drawRoundedPanel(pop, 278, 58, 22, new Color(255, 252, 242, 246), COLORS.outline, 3, true);
+        const pop = createUINode('FurnQuickPop', this.hudLayer);
+        // Furniture can sit flush against a wall. Keep both actions on screen at any zoom.
+        onLayout(pop, () => {
+            const zoom = this.mapWorld.scale.x;
+            const x = this.mapWorld.position.x + pos.x * zoom;
+            const y = this.mapWorld.position.y + pos.y * zoom;
+            const offset = f.height * f.scale * zoom / 2 + 66;
+            const top = this.openingTop - 66;
+            const bottom = this.mapCenterY - this.mapHalfHeight + (this.goalCard?.active ? this.guideHeight : 0) + 66;
+            const target = y + offset <= top ? y + offset : y - offset;
+            pop.setPosition(Math.max(-144, Math.min(144, x)), Math.max(bottom, Math.min(top, target)), 0);
+        });
+        const frame = createUINode('Frame', pop);
+        drawModalTray(frame, 174);
+        frame.setScale(0.68, 0.68, 1);
 
-        createCozyButton(pop, '换造型', 124, 42, COLORS.mint, () => {
+        createCozyButton(pop, '换下一款', 176, 70, COLORS.cranberry, () => {
             const nextIdx = SaveManager.instance.cycleFurnitureStyle(f.id);
             const nextStyle = f.styles[nextIdx];
             AudioManager.instance.playSfx('sfx_hammer');
             this.clearQuickPopover();
             spawnSparkles(this.mapFxLayer, pos.x, pos.y, 12, '#FFA8B8');
-            spawnFloatText(this.fxLayer, `${f.name} · 切换「${nextStyle.name}」造型！`, 0, 220, COLORS.textDark, 22);
+            this.furnitureNotice(f, nextIdx, nextStyle.name, '已换造型');
             this.renderManorWorld(f.id);
-        }, -66, 0, 17);
+        }, -94, 0, 25, COLORS.cream);
 
-        createCozyButton(pop, '改墙地', 124, 42, COLORS.gold, () => {
+        createCozyButton(pop, '改墙地', 176, 70, COLORS.woodSlot, () => {
             this.clearQuickPopover();
             this.openWardrobeThemeModal('finish', 0, f.zone);
-        }, 66, 0, 17);
+        }, 94, 0, 25);
 
-        pop.setScale(0.6, 0.6, 1);
+        pop.setScale(0.94, 0.94, 1);
         tween(pop)
             .to(0.14, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' })
             .delay(4.0)
@@ -1595,23 +1749,21 @@ export class ShopHomeView {
         const save = SaveManager.instance.data;
         const mist = createUINode(`Mist_${z.id}`, this.mapMistLayer);
         mist.setPosition(z.centerX, z.centerY, 0);
-        drawRoundedPanel(mist, 690, 880, 26, new Color(255, 248, 238, 178), COLORS.outline, 3, false);
+        drawRoundedPanel(mist, 702, 902, 8, new Color(255, 244, 225, 127), null, 0, false);
 
+        const owned = save.ownedFurniture.length;
+        const required = z.unlockFurnitureCount;
         const badge = createUINode('LockBadge', mist);
-        badge.setPosition(0, 20, 0);
-        drawRoundedPanel(badge, 500, 172, 28, COLORS.cream, COLORS.outline, 4, true);
-        createLabel(badge, `${z.name} · 待解锁`, 29, COLORS.textDark, 0, 44, true);
-        createLabel(badge, z.subtitle, 20, COLORS.textMuted, 0, 4, false);
-        createLabel(
-            badge,
-            `任选家具再添 ${z.unlockFurnitureCount - save.ownedFurniture.length} 件 · 已有 ${save.ownedFurniture.length}/${z.unlockFurnitureCount} 件`,
-            19,
-            new Color(214, 102, 56, 255),
-            0,
-            -42,
-            true,
-            468
-        );
+        badge.setPosition(0, 16, 0);
+        badge.setScale(0.86, 0.86, 1);
+        drawModalTray(badge, 288);
+        createSpriteNode(badge, z.icon, 94, 94, -199, 49);
+        createLabel(badge, z.name, 38, COLORS.textDark, 53, 73, true, 380);
+        createLabel(badge, z.subtitle, 24, COLORS.textMuted, 53, 23, false, 390);
+        const strip = createSpriteNode(badge, HOME_ART + 'mission', 498, 80, 0, -56);
+        createSpriteNode(strip, 'textures/a2/lock', 37, 41, -201, 1);
+        createLabel(strip, `再添 ${required - owned} 件家具即可开放`, 26, COLORS.textDark, -41, 0, true, 272);
+        createLabel(strip, `${owned} / ${required}`, 27, COLORS.leafInk, 148, 0, true, 130);
         return mist;
     }
 
@@ -1644,10 +1796,10 @@ export class ShopHomeView {
                 if (!this.decorEditMode || this.activeZone === 'shop') this.bindShopPiece(f, node);
             } else if (this.decorEditMode) {
                 if (f.zone !== this.activeZone) return;
-                const tag = createUINode('EditTag', node);
-                tag.setPosition(0, (f.height * f.scale) / 2 + 12, 0);
-                drawRoundedPanel(tag, 128, 34, 14, COLORS.gold, COLORS.outline, 2.5, false);
-                createLabel(tag, f.draggable ? '拖动/点换造型' : '点击换造型', 15, COLORS.textDark, 0, 0, true);
+                if (!f.draggable) {
+                    const tag = createSpriteNode(node, HOME_ART + 'pill', 132, 54, 0, f.height * f.scale / 2 + 12);
+                    createLabel(tag, '位置固定', 22, COLORS.textMuted, 0, 0, true, 106);
+                }
 
                 let moved = false;
                 const start = new Vec2();
@@ -1696,7 +1848,7 @@ export class ShopHomeView {
                         const nextStyle = f.styles[nextIdx];
                         AudioManager.instance.playSfx('sfx_hammer');
                         spawnSparkles(this.mapFxLayer, node.position.x, node.position.y, 10, '#FFA8B8');
-                        spawnFloatText(this.fxLayer, `${f.name} · 切换「${nextStyle.name}」造型！`, 0, 220, COLORS.textDark, 23);
+                        this.furnitureNotice(f, nextIdx, nextStyle.name, '已换造型');
                         this.renderManorWorld(f.id);
                     }
                 });
@@ -1730,28 +1882,16 @@ export class ShopHomeView {
             const canAfford = save.fish >= f.cost;
             const bubble = createUINode('BuildBubble', crate);
             bubble.setPosition(0, compact ? -22 : 56, 0);
-            drawRoundedPanel(
-                bubble,
-                compact ? 112 : 148,
-                compact ? 42 : 44,
-                20,
-                compact
-                    ? (canAfford ? new Color(197, 235, 204) : new Color(255, 248, 229))
-                    : (canAfford ? COLORS.gold : new Color(244, 236, 224, 235)),
-                compact ? COLORS.seam : COLORS.outline,
-                compact ? 2 : 3,
-                !compact
-            );
+            createSpriteNode(bubble, HOME_ART + 'pill', compact ? 124 : 156, 55);
             if (compact) {
-                // The marker fits the original touch rectangle, including the furniture thumbnail.
-                const scale = Math.min(64 / f.width, 46 / f.height);
-                const thumb = createSpriteNode(crate, f.styles[0].texture, f.width * scale, f.height * scale, 0, 21);
+                const scale = Math.min(80 / f.width, 48 / f.height);
+                const thumb = createSpriteNode(crate, f.styles[0].texture, f.width * scale, f.height * scale, 0, 23);
                 thumb.setSiblingIndex(0);
-                createSpriteNode(bubble, 'textures/ui/icon_fish', 34, 34, -33, 0);
-                createLabel(bubble, `${f.cost}`, 26, canAfford ? COLORS.leafInk : COLORS.textDark, 17, 0, true, 65);
-            } else {
-                createLabel(bubble, `${f.cost} 鱼干`, 24, COLORS.textDark, 0, 1, true);
             }
+            createSpriteNode(bubble, HOME_ART + 'fish', 36, 29, -32, 0);
+            const price = createLabel(bubble, String(f.cost), 25, canAfford ? COLORS.leafInk : COLORS.textMuted,
+                17, 0, true, 62);
+            this.buildMarkers.set(f, { crate, price });
 
             if (canAfford && !compact) {
                 tween(bubble)
@@ -1786,9 +1926,11 @@ export class ShopHomeView {
         this.lastMapX = NaN;
         this.shopBindings.clear();
         this.scenery.length = 0;
+        this.buildMarkers.clear();
         this.mists.clear();
         this.overviewLayer?.destroy();
         this.overviewLayer = this.overviewFocus = null;
+        this.overviewName = null;
         const sound = (node: Node, name: string) => this.motionSound(node, name);
         this.shopMotion = new ShopMotion(this.mapFxLayer, sound);
         this.layoutFurnishedShop();
@@ -1853,20 +1995,17 @@ export class ShopHomeView {
                 () => this.catAgents,
                 (pettedCat: CatAgent, fulfilledWish: string | null) => {
                     if (this.decorEditMode || this.panMoved || this.isConstructing || this.shopOverview) return false;
+                    const id = pettedCat.def.id;
+                    const before = save.catAffection[id] || 0;
                     if (fulfilledWish) {
                         AudioManager.instance.playSfx('sfx_win', 0.75);
                         AudioManager.instance.manor.pet(pettedCat.resting, true);
                         const bonusFish = 10;
-                        const before = save.catAffection[pettedCat.def.id] || 0;
                         const aff = SaveManager.instance.recordWishFulfilled(pettedCat.def.id, bonusFish);
                         SaveManager.instance.recordPet();
                         this.refreshCurrency();
                         pettedCat.reactToPet(true);
-                        const gain = save.catAffection[pettedCat.def.id] - before;
-                        const progress = gain ? '好感 +' + gain : '好感已满';
-                        const level = (aff.leveledUp ? '升至 Lv.' : 'Lv.') + aff.level;
-                        spawnFloatText(this.fxLayer, `${pettedCat.def.name}心愿达成  ·  鱼干 +${bonusFish}  ·  ${progress}  ${level}`,
-                            0, 150, COLORS.cranberry, 24);
+                        this.showPetReward(pettedCat.def, bonusFish, save.catAffection[id] - before, aff, true);
                     } else {
                         AudioManager.instance.manor.pet(pettedCat.resting, false);
                         SaveManager.instance.addFish(1);
@@ -1874,8 +2013,7 @@ export class ShopHomeView {
                         const aff = SaveManager.instance.addCatAffection(pettedCat.def.id, 2);
                         this.refreshCurrency();
                         pettedCat.reactToPet(false);
-                        const lvTxt = aff.leveledUp ? ` 好感Lv.${aff.level}！` : '';
-                        spawnFloatText(this.fxLayer, `${pettedCat.def.name}：喵~ +1小鱼干${lvTxt}`, 0, 120, COLORS.textDark, 22);
+                        this.showPetReward(pettedCat.def, 1, save.catAffection[id] - before, aff, false);
                     }
                     return true;
                 },
@@ -1907,6 +2045,67 @@ export class ShopHomeView {
         if (this.shopOverview) this.syncOverview();
     }
 
+    private showHomeNotice(ribbon: Node, duration: number): void {
+        const previous = this.homeNotice;
+        if (previous?.isValid) {
+            previous.active = false;
+            previous.destroy();
+        }
+        this.homeNotice = ribbon;
+        const fade = ribbon.addComponent(UIOpacity);
+        fade.opacity = 0;
+        ribbon.setScale(0.93, 0.93, 1);
+        tween(ribbon).to(0.18, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+        tween(fade).to(0.12, { opacity: 255 }).delay(duration).to(0.24, { opacity: 0 })
+            .call(() => {
+                if (this.homeNotice === ribbon) this.homeNotice = null;
+                ribbon.destroy();
+            }).start();
+    }
+
+    private furnitureNotice(f: FurnitureDef, style: number, detail: string, state: string): void {
+        const ribbon = createSpriteNode(this.fxLayer, HOME_ART + 'mission', 498, 116);
+        onLayout(ribbon, m => ribbon.setPosition(0, this.openingTop - 66 - Math.min(24, m.spare * 0.2), 0));
+        const scale = Math.min(96 / f.width, 76 / f.height);
+        createSpriteNode(ribbon, f.styles[style].texture, f.width * scale, f.height * scale, -170, 0);
+        createLabel(ribbon, f.name + state, 28, COLORS.textDark, 50, 21, true, 330);
+        createLabel(ribbon, detail, 24, COLORS.leafInk, 50, -21, false, 330);
+        this.showHomeNotice(ribbon, 1.05);
+    }
+
+    private showPetReward(cat: typeof CATS[number], fish: number, gain: number,
+        affection: { level: number; leveledUp: boolean }, wish: boolean): void {
+        const full = wish || affection.leveledUp;
+        const upgrade = wish && affection.leveledUp;
+        const width = upgrade ? 520 : full ? 466 : 410;
+        const ribbon = createSpriteNode(this.fxLayer, HOME_ART + 'mission', width, full ? 120 : 94);
+        // The top perch rises close to the awning during a paw stretch on 16:9 screens.
+        onLayout(ribbon, () => {
+            const inset = Math.min(26, Math.max(0, this.safeHalf - 640) * 0.2);
+            ribbon.setPosition(0, this.openingTop - (full ? 65 : 54) - inset, 0);
+        });
+        const progress = gain ? `好感 +${gain}` : '好感已满';
+        if (full) {
+            const left = -width / 2 + 70;
+            createSpriteNode(ribbon, cat.texture, 80, 80, left, 0);
+            const title = wish ? `${cat.name}心愿达成` : `${cat.name}好感升级`;
+            createLabel(ribbon, title, 30, COLORS.cranberry, 48, 22, true, 304);
+            createSpriteNode(ribbon, HOME_ART + 'fish', 43, 34, left + 82, -23);
+            createLabel(ribbon, `+${fish}`, 26, COLORS.textDark, left + 127, -23, true, 52);
+            createLabel(ribbon, progress, 24, COLORS.textDark, left + 216, -23, true, 108);
+            const level = upgrade ? `升至 Lv.${affection.level}` : `Lv.${affection.level}`;
+            createLabel(ribbon, level, 24, COLORS.leafInk, 157, -23, true, upgrade ? 132 : 76);
+            if (affection.leveledUp) createSpriteNode(ribbon, 'textures/a2/glint', 42, 42, 174, 24);
+        } else {
+            createSpriteNode(ribbon, cat.texture, 60, 60, -147, 0);
+            createLabel(ribbon, cat.name, 26, COLORS.textDark, -70, 0, true, 84);
+            createSpriteNode(ribbon, HOME_ART + 'fish', 42, 34, 1, 0);
+            createLabel(ribbon, `+${fish}`, 26, COLORS.textDark, 41, 0, true, 38);
+            createLabel(ribbon, progress, 24, COLORS.leafInk, 119, 0, true, 104);
+        }
+        this.showHomeNotice(ribbon, full ? 1.38 : 0.77);
+    }
+
     /**
      * Homescapes-style multi-stage animated construction sequence!
      * Puffy dust clouds + swinging wooden hammer + 3 hammer SFX beats + progress bar -> dramatic pop-in!
@@ -1932,6 +2131,8 @@ export class ShopHomeView {
             else this.focusPointInWorld(pos.x, pos.y);
         }
 
+        const marker = this.buildMarkers.get(f)?.crate;
+        if (marker) marker.active = false;
         const site = createUINode('ConstructionSite', this.mapFxLayer);
         site.setPosition(pos.x, pos.y, 0);
 
@@ -1972,20 +2173,21 @@ export class ShopHomeView {
             return;
         }
 
-        // Construction progress bar above the site
-        const pCard = createUINode('BuildBar', site);
-        pCard.setPosition(Math.max(-240, Math.min(240, shopX)) - shopX, 108, 0);
-        drawRoundedPanel(pCard, 196, 42, 16, COLORS.cream, COLORS.outline, 3, true);
-        const pLbl = createLabel(pCard, '施工建造中...', 18, COLORS.textDark, 0, 0, true);
+        // Keep construction feedback legible while the camera moves to the new piece.
+        const pCard = createSpriteNode(this.fxLayer, HOME_ART + 'mission', 410, 94);
+        onLayout(pCard, () => pCard.setPosition(0, this.openingTop - 73, 0));
+        createSpriteNode(pCard, 'textures/asmr/build_hammer', 62, 62, -143, 0);
+        const pLbl = createLabel(pCard, '正在建造', 27, COLORS.textDark, 34, 0, true, 258);
 
         tween(site)
             .delay(0.45)
-            .call(() => { if (pLbl.isValid) pLbl.string = '组装造型 50%...'; })
+            .call(() => { if (pLbl.isValid) pLbl.string = '组装中  50%'; })
             .delay(0.45)
-            .call(() => { if (pLbl.isValid) pLbl.string = '即将完工 95%!'; })
+            .call(() => { if (pLbl.isValid) pLbl.string = '即将完工  95%'; })
             .delay(0.35)
             .call(() => {
                 if (site.isValid) site.destroy();
+                pCard.destroy();
                 this.isConstructing = false;
                 AudioManager.instance.playSfx('sfx_win');
                 this.renderManorWorld(f.id);
@@ -2012,9 +2214,8 @@ export class ShopHomeView {
                 }
 
                 const owned = SaveManager.instance.data.ownedFurniture.length;
-                const message = newlyUnlockedZone ? `${f.name}建好啦 · 第 ${owned} 件`
-                    : `${f.name}建好啦 · ${progressHint(owned)}`;
-                spawnFloatText(this.fxLayer, message, 0, 220, COLORS.textDark, 25);
+                const detail = newlyUnlockedZone ? `庄园第 ${owned} 件家具` : progressHint(owned);
+                this.furnitureNotice(f, SaveManager.instance.data.furnitureStyleIndex[f.id] || 0, detail, '建好啦');
 
                 if (unlockedCat) {
                     const c = CATS.find(x => x.id === unlockedCat);
@@ -2023,7 +2224,7 @@ export class ShopHomeView {
                         const greet = AudioManager.instance.delayedEffect('cat_mew');
                         tween(this.root).delay(0.55).call(() => {
                             greet();
-                            spawnFloatText(this.fxLayer, `新猫咪【${c.name}】搬进庄园啦！`, 0, 150, new Color(220, 96, 62, 255), 24);
+                            this.showArrivalRibbon(c);
                         }).start();
                     }
                 }
@@ -2042,6 +2243,18 @@ export class ShopHomeView {
             .start();
     }
 
+    private showArrivalRibbon(cat: typeof CATS[number]): void {
+        const ribbon = createSpriteNode(this.fxLayer, HOME_ART + 'mission', 448, 106);
+        onLayout(ribbon, () => ribbon.setPosition(0, this.openingTop - this.openingHeight * 0.28, 0));
+        createSpriteNode(ribbon, cat.texture, 86, 86, -156, 2);
+        createLabel(ribbon, `${cat.name}入住啦！`, 35, COLORS.textDark, 16, 0, true, 248);
+        createSpriteNode(ribbon, 'textures/a2/glint', 48, 48, 161, 4);
+        const fade = ribbon.addComponent(UIOpacity);
+        fade.opacity = 0;
+        tween(fade).to(0.2, { opacity: 255 }).delay(1.45).to(0.45, { opacity: 0 })
+            .call(() => ribbon.destroy()).start();
+    }
+
     // The purchase is already saved. Reopening the app goes straight to the settled pair.
     private playRugArrival(shield: Node, rug: FurnitureDef): void {
         tween(shield).delay(0.88).call(() => {
@@ -2056,14 +2269,7 @@ export class ShopHomeView {
                 .delay(0.33).call(() => {
                     cloud.waveOnRug();
                     AudioManager.instance.playSfx('cat_chirp', 0.72);
-                    const welcome = createSpriteNode(this.fxLayer, HOME_ART + 'mission', 376, 84);
-                    onLayout(welcome, () => welcome.setPosition(0, this.openingTop - this.openingHeight * 0.32, 0));
-                    createLabel(welcome, '云朵入住啦！', 35, COLORS.textDark, 0, 0, true);
-                    for (const side of [-1, 1]) createSpriteNode(welcome, 'textures/a2/glint', 48, 48, side * 134, 0);
-                    const fade = welcome.addComponent(UIOpacity);
-                    fade.opacity = 0;
-                    tween(fade).to(0.2, { opacity: 255 }).delay(1.45).to(0.45, { opacity: 0 })
-                        .call(() => welcome.destroy()).start();
+                    this.showArrivalRibbon(cloud.def);
                 }).delay(0.65).call(() => {
                     this.isConstructing = false;
                     shield.destroy();
@@ -2087,17 +2293,21 @@ export class ShopHomeView {
         return this.isZoneUnlocked(zone) ? FURNITURE_LIST.find(f => f.zone === zone && !owned.includes(f.id)) : undefined;
     }
 
-    private shopGoal() {
+    private shopGoal(onHome = false) {
         const d = SaveManager.instance.data;
         const piece = this.nextPiece('shop');
         const spa = LEVELS.find(l => l.asmr?.rewardCatId === 'cat_calico');
         if (spa && !d.unlockedCats.includes('cat_calico') &&
             ['furn_rug', 'furn_plant', 'furn_cat_tree'].every(id => d.ownedFurniture.includes(id))) {
             const level = Math.min(d.maxUnlockedLevel, spa.id);
+            const locked = level < spa.id;
+            // The home card has a separate action showing the actual playable level.
+            const hint = locked ? `再过 ${spa.id - level} 关解锁猫咪洗护` : '通关后，花卷就搬来啦';
+            const detail = locked ? `已开放第${level}关 · 再过${spa.id - level}关解锁洗护` : '洗护关已开放 · 去帮花卷洗澡';
             return {
-                key: 'spa', title: `通关第${spa.id}关，迎接花卷`,
-                detail: level < spa.id ? `已开放第${level}关 · 再过${spa.id - level}关解锁洗护` : '洗护关已开放 · 去帮花卷洗澡',
-                icon: 'textures/cats/cat_calico', w: 86, h: 86,
+                key: 'spa', title: onHome && !locked ? '帮花卷洗个澡' : `通关第${spa.id}关，迎接花卷`,
+                detail: onHome ? hint : detail,
+                icon: 'textures/cats/cat_calico', w: 69, h: 69, price: `去第 ${level} 关`, shortfall: '', ready: true,
                 run: () => this.cbs.onPlayLevel(level),
             };
         }
@@ -2112,11 +2322,13 @@ export class ShopHomeView {
             : f.id === 'furn_plant' ? '为小店添一盆绿植'
             : (f.id === 'furn_rug' ? '铺好地毯' : '建造' + f.name) + (cat ? '，迎接' + cat.name : '');
         const gap = f.cost - d.fish;
-        const scale = Math.min(111 / f.width, 77 / f.height);
+        const scale = Math.min(92 / f.width, 74 / f.height);
         return {
             key: f.id, title, icon: f.styles[0].texture, w: f.width * scale, h: f.height * scale,
-            detail: f.id === 'furn_rug' ? `鱼干 ${d.fish} / ${f.cost}  ·  ${gap > 0 ? '还差 ' + gap : '可建造'}`
-                : `${gap > 0 ? '还差 ' + gap + ' 鱼干' : f.cost + ' 鱼干可建'} · ${progressHint(d.ownedFurniture.length)}`,
+            detail: f.id === 'furn_rug' ? `鱼干 ${d.fish} / ${f.cost}` + (gap > 0 ? ` · 还差 ${gap}` : ' · 可铺设')
+                : progressHint(d.ownedFurniture.length),
+            price: f.id === 'furn_rug' ? '挑地毯' : String(f.cost),
+            shortfall: f.id !== 'furn_rug' && gap > 0 ? `还差 ${gap}` : '', ready: gap <= 0,
             run: () => this.openQuickRenovateModal(f),
         };
     }
@@ -2126,7 +2338,7 @@ export class ShopHomeView {
     }
 
     private currentGoal() {
-        if (this.activeZone === 'shop') return this.needsGoalCard ? this.shopGoal() : undefined;
+        if (this.activeZone === 'shop') return this.needsGoalCard ? this.shopGoal(true) : undefined;
         if (!this.nextPiece(this.activeZone)) return undefined;
         const { piece } = renovationOptions(SaveManager.instance.data, this.activeZone);
         return piece && this.buildGoal(piece);
@@ -2136,6 +2348,17 @@ export class ShopHomeView {
         if (!goal || !this.goalArt) return;
         this.goalTitle!.string = goal.title;
         this.goalDetail!.string = goal.detail;
+        // The rug already shows the balance and shortfall in its caption.
+        const missing = goal.shortfall;
+        this.goalFish.active = goal.key !== 'spa' && goal.key !== 'furn_rug';
+        this.goalPrice.string = goal.price;
+        this.goalPrice.color = missing ? COLORS.textMuted : goal.ready ? COLORS.leafInk : COLORS.textDark;
+        this.goalFish.setPosition(-55, missing ? 16 : 0, 0);
+        this.goalPrice.node.setPosition(this.goalFish.active ? 11 : -10, missing ? 16 : 0, 0);
+        this.goalShortfall.string = missing;
+        drawRoundedPanel(this.goalBadge, 172, missing ? 72 : 60, 25,
+            goal.ready ? new Color(229, 242, 214) : COLORS.cream,
+            goal.ready ? new Color(151, 181, 122) : COLORS.seam, 2, false);
         if (goal.key !== this.goalKey) {
             this.goalKey = goal.key;
             this.goalArt.destroyAllChildren();
@@ -2145,13 +2368,21 @@ export class ShopHomeView {
 
     private explainBalance(fish: boolean): void {
         const d = SaveManager.instance.data;
-        const panel = this.createModalFrame(fish ? '鱼干' : '钻石', 584, 416);
-        createSpriteNode(panel, HOME_ART + (fish ? 'fish' : 'gem'), 70, 56, -92, 61);
-        createLabel(panel, '持有 ' + (fish ? d.fish : d.gems), 32, COLORS.cranberry, 48, 61, true, 196);
-        createLabel(panel, fish ? '建造家具、换墙纸地板、购买花种' : '闯关失败时可用钻石续关，保住连胜',
-            26, COLORS.textDark, 0, -18, true, 530);
-        createLabel(panel, fish ? '营业通关、签到、收获和离线经营都能获得' : '签到、今日挑战首胜、首通 5 的倍数关卡可得',
-            23, COLORS.textMuted, 0, -91, true, 532);
+        const panel = this.createModalFrame(fish ? '鱼干' : '钻石', 654, fish ? 482 : 564, HOME_ART + (fish ? 'fish' : 'gem'));
+        const tray = createUINode('Balance', panel);
+        tray.setPosition(0, fish ? 32 : 73, 0);
+        drawModalTray(tray, 182);
+        createSpriteNode(tray, HOME_ART + 'orangeOffer', 107, 112, -190, 0);
+        createLabel(tray, '当前持有', 24, COLORS.textMuted, 48, 31, false);
+        createLabel(tray, String(fish ? d.fish : d.gems), 40, COLORS.cranberry, 48, -24, true, 336);
+        const line = (title: string, y: number, text: string) => {
+            createLabel(panel, title, 26, COLORS.leafInk, -215, y, true, 120);
+            createLabel(panel, text, 24, COLORS.textDark, 65, y, false, 422).horizontalAlign = Label.HorizontalAlign.LEFT;
+        };
+        line('用途', fish ? -119 : -82, fish ? '添家具、换墙纸和地板、买花种' : '挑战失败时续关，保住连胜');
+        line('获取', fish ? -184 : -157, fish ? '通关、签到、花园收获或离线看店' : '签到、今日挑战首胜');
+        if (!fish) createLabel(panel, '首通 5 的倍数关卡也可得 5 钻石', 24, COLORS.textDark, 65, -206, false, 422)
+            .horizontalAlign = Label.HorizontalAlign.LEFT;
     }
 
     private buildHUD(): void {
@@ -2181,118 +2412,201 @@ export class ShopHomeView {
             wash.setPosition(0, h / 2, 0);
             drawRoundedPanel(wash, m.fullW, h, 0, new Color(255, 248, 239, 140), null, 0, false);
         });
-        const status = createUINode('Balances', top);
-        onLayout(status, () => status.setPosition(0, this.headerHeight - 44, 0));
-        const balance = (name: string, x: number, icon: string, click: () => void) => {
-            const pill = button(status, name, x, 0, 148, 68, click);
-            sprite(pill, 'pill', 159, 64);
-            sprite(pill, icon, 47, 38, -43, -1);
-            return createLabel(pill, '', 32, ink, 21, -1, true, 88);
+        // Separate related actions with the same stitching as the objective card.
+        const seam = (parent: Node, x: number, length: number) => {
+            const stitches = createUINode('Stitches', parent);
+            stitches.setPosition(x, 0, 0);
+            const g = stitches.addComponent(Graphics);
+            g.fillColor = new Color(167, 98, 48, 145);
+            for (let y = -length / 2; y < length / 2; y += 12) g.roundRect(-1.25, y, 2.5, 7, 1.2);
+            g.fill();
         };
-        this.fishLabel = balance('FishPill', -261, 'fish', () => this.explainBalance(true));
-        this.gemLabel = balance('GemPill', -102, 'gem', () => this.explainBalance(false));
-        const streak = button(status, 'StreakPill', 43, 0, 112, 58, () =>
-            spawnFloatText(this.fxLayer, '连胜≥2关开局自动瞬清，最高 +30% 鱼干！', 0, 410, ink, 20));
-        sprite(streak, 'pill', 124, 57);
-        this.streakLabel = createLabel(streak, '', 23, COLORS.cranberry, 0, 0, true, 98);
-        streak.active = save.winStreak > 0;
-        const rank = button(status, 'RankPill', 177, 0, 122, 64, () => this.openProsperityModal());
-        sprite(rank, 'pill', 136, 64);
-        this.rankLabel = createLabel(rank, '', 24, ink, 0, -1, true, 105);
-        sprite(button(status, 'Settings', 296, 0, 80, 80, () => this.openSettingsToolsModal()), 'gear', 76, 74);
+        const status = createUINode('Balances', top);
+        onLayout(status, () => status.setPosition(0, this.headerHeight - 43, 0));
+        // The two amounts share a paper purse but retain separate touch targets.
+        const hasStreak = save.winStreak > 0;
+        const purseWidth = hasStreak ? 338 : 426;
+        const purse = sprite(status, 'mission', purseWidth, 72, -345 + purseWidth / 2);
+        const split = purseWidth / 2 + 12;
+        seam(purse, 12, 31);
+        const balance = (name: string, x: number, width: number, icon: string, click: () => void) => {
+            const item = button(purse, name, x, 0, width, 74, click);
+            const content = hasStreak ? width : width - 32;
+            sprite(item, icon, 48, icon === 'fish' ? 36 : 41, 38 - content / 2, 0);
+            const value = createLabel(item, '', 33, ink, 27, 0, true, content - 84);
+            value.enableWrapText = false;
+            return value;
+        };
+        this.fishLabel = balance('FishPill', 12 - split / 2, split, 'fish', () => this.explainBalance(true));
+        this.gemLabel = balance('GemPill', split / 2, purseWidth - split, 'gem', () => this.explainBalance(false));
+        if (hasStreak) {
+            const streak = button(status, 'StreakPill', 49, 0, 110, 68, () =>
+                spawnFloatText(this.fxLayer, '2 连胜起开局自动消除 · 鱼干最高 +30%', 0, 410, ink, 20));
+            sprite(streak, 'pill', 116, 64);
+            this.streakLabel = createLabel(streak, '', 24, COLORS.cranberry, 0, 0, true, 93);
+            this.streakLabel.enableWrapText = false;
+        }
+        const rank = button(status, 'RankPill', hasStreak ? 184 : 172, 0, hasStreak ? 142 : 162, 66,
+            () => this.openProsperityModal());
+        sprite(rank, 'pill', hasStreak ? 152 : 174, 68);
+        this.rankLabel = createLabel(rank, '', 25, ink, 0, 0, true, 121);
+        sprite(button(status, 'Settings', 304, 0, 80, 80, () => this.openSettingsToolsModal()), 'gear', 76, 74);
 
         const row = this.row2Group = createUINode('RoomTools', top);
-        onLayout(row, () => {
-            const scale = this.headerHeight / 226;
-            row.setPosition(0, 71 * scale, 0);
-        });
+        const roomHeight = () => this.headerHeight - 86;
+        onLayout(row, () => row.setPosition(0, roomHeight() / 2, 0));
         const tool = (name: string, text: string, x: number, w: number, icon: string, iw: number, ih: number, click: () => void) => {
-            const item = button(row, name, x, 0, w, 108, click);
-            const image = sprite(item, icon, iw, ih, 0, 21);
-            onLayout(image, () => {
-                const s = this.headerHeight / 226;
-                image.setScale(s, s, 1);
-                image.setPosition(0, 21 * s, 0);
+            const item = button(row, name, x, 0, w, 104, click);
+            const art = createSpriteNode(item, icon, iw, ih);
+            const label = createLabel(item, text, 25, ink, 0, 0, true, w - 10);
+            onLayout(item, () => {
+                const h = roomHeight();
+                const s = (h - 14) / 126;
+                ensureUITransform(item, w, h);
+                art.setScale(s, s, 1);
+                art.setPosition(art.position.x, 19, 0);
+                label.node.setPosition(0, 25 - h / 2, 0);
             });
-            const caption = sprite(item, 'pill', w, 48, 0, -37);
-            return { item, label: createLabel(caption, text, 25, ink, 0, -1, true, w - 18) };
+            return { item, art, label };
         };
-        const activity = tool('Activity', '活动', -278, 114, 'gift', 90, 86,
+        const activity = tool('Activity', '活动', -281, 124, 'textures/a5/goods_gift_box', 75, 77,
             () => this.openActivityHubModal(this.rewardTabs()[0] || 'challenge'));
         this.activityBadgeNode = createUINode('ActBadge', activity.item);
-        this.activityBadgeNode.setPosition(34, 46, 0);
-        drawRoundedPanel(this.activityBadgeNode, 26, 26, 12, COLORS.cranberry, COLORS.cream, 2, false);
-        const shop = button(row, 'ZonePickBtn', -62, 0, 260, 110, () => this.openZonePickerModal());
-        const sign = sprite(shop, 'sign', 264, 134);
-        onLayout(sign, () => {
-            const s = this.headerHeight / 226;
+        onLayout(this.activityBadgeNode, () => this.activityBadgeNode.setPosition(30, roomHeight() / 2 - 17, 0));
+        drawRoundedPanel(this.activityBadgeNode, 22, 22, 11, COLORS.cranberry, COLORS.cream, 3, false);
+
+        const shop = button(row, 'ZonePickBtn', -65, 0, 260, 104, () => this.openZonePickerModal());
+        const sign = sprite(shop, 'sign', 244, 138);
+        onLayout(shop, () => {
+            const h = roomHeight();
+            ensureUITransform(shop, 260, h);
+            const s = Math.min(1, h / 135);
             sign.setScale(s, s, 1);
         });
-        createLabel(sign, '切换区域', 22, ink, 14, 6, true, 145);
-        this.zoneLocLabel = createLabel(sign, '', 30, ink, 14, -23, true, 185);
-        this.zoomToggleLabel = tool('Zoom', '全景', 137, 108, 'map', 103, 78, () => {
+        this.zoneLocLabel = createLabel(sign, '', 35, ink, 13, -17, true, 121);
+        this.zoneLocLabel.enableWrapText = false;
+        const arrow = createUINode('Chevron', sign).addComponent(Graphics);
+        arrow.strokeColor = ink;
+        arrow.lineWidth = 5;
+        arrow.lineCap = Graphics.LineCap.ROUND;
+        arrow.lineJoin = Graphics.LineJoin.ROUND;
+        arrow.moveTo(85, -14);
+        arrow.lineTo(93, -22);
+        arrow.lineTo(101, -14);
+        arrow.stroke();
+
+        this.zoomToggleLabel = tool('Zoom', '全景', 137, 108, HOME_ART + 'map', 96, 74, () => {
             if (this.mapZoom <= 0.48) this.focusZone(this.activeZone, true);
             else this.setMapZoom(this.MIN_ZOOM, true, 0, 0);
         }).label;
-        const garden = tool('Fun', '扭蛋花圃', 275, 146, 'garden', 80, 82,
+        const garden = tool('Fun', '扭蛋花园', 270, 146, HOME_ART + 'garden', 74, 77,
             () => this.openFunHubModal(SaveManager.instance.getReadyGardenCount() > 0 ? 'garden' : 'gacha'));
+        this.gardenIcon = garden.art;
         this.funBadgeNode = createUINode('FunBadge', garden.item);
-        this.funBadgeNode.setPosition(31, 44, 0);
-        drawRoundedPanel(this.funBadgeNode, 68, 34, 15, COLORS.cranberry, COLORS.cream, 2, false);
-        this.funBadgeLabel = createLabel(this.funBadgeNode, '', 21, COLORS.white, 0, 0, true);
+        this.funBadgeNode.setPosition(42, 19, 0);
+        this.funBadgeLabel = createLabel(this.funBadgeNode, '', 21, COLORS.white);
 
-        this.editBanner = createUINode('EditBanner', top);
-        this.editBanner.setPosition(0, 56, 0);
-        drawRoundedPanel(this.editBanner, 668, 72, 22, COLORS.gold, COLORS.outline, 3, true);
-        this.editTitle = createLabel(this.editBanner, '自由摆设', 25, ink, -58, 0, true, 516);
-        createCozyButton(this.editBanner, '完成', 94, 54, COLORS.cream, () => { if (!this.shopPress) this.setDecorEditMode(false); }, 268, 0, 22);
-        this.editBanner.active = false;
+        const banner = this.editBanner = createUINode('EditBanner', top);
+        onLayout(banner, () => banner.setPosition(0, roomHeight() / 2, 0));
+        const editPaper = sprite(banner, 'mission', 514, 102, -88, 0);
+        sprite(editPaper, 'chair', 70, 70, -186, 0);
+        this.editTitle = createLabel(editPaper, '自由摆设', 30, ink, 36, 19, true, 336);
+        this.editInstruction = createLabel(editPaper, '', 23, COLORS.textMuted, 36, -20, false, 336);
+        createCozyButton(banner, '完成', 154, 76, COLORS.cranberry,
+            () => { if (!this.shopPress) this.setDecorEditMode(false); }, 264, 0, 29, COLORS.cream);
+        banner.active = false;
         this.buildShopEditor();
 
         const bottom = this.bottomHud = createUINode('BottomHud', this.hudLayer);
         const boards = this.apron = sprite(bottom, 'boards', 720, 210);
         const nav = createUINode('BottomNav', bottom);
         const dock = createUINode('Dock', nav);
-        const lining = createUINode('Lining', nav);
+        const frame = createUINode('NavFrame', nav);
+        drawToolTray(frame, 174);
+        seam(frame, -108, 79);
+        seam(frame, 108, 79);
         const tabs = createUINode('Tabs', nav);
         const tab = (title: string, icon: string, x: number, open: () => void) => {
-            const item = button(tabs, title, x, 0, 210, 113, open);
-            const art = sprite(item, icon, 98, 76, 0, 21);
-            onLayout(art, () => {
-                const s = this.dockHeight / 163;
+            const item = button(tabs, title, x, 0, 212, 113, open);
+            const art = sprite(item, icon, 88, 68);
+            const label = createLabel(item, title, 28, ink, 0, 0, true, 185);
+            onLayout(item, () => {
+                const h = this.dockHeight;
+                const s = h / 171;
                 art.setScale(s, s, 1);
-                art.setPosition(0, 21 * s, 0);
+                art.setPosition(art.position.x, 20, 0);
+                label.node.setPosition(0, -h * 0.194, 0);
+                ensureUITransform(item, 212, h - 12);
             });
-            createLabel(item, title, 29, ink, 0, -39, true, 181);
-            return item;
+            return { item, art };
         };
-        const decor = tab('装扮庄园', 'chair', -230, () => this.openFurnitureModal(this.activeZone));
-        this.decorBadgeNode = createUINode('DecorDot', decor);
-        this.decorBadgeNode.setPosition(57, 38, 0);
-        drawRoundedPanel(this.decorBadgeNode, 98, 36, 17, COLORS.cranberry, COLORS.cream, 2, false);
-        this.decorBadgeLabel = createLabel(this.decorBadgeNode, '', 21, COLORS.white, 0, 0, true, 90);
+        const decor = tab('装扮庄园', 'chair', -216, () => this.openFurnitureModal(this.activeZone));
+        this.decorIcon = decor.art;
+        this.decorBadgeNode = createUINode('DecorDot', decor.item);
+        this.decorBadgeNode.setPosition(43, 20, 0);
+        drawRoundedPanel(this.decorBadgeNode, 97, 36, 17, COLORS.cranberry, COLORS.cream, 3, false);
+        this.decorBadgeLabel = createLabel(this.decorBadgeNode, '', 21, COLORS.white, 0, 0, true, 89);
+        this.decorBadgeLabel.enableWrapText = false;
         tab('猫咪乐园', 'cat', 0, () => this.openCatBookModal(0));
-        tab('选择关卡', 'flag', 230, () => this.openLevelSelectModal(0));
+        tab('选择关卡', 'flag', 216, () => this.openLevelSelectModal(0));
         const level = getLevelConfig(save.currentLevel);
-        const mode = MODE_LABELS[level.mode];
+        const mode = MODE_LABELS[level.mode].full;
         const play = button(bottom, 'StartShop', 0, 0, 580, 136, () => this.cbs.onPlayLevel(level.id));
-        const face = sprite(play, 'play', 604, 150);
-        const heading = createLabel(face, '开始营业', 57, cream, 23, 21, true, 311);
+        // Keep the title, printed ticket and arrow inside one continuous press target.
+        // Coordinates follow the painted 800 × 186 button, between its paw seam and arrow.
+        const face = sprite(play, 'play', 800, 186);
+        const heading = createLabel(face, '开始营业', 58, cream, -49, 5, true, 244);
         heading.enableOutline = true;
-        heading.outlineWidth = 2;
+        heading.outlineWidth = 3;
         heading.outlineColor = new Color(178, 62, 46);
-        createLabel(face, '第 ' + level.id + ' 关 · ' + mode, 28, cream, 23, -28, true, 300);
+        const ticket = createUINode('LevelTicket', face);
+        ticket.setPosition(167, 3, 0);
+        const paperEdge = drawRoundedPanel(ticket, 154, 98, 18, cream, new Color(191, 87, 51), 2, false);
+        paperEdge.fillColor = new Color(197, 129, 74, 150);
+        for (let x = -61; x < 60; x += 14) paperEdge.roundRect(x, -3, 9, 2, 1);
+        paperEdge.fill();
+        const number = createLabel(ticket, `第 ${level.id} 关`, 36, COLORS.cranberry, 0, 23, true, 135);
+        number.enableWrapText = false;
+        createLabel(ticket, mode, 31, ink, 0, -24, true, 138);
+
+        // Other rooms retain the normal navigation during editing. Give “完成” priority there.
+        const quietPlay = sprite(play, 'mission', 564, 96);
+        sprite(quietPlay, 'flag', 57, 55, -218, 0);
+        createLabel(quietPlay, '开始营业', 30, ink, -106, 0, true, 144);
+        seam(quietPlay, -20, 34);
+        createLabel(quietPlay, `第 ${level.id} 关 · ${mode}`, 24, COLORS.textMuted, 99, 0, true, 210);
+        createLabel(quietPlay, '›', 36, COLORS.binding, 227, 1);
+        quietPlay.active = false;
+        this.setPlayEmphasis = editing => {
+            face.active = !editing;
+            quietPlay.active = editing;
+        };
 
         const card = this.goalCard = button(bottom, 'ShopObjective', 0, 0, 666, 106, () => {
             if (!this.isConstructing) this.currentGoal()?.run();
         });
-        const panel = sprite(card, 'mission', 678, 122);
-        onLayout(panel, () => ensureUITransform(panel, 678, this.guideHeight - 6));
+        const panel = sprite(card, 'mission', 684, 120);
         this.goalArt = createUINode('GoalArt', panel);
-        this.goalArt.setPosition(-249, 0, 0);
-        this.goalTitle = createLabel(panel, '', 30, ink, 12, 21, true, 407);
-        this.goalDetail = createLabel(panel, '', 26, COLORS.cranberry, 12, -20, true, 410);
-        createLabel(panel, '›', 48, ink, 262, 0);
+        this.goalArt.setPosition(-255, 0, 0);
+        drawRoundedPanel(this.goalArt, 80, 80, 40, new Color(255, 235, 194, 200), null, 0, false);
+        this.goalTitle = createLabel(panel, '', 30, ink, -42, 20, true, 308);
+        this.goalDetail = createLabel(panel, '', 24, COLORS.textMuted, -42, -20, false, 308);
+        for (const line of [this.goalTitle, this.goalDetail]) {
+            line.horizontalAlign = Label.HorizontalAlign.LEFT;
+            line.enableWrapText = false;
+        }
+        this.goalBadge = createUINode('GoalPrice', panel);
+        this.goalBadge.setPosition(220, 0, 0);
+        this.goalFish = sprite(this.goalBadge, 'fish', 39, 30, -55, 0);
+        this.goalPrice = createLabel(this.goalBadge, '', 27, ink, 0, 0, true, 116);
+        this.goalShortfall = createLabel(this.goalBadge, '', 23, COLORS.cranberry, -10, -16, true, 125);
+        createLabel(this.goalBadge, '›', 37, COLORS.binding, 62, 2);
+        onLayout(panel, () => {
+            ensureUITransform(panel, 684, this.guideHeight - 8);
+            const offset = this.guideHeight / 6;
+            this.goalTitle.node.setPosition(-42, offset, 0);
+            this.goalDetail.node.setPosition(-42, -offset, 0);
+        });
         onLayout(bottom, m => {
             const inset = m.fullH / 2 - this.safeHalf;
             const dh = this.dockHeight;
@@ -2300,18 +2614,18 @@ export class ShopHomeView {
             boards.setPosition(0, dh + this.playHeight / 2 - 2, 0);
             ensureUITransform(boards, m.fullW, this.playHeight + 6);
             this.syncGoalCard();
-            const h = dh + inset + 54;
-            dock.setPosition(0, dh - h / 2, 0);
-            lining.setPosition(0, dh - h / 2 - 8, 0);
-            drawRoundedPanel(dock, m.fullW + 14, h, 54, COLORS.wood, COLORS.binding, 3, false);
-            drawRoundedPanel(lining, m.fullW + 6, h, 52, new Color(255, 239, 213), COLORS.cream, 4, false);
-            tabs.setPosition(0, dh / 2 - 3, 0);
+            dock.setPosition(0, (dh - inset) / 2, 0);
+            drawRoundedPanel(dock, m.fullW + 4, dh + inset + 2, 0, COLORS.cream, null, 0, false);
+            frame.setPosition(0, dh / 2, 0);
+            frame.setScale(1, (dh - 4) / 174, 1);
+            tabs.setPosition(0, dh / 2, 0);
             play.setPosition(0, dh + this.playHeight / 2, 0);
-            const s = this.playHeight / 173;
-            face.setScale(s, s, 1);
-            const width = 544 + 60 * Math.min(1, m.spare / 140);
-            ensureUITransform(face, width / s, 150);
-            ensureUITransform(play, width - 22, 146 * s);
+            const width = 586 + 70 * Math.min(1, m.spare / 140);
+            const scale = width / 800;
+            const height = Math.min(186 * scale, this.playHeight - 9);
+            face.setScale(scale, scale, 1);
+            ensureUITransform(face, 800, height / scale);
+            ensureUITransform(play, width - 16, height);
             if (this.goalCard) {
                 this.goalCard.setPosition(0, dh + this.playHeight + this.guideHeight / 2, 0);
                 ensureUITransform(this.goalCard, 666, this.guideHeight - 8);
@@ -2322,11 +2636,25 @@ export class ShopHomeView {
 
     private buildShopEditor(): void {
         const tools = this.editTools = createUINode('ShopEditor', this.hudLayer);
-        const base = createUINode('Base', tools);
-        const controls = createUINode('Actions', tools);
-        this.editHint = createLabel(controls, '', 26, COLORS.textDark, 0, 60, true, 477);
+        const panel = this.shopDock(tools);
+        const picker = this.dockRow(panel, 49);
+        this.editSample = createUINode('SelectedPiece', picker);
+        this.editSample.setPosition(-148, 0, 0);
+        this.editHint = createLabel(picker, '', 32, COLORS.textDark, 55, 20, true, 292);
+        this.editDetail = createLabel(picker, '', 24, COLORS.textMuted, 55, -24, false, 292);
         for (const step of [-1, 1]) {
-            createCozyButton(controls, step < 0 ? '‹' : '›', 88, 80, COLORS.warmPanel, () => {
+            const arrow = createUINode(step < 0 ? 'Prev' : 'Next', picker);
+            arrow.setPosition(step * 262, 0, 0);
+            createSpriteNode(arrow, HOME_ART + 'pill', 86, 74);
+            const chevron = createUINode('Arrow', arrow).addComponent(Graphics);
+            chevron.strokeColor = COLORS.outline;
+            chevron.lineWidth = 6;
+            chevron.moveTo(-step * 6, 14);
+            chevron.lineTo(step * 8, 0);
+            chevron.lineTo(-step * 6, -14);
+            chevron.stroke();
+            touchTarget(arrow, 90, 80);
+            bindButtonPress(arrow, () => {
                 if (this.shopPress) return;
                 const owned = SaveManager.instance.data.ownedFurniture;
                 const list = FURNITURE_LIST.filter(f => f.zone === 'shop' && owned.includes(f.id));
@@ -2335,19 +2663,20 @@ export class ShopHomeView {
                 const f = list[(current + step + list.length) % list.length];
                 const node = this.mapDecorLayer.getChildByName(f.id);
                 if (node) this.selectShopPiece(f, node);
-            }, step * 287, 60, 38);
+            });
         }
-        this.editUndo = createCozyButton(controls, '撤销', 124, 88, COLORS.warmPanel, () => {
+        const controls = this.dockRow(panel, -54);
+        this.editUndo = createCozyButton(controls, '撤销', 112, 78, COLORS.woodSlot, () => {
             if (!this.shopPress && this.shopEdits.undo(SaveManager.instance.data)) this.applyShopEdit();
-        }, -271, -55, 25).addComponent(UIOpacity);
-        this.editStyle = createCozyButton(controls, '换造型', 152, 88, COLORS.mint, () => {
+        }, -247, 0, 25).addComponent(UIOpacity);
+        this.editStyle = createCozyButton(controls, '选造型', 143, 78, COLORS.cranberry, () => {
             if (this.editTarget && !this.shopPress) this.previewStyle(this.editTarget);
-        }, -120, -55, 25).addComponent(UIOpacity);
-        this.resetPiece = createCozyButton(controls, '单件归位', 158, 88, COLORS.warmPanel, () => {
+        }, -106, 0, 26, COLORS.cream).addComponent(UIOpacity);
+        this.resetPiece = createCozyButton(controls, '单件归位', 148, 78, COLORS.woodSlot, () => {
             if (!this.shopPress && this.editTarget?.draggable &&
                 this.shopEdits.reset(SaveManager.instance.data, this.editTarget.id)) this.applyShopEdit();
-        }, 47, -55, 24).addComponent(UIOpacity);
-        createCozyButton(controls, '恢复推荐布局', 196, 88, COLORS.gold, () => {
+        }, 52, 0, 24).addComponent(UIOpacity);
+        createCozyButton(controls, '恢复推荐', 168, 78, COLORS.woodSlot, () => {
             if (this.shopPress) return;
             const save = SaveManager.instance.data;
             if (!Object.keys(SHOP_SET).some(id => save.furniturePos[id])) {
@@ -2356,7 +2685,7 @@ export class ShopHomeView {
             }
             const panel = this.createModalFrame('恢复推荐布局？', 588, 364);
             createLabel(panel, '仅重置杂货铺里的家具位置', 29, COLORS.textDark, 0, 39, true);
-            createLabel(panel, '保留造型、墙纸和地板，可在本次摆设中撤销', 22, COLORS.textMuted, 0, -13, false, 540);
+            createLabel(panel, '保留造型和墙地，本次摆设可撤销', 22, COLORS.textMuted, 0, -13, false, 540);
             createCozyButton(panel, '取消', 216, 80, COLORS.warmPanel, () => this.dismissModal(), -124, -108);
             createCozyButton(panel, '确认恢复', 216, 80, COLORS.gold, () => {
                 this.closeModals();
@@ -2365,15 +2694,7 @@ export class ShopHomeView {
                     this.applyShopEdit();
                 }
             }, 124, -108);
-        }, 236, -55, 23);
-        onLayout(tools, m => {
-            // Editing always uses the full room, including the space normally reserved for a goal.
-            const edge = this.openingTop - this.openingHeight - this.guideHeight;
-            const height = edge + m.fullH / 2 + 8;
-            base.setPosition(0, edge - height / 2, 0);
-            drawRoundedPanel(base, m.fullW + 8, height, 0, COLORS.cream, COLORS.wood, 5, false);
-            controls.setPosition(0, (edge - this.safeHalf) / 2, 0);
-        });
+        }, 221, 0, 24);
         tools.active = false;
     }
 
@@ -2386,22 +2707,50 @@ export class ShopHomeView {
     private selectShopPiece(f: FurnitureDef, node: Node): void {
         this.editOutline?.destroy();
         this.editTarget = f;
-        const outline = this.editOutline = createUINode('Selection', node);
-        const draw = () => {
-            const { width, height } = node.getComponent(UITransform)!;
-            drawRoundedPanel(outline, width + 8, height + 8, 36, new Color(255, 226, 113, 22),
-                new Color(255, 176, 50), 5, false);
-        };
-        onLayout(outline, draw);
+        this.editOutline = this.furnitureFocus(node);
         this.updateEditTools();
+    }
+
+    private furnitureFocus(node: Node): Node {
+        const outline = createUINode('Selection', node);
+        onLayout(outline, () => {
+            const { width, height } = node.getComponent(UITransform)!;
+            const x = width / 2 + 3;
+            const y = height / 2 + 3;
+            const g = drawRoundedPanel(outline, x * 2, y * 2, 24, new Color(255, 210, 127, 16),
+                new Color(255, 241, 201, 164), 3, false);
+            // Light edging keeps the four corner marks legible against both pale and dark wood.
+            for (const outer of [true, false]) {
+                g.strokeColor = outer ? COLORS.cream : new Color(201, 98, 44);
+                g.lineWidth = outer ? 11 : 6;
+                for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+                    g.moveTo(sx * (x - 36), sy * y);
+                    g.quadraticCurveTo(sx * x, sy * y, sx * x, sy * (y - 36));
+                    g.stroke();
+                }
+            }
+        });
+        return outline;
     }
 
     private updateEditTools(): void {
         const f = this.editTarget;
         const style = f && (f.styles[SaveManager.instance.data.furnitureStyleIndex[f.id]] || f.styles[0]);
-        this.editHint.string = f ? f.name + '  ·  ' + style!.name + (f.draggable ? '' : '（固定）') : '选中家具，拖动摆放';
+        const texture = style?.texture || HOME_ART + 'cat';
+        if (this.editSampleTexture !== texture) {
+            const button = this.editStyle.node;
+            drawButtonFace(button, 143, 78, f ? COLORS.cranberry : COLORS.woodSlot, false);
+            button.getComponentInChildren(Label)!.color = f ? COLORS.cream : COLORS.textDark;
+            touchTarget(button, 143, 78);
+            this.editSample.destroyAllChildren();
+            this.editSampleTexture = texture;
+            const scale = f ? Math.min(105 / f.width, 80 / f.height) : 1;
+            createSpriteNode(this.editSample, texture, f ? f.width * scale : 86, f ? f.height * scale : 68);
+        }
+        this.editHint.string = f ? f.name : '选一件家具';
+        this.editDetail.string = f && style ? style.name + (f.draggable ? ' · 可拖动' : ' · 位置固定') : '轻点家具或用箭头切换';
         this.editUndo.opacity = this.shopEdits.canUndo ? 255 : 120;
-        this.editStyle.opacity = f ? 255 : 120;
+        this.editStyle.opacity = f ? 255 : 135;
         this.resetPiece.opacity = f?.draggable && SaveManager.instance.data.furniturePos[f.id] ? 255 : 120;
     }
 
@@ -2418,9 +2767,12 @@ export class ShopHomeView {
         this.shopEdits = edits;
         const shop = this.activeZone === 'shop';
         this.editTools.active = on && shop;
+        this.setPlayEmphasis(on && !shop);
         this.bottomHud.active = !this.editTools.active;
         fadeIn(this.editTools.active ? this.editTools : this.bottomHud);
-        this.editTitle.string = shop ? '杂货铺  ·  自由摆设' : '拖动家具移位 · 点家具换造型';
+        const zone = MANOR_ZONES.find(z => z.id === this.activeZone)!;
+        this.editTitle.string = `${zone.name} · 自由摆设`;
+        this.editInstruction.string = shop ? '轻点选中，拖动摆放' : '拖动移位，轻点换造型';
         this.updateEditTools();
         if (this.editBanner) this.editBanner.active = on;
         if (this.row2Group) this.row2Group.active = !on;
@@ -2432,8 +2784,9 @@ export class ShopHomeView {
         const z = MANOR_ZONES.find(x => x.id === this.activeZone) || MANOR_ZONES[0];
         this.syncGoalCard();
         this.overviewFocus?.setPosition(z.centerX, z.centerY, 0);
+        if (this.overviewName) this.overviewName.string = z.name;
         if (this.zoneLocLabel) {
-            this.zoneLocLabel.string = `${z.name} ▾`;
+            this.zoneLocLabel.string = z.name;
         }
     }
 
@@ -2463,7 +2816,12 @@ export class ShopHomeView {
 
     public refreshCurrency(): void {
         const save = SaveManager.instance.data;
-        if (this.fishLabel) this.fishLabel.string = `${save.fish}`;
+        if (this.fishLabel) {
+            this.fishLabel.string = String(save.fish);
+            this.buildMarkers.forEach(({ price }, f) => {
+                price.color = save.fish >= f.cost ? COLORS.leafInk : COLORS.textMuted;
+            });
+        }
         if (this.gemLabel) this.gemLabel.string = `${save.gems}`;
         if (this.streakLabel) this.streakLabel.string = `${save.winStreak} 连胜`;
 
@@ -2475,12 +2833,19 @@ export class ShopHomeView {
         if (this.activityBadgeNode) this.activityBadgeNode.active = this.rewardTabs().length > 0;
         if (this.funBadgeNode && this.funBadgeLabel) {
             const ready = SaveManager.instance.getReadyGardenCount();
-            this.funBadgeNode.active = !!(ready || this.spins);
-            this.funBadgeLabel.string = ready && this.spins ? '扭·收' : ready ? '可收' : '可扭';
+            const spin = this.spins > 0;
+            this.funBadgeNode.active = ready > 0 || spin;
+            this.gardenIcon.setPosition(this.funBadgeNode.active ? -28 : 0, 19, 0);
+            const message = ready && spin ? '可扭\n可收' : ready ? '可收' : '可扭';
+            if (message !== this.funBadgeLabel.string) {
+                drawRoundedPanel(this.funBadgeNode, 58, ready && spin ? 60 : 34, 15, COLORS.cranberry, COLORS.cream, 3, false);
+                this.funBadgeLabel.string = message;
+            }
         }
         if (this.decorBadgeNode && this.decorBadgeLabel) {
             const { count } = renovationOptions(save);
             this.decorBadgeNode.active = count > 0;
+            this.decorIcon?.setPosition(count > 0 ? -53 : 0, 20, 0);
             this.decorBadgeLabel.string = `${count}件可选`;
         }
 
@@ -2552,22 +2917,7 @@ export class ShopHomeView {
         createSpriteNode(panel, icon || 'textures/a2/bow', 82, 82, -w / 2 + 56, y);
         createLabel(panel, title, 36, COLORS.textDark, 0, y + 1, true, w - 258);
 
-        const close = createUINode('Close', panel);
-        close.setPosition(w / 2 - 64, y, 0);
-        const g = drawRoundedPanel(close, 68, 68, 32, new Color(210, 93, 75), COLORS.binding, 3);
-        g.lineWidth = 3;
-        g.strokeColor = new Color(255, 192, 153);
-        g.circle(0, 1, 29);
-        g.stroke();
-        g.lineWidth = 7;
-        g.strokeColor = COLORS.cream;
-        for (const sign of [-1, 1]) {
-            g.moveTo(-10, sign * 10);
-            g.lineTo(10, -sign * 10);
-            g.stroke();
-        }
-        touchTarget(close, 96, 96);
-        bindButtonPress(close, () => this.dismissModal());
+        this.closeButton(panel, w / 2 - 64, y, () => this.dismissModal());
         panel.setScale(0.94, 0.94, 1);
         tween(panel).to(0.18, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
         const body = createUINode('PageContent', panel);
@@ -2616,95 +2966,71 @@ export class ShopHomeView {
             this.openRugPicker(f);
             return;
         }
-        const panel = this.createModalFrame(`建造 · ${f.name}`, 600, 690, 'textures/asmr/build_hammer');
+        const panel = this.createModalFrame(`建造 · ${f.name}`, 656, 1110, 'textures/asmr/build_hammer');
         const save = SaveManager.instance.data;
+        const attractCat = CATS.find(c => c.id === f.attractCatId);
         let chosenStyleIdx = 0;
 
-        // Live preview card showing genuinely DIFFERENT furniture silhouettes!
-        const prevBg = createUINode('PrevBg', panel);
-        prevBg.setPosition(0, 132, 0);
-        drawRoundedPanel(prevBg, 300, 210, 26, COLORS.warmPanel, COLORS.woodDark, 3, false);
-        if (f.id === 'furn_rug' && SaveManager.instance.needsFirstRug) {
-            createSpriteNode(prevBg, 'textures/a2/plank', 298, 208);
-            createSpriteNode(panel, 'textures/cats/cat_ragdoll', 126, 126, 189, 91);
-            createSpriteNode(panel, 'textures/a2/glint', 44, 44, 230, 154);
-        } else if (f.draggable) {
-            const shelf = createUINode('PreviewLedge', prevBg);
-            const halfHeight = Math.min(266 / f.width, 175 / f.height) * f.height / 2;
-            shelf.setPosition(0, -halfHeight, 0);
-            drawRoundedPanel(shelf, 258, 16, 8, COLORS.wood, COLORS.woodDark, 2, true);
+        // Use the room's painted floor as a stage, keeping the furniture silhouette clear.
+        const stage = createUINode('FurnitureStage', panel);
+        stage.setPosition(0, 239, 0);
+        drawModalTray(stage, 390);
+        const scene = createUINode('RoomWindow', stage);
+        ensureUITransform(scene, 542, 330);
+        scene.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
+        const room = f.zone === 'shop' ? HOME_ART + 'room' : ROOM_ART[f.zone]?.texture;
+        if (room) createSpriteNode(scene, room, 542, 697, 0, f.draggable ? 101 : -40);
+        const x = attractCat ? -99 : 0;
+        const scale = Math.min((attractCat ? 302 : 424) / f.width, 248 / f.height);
+        const w = f.width * scale;
+        const h = f.height * scale;
+        const y = f.draggable ? h / 2 - 112 : 160 - h / 2;
+        if (f.draggable) {
+            const shadow = createUINode('Shadow', scene).addComponent(Graphics);
+            shadow.fillColor = new Color(92, 49, 22, 44);
+            shadow.ellipse(x, -108, w * 0.48, 12);
+            shadow.fill();
         }
-        const preview = createUINode('StylePreview', prevBg);
-        const previewSp = preview.addComponent(Sprite);
-        previewSp.sizeMode = Sprite.SizeMode.CUSTOM;
-        const previewScale = Math.min(266 / f.width, 175 / f.height);
-        ensureUITransform(preview, f.width * previewScale, f.height * previewScale);
-        const showStyle = (index: number) => {
-            AssetManager.loadSpriteFrame(f.styles[index].texture, sf => {
-                if (sf && previewSp.isValid && chosenStyleIdx === index) previewSp.spriteFrame = sf;
-            });
-        };
-        showStyle(0);
-
-        const styleDescLbl = createLabel(panel, `${f.styles[0].name}：${f.styles[0].desc}`, 20, COLORS.textDark, 0, -4, true, 540);
-        const attractCat = f.attractCatId ? CATS.find(c => c.id === f.attractCatId) : null;
+        const preview = createUINode('StylePreview', scene);
+        preview.setPosition(x, y, 0);
+        const samples = f.styles.map(style => createSpriteNode(preview, style.texture, w, h));
+        if (attractCat) {
+            createSpriteNode(scene, 'textures/furniture/furn_rug_s0', 197, 75, 151, -99);
+            createSpriteNode(scene, attractCat.texture, 158, 158, 151, -19);
+        }
         const owned = save.ownedFurniture.length;
         const milestone = renovationMilestone(owned);
         const benefit = milestone?.remaining === 1 ? `建好即可开启${milestone.target}`
             : `建好后 · ${progressHint(owned + 1)}`;
-        createLabel(
-            panel,
-            attractCat && save.unlockedCats.includes(attractCat.id)
-                ? `${attractCat.name} · ${attractCat.breed} 已入住庄园`
-                : attractCat ? `建好后，${attractCat.name} · ${attractCat.breed} 将入住庄园` : benefit,
-            19,
-            new Color(206, 98, 52, 255),
-            0,
-            -44,
-            true,
-            540
-        );
+        const welcome = attractCat && (save.unlockedCats.includes(attractCat.id)
+            ? `${attractCat.breed}「${attractCat.name}」已入住`
+            : `${attractCat.breed}「${attractCat.name}」将入住`);
+        createLabel(panel, welcome || benefit, 27, COLORS.leafInk, 0, -3, true, 560);
 
-        // 3 distinct architectural style selector buttons
-        const styleBtns: Node[] = [];
-        const updateStyleHighlights = () => {
-            styleBtns.forEach((b, i) => {
-                drawRoundedPanel(b, 168, 56, 26, i === chosenStyleIdx ? COLORS.pink : COLORS.warmPanel, COLORS.outline, 4, true);
-                const l = b.getComponentInChildren(Label);
-                if (l) l.string = styleTitle(i);
-            });
-        };
-
-        const styleTitle = (idx: number) => (idx === chosenStyleIdx ? '✓ ' : '') + f.styles[idx].name;
-        f.styles.forEach((st, idx) => {
-            const sx = -180 + idx * 180;
-            const sb = createCozyButton(panel, styleTitle(idx), 168, 56, idx === 0 ? COLORS.pink : COLORS.warmPanel, () => {
-                chosenStyleIdx = idx;
-                styleDescLbl.string = `${st.name}：${st.desc}`;
-                showStyle(idx);
-                tween(preview).to(0.08, { scale: new Vec3(1.12, 1.12, 1) }).to(0.12, { scale: new Vec3(1, 1, 1) }).start();
-                updateStyleHighlights();
-            }, sx, -112, 20, COLORS.textDark);
-            styleBtns.push(sb);
+        const choices = createUINode('BuildStyles', panel);
+        choices.setPosition(0, -130, 0);
+        const desc = createLabel(panel, '', 24, COLORS.textMuted, 0, -249, false, 548);
+        this.furnitureSamples(choices, f, 0, index => {
+            samples.forEach((node, i) => node.active = i === index);
+            desc.string = f.styles[index].desc;
+            if (chosenStyleIdx === index) return;
+            chosenStyleIdx = index;
+            Tween.stopAllByTarget(preview);
+            preview.setScale(0.96, 0.96, 1);
+            tween(preview).to(0.16, { scale: new Vec3(1, 1, 1) }, { easing: 'quadOut' }).start();
         });
 
         const canAfford = save.fish >= f.cost;
-        const balance = canAfford ? `建好后还剩 ${save.fish - f.cost} 鱼干` : `已有 ${save.fish} / ${f.cost} 鱼干`;
         const gift = LEVELS.find(l => l.asmr?.rewardFurnitureId === f.id);
         const note = attractCat ? benefit : gift ? `第 ${gift.id} 关也可免费获得` : '';
-        createLabel(panel, note ? note + ' · ' + balance : balance, 21, COLORS.textMuted, 0, -166, true, 536);
-        createCozyButton(
-            panel,
-            canAfford ? `开始建造 · 消耗 ${f.cost} 鱼干` : `还差 ${f.cost - save.fish} 鱼干 · 去闯关`,
-            480,
-            78,
-            canAfford ? COLORS.pink : COLORS.gold,
-            () => this.confirmConstruction(f, chosenStyleIdx),
-            0,
-            -232,
-            23,
-            canAfford ? COLORS.white : COLORS.textDark
-        );
+        if (note) createLabel(panel, note, 24, COLORS.textMuted, 0, -321, false, 560);
+        const balance = canAfford ? `建造后剩余 ${save.fish - f.cost}` : `已有 ${save.fish} / ${f.cost}`;
+        const purse = createSpriteNode(panel, HOME_ART + 'mission', 364, 70, 0, note ? -379 : -353);
+        createSpriteNode(purse, HOME_ART + 'fish', 48, 38, -129, 0);
+        createLabel(purse, balance, 26, COLORS.textDark, 25, 1, true, 246);
+        createCozyButton(panel, canAfford ? `建造 · ${f.cost} 鱼干` : `还差 ${f.cost - save.fish} 鱼干 · 去闯关`,
+            484, 88, canAfford ? COLORS.cranberry : COLORS.gold,
+            () => this.confirmConstruction(f, chosenStyleIdx), 0, -471, 29, canAfford ? COLORS.cream : COLORS.textDark);
     }
 
     private confirmConstruction(f: FurnitureDef, style: number): void {
@@ -2722,15 +3048,16 @@ export class ShopHomeView {
     }
 
     private openRugPicker(rug: FurnitureDef): void {
-        const panel = this.createModalFrame('给云朵挑块地毯', 636, 810);
+        const panel = this.createModalFrame('给云朵挑块地毯', 654, 998);
         const fish = SaveManager.instance.data.fish;
-        const ink = new Color(91, 49, 26);
-        const accent = new Color(199, 69, 49);
-        const floor = createSpriteNode(panel, HOME_ART + 'boards', 574, 183, 0, 103);
-        const previews = rug.styles.map(style => createSpriteNode(floor, style.texture, 452, 170, 0, -1));
-        createSpriteNode(panel, HOME_ART + 'cloudSit', 197, 208, 0, 218);
+        const stage = createUINode('RugPreview', panel);
+        stage.setPosition(0, 212, 0);
+        drawModalTray(stage, 334);
+        const floor = createSpriteNode(stage, HOME_ART + 'boards', 534, 142, 0, -61);
+        const previews = rug.styles.map(style => createSpriteNode(floor, style.texture, 366, 138));
+        createSpriteNode(stage, HOME_ART + 'cloudSit', 178, 188, 0, 38);
         for (const side of [-1, 1]) {
-            createSpriteNode(panel, 'textures/a2/glint', 55, 55, side * 142, 229 + side * 21);
+            createSpriteNode(stage, 'textures/a2/glint', 55, 55, side * 142, 56 + side * 21);
         }
         // Load both residents while the player chooses a style.
         for (const name of ['shopHome/orangeSit', 'shopHome/orangeHi', 'shopHome/cloudHi',
@@ -2739,29 +3066,14 @@ export class ShopHomeView {
         }
 
         let selected = 0;
-        const choices = rug.styles.map((style, i) => {
-            const card = createUINode('RugChoice', panel);
-            card.setPosition((i - 1) * 193, -88, 0);
-            ensureUITransform(card, 176, 144);
-            createSpriteNode(card, style.texture, 154, 58, 0, 20);
-            const title = createLabel(card, style.name, 23, ink, 0, -35, true, 165);
-            bindButtonPress(card, () => choose(i));
-            return { card, title };
-        });
-        const choose = (index: number) => {
+        const choices = createUINode('RugStyles', panel);
+        choices.setPosition(0, -68, 0);
+        this.furnitureSamples(choices, rug, 0, index => {
             selected = index;
-            choices.forEach(({ card, title }, i) => {
-                const active = i === index;
-                previews[i].active = active;
-                drawRoundedPanel(card, 176, 144, 22, active ? new Color(255, 231, 199) : COLORS.warmPanel,
-                    active ? accent : COLORS.binding, active ? 5 : 2, false);
-                title.color = active ? accent : ink;
-                title.string = (active ? '✓ ' : '') + rug.styles[i].name;
-            });
-        };
-        choose(0);
-        createLabel(panel, '铺好猫爪地毯，云朵就会住进来啦！', 25, ink, 0, -207, true, 540);
-        const button = createSpriteNode(panel, HOME_ART + 'play', 505, 126, 0, -308);
+            previews.forEach((node, i) => node.active = i === index);
+        });
+        createLabel(panel, '铺好地毯，云朵就来住啦！', 28, COLORS.leafInk, 0, -212, true, 540);
+        const button = createSpriteNode(panel, HOME_ART + 'play', 526, 130, 0, -348);
         createLabel(button, fish >= rug.cost ? '铺好地毯' : '去闯关', 39, COLORS.cream, 16, 17, true);
         const cost = fish >= rug.cost ? `花 ${rug.cost} 鱼干 · 还剩 ${fish - rug.cost}` : `还差 ${rug.cost - fish} 鱼干`;
         createLabel(button, cost, 24, COLORS.cream, 16, -24, true);
@@ -2769,75 +3081,115 @@ export class ShopHomeView {
     }
 
     // ==================== 1B. v7 MINIMALIST HUBS (12-ZONE PICKER, SETTINGS, ACTIVITY, FUN) ====================
+    private manorProgress(panel: Node, icon: string, title: string, detail: string, fraction: number, y = 354): void {
+        const tray = createUINode('ManorProgress', panel);
+        tray.setPosition(0, y, 0);
+        drawModalTray(tray, 198);
+        createSpriteNode(tray, icon, 120, 120, -202, 0);
+        createLabel(tray, title, 32, COLORS.textDark, 66, 43, true, 386);
+        createLabel(tray, detail, 24, COLORS.textMuted, 66, -7, false, 390);
+        const bar = createUINode('Progress', tray);
+        bar.setPosition(66, -50, 0);
+        const g = drawRoundedPanel(bar, 368, 15, 7, COLORS.woodSlot, COLORS.wood, 2, false);
+        if (fraction > 0) {
+            const width = 368 * fraction;
+            g.fillColor = new Color(99, 159, 123);
+            g.roundRect(-184, -7.5, width, 15, Math.min(7, width / 2));
+            g.fill();
+        }
+    }
+
     private openZonePickerModal(): void {
-        const panel = this.createModalFrame('庄园导览', 654, 940, HOME_ART + 'map');
-        const save = SaveManager.instance.data;
+        const panel = this.createModalFrame('庄园导览', 654, 1140, HOME_ART + 'map');
+        const manager = SaveManager.instance;
+        const owned = manager.data.ownedFurniture.length;
+        const openCount = manager.getUnlockedZoneCount();
+        const count = MANOR_ZONES.length;
+        const detail = owned >= FURNITURE_LIST.length ? `${owned} 件家具已集齐`
+            : `家具 ${owned}/${FURNITURE_LIST.length} · ${progressHint(owned)}`;
+        this.manorProgress(panel, HOME_ART + 'cloudHi', `已开放 ${openCount} / ${count} 区`, detail, openCount / count);
 
-        createLabel(panel, `已有 ${save.ownedFurniture.length} 件家具 · ${progressHint(save.ownedFurniture.length)}`,
-            22, COLORS.textMuted, 0, 356, false, 580);
-
-        // Clean 3 cols x 4 rows grid for all 12 rooms!
         MANOR_ZONES.forEach((z, idx) => {
-            const col = idx % 3;
-            const row = Math.floor(idx / 3);
-            const cx = -196 + col * 196;
-            const cy = 248 - row * 142;
+            const cx = (idx % 3 - 1) * 202;
+            const cy = 155 - Math.floor(idx / 3) * 160;
             const open = this.isZoneUnlocked(z.id);
             const active = this.activeZone === z.id;
-
-            const card = this.paperCard(panel, `ZonePick_${z.id}`, cx, cy, 184, 126,
+            const card = this.paperCard(panel, `ZonePick_${z.id}`, cx, cy, 186, 142,
                 active ? 'selected' : open ? 'plain' : 'muted');
-            createSpriteNode(card, open ? z.icon : 'textures/a2/lock', 43, 43, -64, 26);
-            createLabel(card, z.name, 23, COLORS.textDark, 20, 26, true, 130);
-            touchTarget(card, 184, 126);
-            const status = active && open ? '当前位置' : open ? '已开放 · 前往' : `${save.ownedFurniture.length}/${z.unlockFurnitureCount} 件解锁`;
-            createLabel(card, status, 20, open ? COLORS.leafInk : COLORS.binding, 0, -22, true, 168);
-
+            if (open) {
+                createSpriteNode(card, z.icon, 74, 74, active ? -21 : 0, 22);
+                createLabel(card, z.name, 26, active ? COLORS.leafInk : COLORS.textDark, 0, -38, true, 166);
+                if (active) createLabel(card, '当前', 22, COLORS.leafInk, 51, 31, true, 55);
+            } else {
+                createSpriteNode(card, 'textures/a2/lock', 34, 34, -60, 24);
+                createLabel(card, z.name, 25, COLORS.textMuted, 20, 24, true, 126);
+                createLabel(card, `差 ${z.unlockFurnitureCount - owned} 件家具`, 22, COLORS.textMuted, 0, -26, false, 170);
+            }
+            touchTarget(card, 186, 142);
             bindButtonPress(card, () => {
                 this.dismissModal();
                 this.focusZone(z.id, true);
             });
         });
 
-        createCozyButton(panel, '查看庄园全景', 440, 66, COLORS.mint, () => {
+        createCozyButton(panel, '查看庄园全景', 448, 78, COLORS.mint, () => {
             this.dismissModal();
             this.setMapZoom(this.MIN_ZOOM, true, 0, 0);
-        }, 0, -356, 22);
+        }, 0, -478, 28);
     }
 
     private openSettingsToolsModal(): void {
-        const panel = this.createModalFrame('设置', 610, 790, HOME_ART + 'gear');
+        const panel = this.createModalFrame('设置', 654, 946, HOME_ART + 'gear');
         const save = SaveManager.instance.data;
-        const option = (index: number, art: string, title: string, desc: string, action: string, run: () => void) => {
-            const row = this.paperCard(panel, title, 0, 216 - index * 142, 556, 122);
-            createSpriteNode(row, art, 84, index === 2 ? 60 : 84, -216, 0);
-            createLabel(row, title, 26, COLORS.textDark, -31, 22, true, 278);
-            createLabel(row, desc, 23, COLORS.textDark, -31, -21, false, 278);
+        // The entire row owns the press, including its painted action label.
+        const option = (row: Node, title: string, desc: string, action: string, fill: Color, run: () => void) => {
+            createLabel(row, title, 29, COLORS.textDark, -21, 24, true, 241).horizontalAlign = Label.HorizontalAlign.LEFT;
+            createLabel(row, desc, 23, COLORS.textMuted, -21, -24, false, 241).horizontalAlign = Label.HorizontalAlign.LEFT;
             const tag = createUINode('Action', row);
-            tag.setPosition(186, 0, 0);
-            drawRoundedPanel(tag, 146, 56, 24, index === 2 ? COLORS.gold : COLORS.mint, null, 0, false);
-            createLabel(tag, action, 22, COLORS.textDark, 0, 0, true, 134);
-            touchTarget(row, 556, 122);
+            tag.setPosition(185, 0, 0);
+            drawButtonFace(tag, 154, 72, fill, false);
+            createLabel(tag, action, 25, COLORS.textDark, 0, 2, true, 142);
             bindButtonPress(row, run);
         };
-        option(0, 'textures/a5/goods_bell', '背景音乐', save.asmrPureMode ? '只听拟音' : '背景音乐已开启',
-            save.asmrPureMode ? '开启音乐' : '只听拟音', () => {
+
+        const sound = createUINode('SoundMode', panel);
+        sound.setPosition(0, 256, 0);
+        drawModalTray(sound, 198);
+        touchTarget(sound, 604, 198);
+        createSpriteNode(sound, HOME_ART + (save.asmrPureMode ? 'blueNap' : 'cloudHi'),
+            110, save.asmrPureMode ? 68 : 116, -206, -3);
+        if (!save.asmrPureMode && save.bgmEnabled) createSpriteNode(sound, 'textures/a6/music/clef', 51, 51, -164, 40);
+        const normal = save.bgmEnabled ? (save.sfxEnabled ? '音乐与拟音' : '仅音乐')
+            : save.sfxEnabled ? '环境音与拟音' : '静音';
+        const quiet = save.sfxEnabled ? '只听拟音' : '静音';
+        const action = save.asmrPureMode ? (save.bgmEnabled ? '恢复音乐' : '恢复环境音') : quiet;
+        option(sound, '声音模式', save.asmrPureMode ? quiet : normal,
+            save.bgmEnabled || save.sfxEnabled ? action : '已静音', COLORS.mint, () => {
                 save.asmrPureMode = !save.asmrPureMode;
                 SaveManager.instance.save();
                 AudioManager.instance.refreshBgm();
                 this.openSettingsToolsModal();
             });
-        option(1, 'textures/walldecor/wall_frame', '拍立得', '隐藏界面，拍张庄园照', '去拍照', () => this.enterPolaroidMode());
-        option(2, HOME_ART + 'fish', '庄园补贴', '看广告领取 45 小鱼干', '看广告', () => {
+
+        const tool = (title: string, art: string, y: number) => {
+            const row = this.paperCard(panel, title, 0, y, 592, 146);
+            createSpriteNode(row, art, 91, 91, -212, 0);
+            touchTarget(row, 592, 146);
+            return row;
+        };
+        option(tool('Photo', 'textures/walldecor/wall_frame', 57), '庄园拍立得', '隐藏菜单，拖动取景',
+            '去拍照', COLORS.woodSlot, () => this.enterPolaroidMode());
+        option(tool('Subsidy', 'textures/a5/goods_fish_bag', -109), '庄园补贴', '可领 45 鱼干', '看广告', COLORS.gold, () => {
             this.closeModals();
-            this.cbs.onWatchAd('领取【45 小鱼干】庄园补贴', () => {
+            this.cbs.onWatchAd('庄园补贴 · 45 鱼干', () => {
                 SaveManager.instance.addFish(45);
                 this.refreshCurrency();
-                spawnFloatText(this.fxLayer, '+45 小鱼干到账啦！', 0, 410, COLORS.textDark, 24);
+                spawnFloatText(this.fxLayer, '鱼干 +45', 0, 410, COLORS.textDark, 24);
             });
         });
-        option(3, 'textures/a5/goods_book', '玩法指南', '营业、装修和猫咪心愿', '翻一翻', () => this.openHowToPlayModal());
-        createLabel(panel, '双指捏合，缩放庄园', 21, COLORS.textMuted, 0, -330, false, 546);
+        option(tool('Guide', 'textures/a5/goods_book', -275), '玩法指南', '闯关、装扮与心愿',
+            '翻一翻', COLORS.woodSlot, () => this.openHowToPlayModal());
+        createLabel(panel, '双指捏合可缩放庄园', 23, COLORS.textMuted, 0, -408, false, 546);
     }
 
     private openActivityHubModal(tab: 'checkin' | 'challenge' | 'tasks' | 'chests' = 'checkin'): void {
@@ -2850,12 +3202,14 @@ export class ShopHomeView {
         }
     }
 
-    private funTabs(panel: Node, garden: boolean): void {
+    private funPanel(garden: boolean): Node {
+        const panel = this.createModalFrame('扭蛋花园', 654, 1160, HOME_ART + 'garden');
         const ripe = SaveManager.instance.getReadyGardenCount();
-        this.paperTab(panel, this.spins ? `扭蛋 · 可扭 ${this.spins} 次` : '星愿扭蛋', 0, 2, 424, !garden,
-            () => { if (garden) this.openStarGachaModal(); }, this.spins > 0);
-        this.paperTab(panel, ripe ? `花圃 · 可收 ${ripe} 盆` : '魔法花圃', 1, 2, 424, garden,
-            () => { if (!garden) this.openMagicGardenModal(); }, ripe > 0);
+        this.paperTab(panel, garden && this.spins ? `星愿扭蛋 · ${this.spins} 次` : '星愿扭蛋', 0, 2, 434, !garden,
+            () => this.openStarGachaModal(), garden && this.spins > 0);
+        this.paperTab(panel, !garden && ripe ? `魔法花园 · 可收 ${ripe} 盆` : '魔法花园', 1, 2, 434, garden,
+            () => this.openMagicGardenModal(), !garden && ripe > 0);
+        return panel;
     }
 
     private openFunHubModal(tab: 'gacha' | 'garden' = 'gacha'): void {
@@ -2871,7 +3225,16 @@ export class ShopHomeView {
         const labels = ['签到', '挑战', '任务', '宝箱'];
         (['checkin', 'challenge', 'tasks', 'chests'] as const).forEach((id, i) =>
             this.paperTab(panel, labels[i], i, labels.length, 404, id === active,
-                () => this.openActivityHubModal(id), ready.includes(id)));
+                () => this.openActivityHubModal(id), id !== active && ready.includes(id)));
+    }
+
+    private catalogTab(panel: Node, label: string, i: number, count: number, y: number, active: boolean,
+        select: () => void, ready = false): void {
+        const pitch = 600 / count;
+        const tab = createCozyButton(panel, label, pitch - 10, 62, active ? COLORS.cranberry : COLORS.cream,
+            () => { if (!active) select(); }, (i - (count - 1) / 2) * pitch, y, 25,
+            active ? COLORS.cream : COLORS.textMuted, true);
+        if (ready) this.markReady(tab, pitch / 2 - 13, 24);
     }
 
     private zoneTabs(panel: Node, selected: ManorZoneId, top: number, select: (id: ManorZoneId) => void, catalog = false): void {
@@ -2886,76 +3249,127 @@ export class ShopHomeView {
             createLabel(tab, zone.name, 24, open || active ? COLORS.textDark : COLORS.textMuted,
                 open ? 0 : 15, 0, true, open ? 126 : 98);
             touchTarget(tab, 142, 64);
-            bindButtonPress(tab, () => { if (!active) select(zone.id); });
+            bindButtonPress(tab, () => select(zone.id));
             if (catalog && FURNITURE_LIST.some(f => f.zone === zone.id && this.canBuild(f))) this.markReady(tab, 62, 28);
+        });
+    }
+
+    private roomSelector(panel: Node, zoneTab: ManorZoneId, y: number, catalog: boolean,
+        select: (id: ManorZoneId) => void): void {
+        const zDef = MANOR_ZONES.find(z => z.id === zoneTab)!;
+        const room = createUINode('RoomSelector', panel);
+        room.setPosition(-154, y, 0);
+        drawRoundedPanel(room, 292, 74, 24, COLORS.woodSlot, COLORS.seam, 2, false);
+        createSpriteNode(room, zDef.icon, 54, 54, -103, 0);
+        createLabel(room, zDef.name, 29, COLORS.textDark, 6, 0, true, 158);
+        const arrow = createLabel(room, '▾', 34, COLORS.textMuted, 107, 0);
+        if (catalog && FURNITURE_LIST.some(f => f.zone !== zoneTab && this.canBuild(f))) this.markReady(room, 135, 29);
+        touchTarget(room, 292, 74);
+
+        let choices: Node | undefined;
+        bindButtonPress(room, () => {
+            if (choices) {
+                choices.active = !choices.active;
+                arrow.string = choices.active ? '▴' : '▾';
+                return;
+            }
+            arrow.string = '▴';
+            choices = createUINode('RoomChoices', panel);
+            const shade = createUINode('Dismiss', choices);
+            const top = y - 58;
+            const bottom = -panel.getComponent(UITransform)!.height / 2 + 20;
+            shade.setPosition(0, (top + bottom) / 2, 0);
+            drawRoundedPanel(shade, 620, top - bottom, 24, new Color(69, 42, 24, 110), null, 0, false);
+            shade.addComponent(BlockInputEvents);
+            const dismiss = () => {
+                if (choices) choices.active = false;
+                arrow.string = '▾';
+            };
+            shade.on(Node.EventType.TOUCH_END, dismiss);
+            const menu = createUINode('Rooms', choices);
+            menu.setPosition(0, y - 210, 0);
+            drawPaperPanel(menu, 622, 302, 24);
+            menu.addComponent(BlockInputEvents);
+            this.zoneTabs(menu, zoneTab, 88, id => {
+                dismiss();
+                if (catalog || id !== zoneTab) select(id);
+            }, catalog);
         });
     }
 
     private openFurnitureModal(zoneTab: ManorZoneId = 'shop'): void {
         const panel = this.createModalFrame('装扮庄园', 664, 1220, HOME_ART + 'chair');
         const save = SaveManager.instance.data;
-        this.paperTab(panel, '家具建造', 0, 4, 462, true, () => {});
-        this.paperTab(panel, '自由摆设', 1, 4, 462, false, () => {
+        this.catalogTab(panel, '家具建造', 0, 4, 462, true, () => {});
+        this.catalogTab(panel, '自由摆设', 1, 4, 462, false, () => {
             this.closeModals();
             if (this.isZoneUnlocked(zoneTab)) this.focusZone(zoneTab, false);
             this.setDecorEditMode(true);
         });
-        this.paperTab(panel, '墙地硬装', 2, 4, 462, false, () => this.openWardrobeThemeModal('finish', 0, zoneTab));
-        this.paperTab(panel, '氛围滤镜', 3, 4, 462, false, () => this.openWardrobeThemeModal('themes', 0, zoneTab));
-        this.zoneTabs(panel, zoneTab, 368, id => this.openFurnitureModal(id), true);
+        this.catalogTab(panel, '墙地硬装', 2, 4, 462, false, () => this.openWardrobeThemeModal('finish', 0, zoneTab));
+        this.catalogTab(panel, '氛围滤镜', 3, 4, 462, false, () => this.openWardrobeThemeModal('themes', 0, zoneTab));
 
         const zDef = MANOR_ZONES.find(z => z.id === zoneTab)!;
         const zoneOpen = this.isZoneUnlocked(zoneTab);
         const items = FURNITURE_LIST.filter(f => f.zone === zoneTab);
+        const built = items.filter(f => save.ownedFurniture.includes(f.id)).length;
+        this.roomSelector(panel, zoneTab, 362, true, id => this.openFurnitureModal(id));
+        const progress = createSpriteNode(panel, HOME_ART + 'mission', 266, 74, 164, 362);
+        createLabel(progress, `已建 ${built} / ${items.length} 件`, 26,
+            built === items.length ? COLORS.leafInk : COLORS.textDark, 0, 1, true, 214);
 
+        let gridTop = 296;
+        const { piece, count } = renovationOptions(save, zoneTab);
+        const missing = zDef.unlockFurnitureCount - save.ownedFurniture.length;
         if (!zoneOpen) {
-            createLabel(
-                panel,
-                `${zDef.name} · 任选家具再添 ${zDef.unlockFurnitureCount - save.ownedFurniture.length} 件开放`,
-                24,
-                new Color(214, 96, 56, 255),
-                0,
-                97,
-                true,
-                600
-            );
-        } else {
-            const { piece, count } = renovationOptions(save, zoneTab);
+            const locked = createUINode('RoomLocked', panel);
+            locked.setPosition(0, 245, 0);
+            drawModalTray(locked, 106);
+            createSpriteNode(locked, 'textures/a2/lock', 44, 48, -218, 0);
+            createLabel(locked, `再添 ${missing} 件家具，开放${zDef.name}`, 26, COLORS.textDark, 32, 0, true, 436);
+            gridTop = 172;
+        } else if (piece) {
             const pendingCat = zoneTab === 'shop' && !this.nextPiece('shop') ? this.shopGoal() : undefined;
-            if (piece && pendingCat) {
-                createCozyButton(panel, pendingCat.title + ' · ' + pendingCat.detail + '  ›',
-                    600, 66, COLORS.woodSlot, pendingCat.run, 0, 97, 22);
-            } else if (piece) {
-                const goal = this.buildGoal(piece, zoneTab);
-                const cost = count ? `${piece.cost} 鱼干` : `还差 ${piece.cost - save.fish} 鱼干`;
-                const title = `${goal.title} · ${cost}  ›`;
-                createCozyButton(panel, title, 600, 56, COLORS.woodSlot, goal.run, 0, 115, 23);
-                const status = count ? `${count} 件可选` : `已有 ${save.ownedFurniture.length} 件`;
-                createLabel(panel, `${status} · ${progressHint(save.ownedFurniture.length)}`, 21, COLORS.leafInk, 0, 63, true, 580);
-            } else {
-                createLabel(panel, '家具已集齐', 24, COLORS.leafInk, 0, 97, true, 580);
-            }
+            const goal = pendingCat || this.buildGoal(piece, zoneTab);
+            const board = createUINode('BuildSuggestion', panel);
+            board.setPosition(0, 226, 0);
+            drawModalTray(board, 152);
+            const info = count ? `${count} 件可选` : `已有 ${save.ownedFurniture.length} 件`;
+            const detail = pendingCat ? goal.detail : `${info} · ${progressHint(save.ownedFurniture.length)}`;
+            const title = createLabel(board, goal.title, 27, COLORS.textDark, -80, 21, true, 342);
+            const tip = createLabel(board, detail, 23, COLORS.textMuted, -80, -22, false, 342);
+            title.horizontalAlign = tip.horizontalAlign = Label.HorizontalAlign.LEFT;
+            title.enableWrapText = tip.enableWrapText = false;
+            const price = pendingCat ? goal.price : count ? `${piece.cost} 鱼干` : `差 ${piece.cost - save.fish} 鱼干`;
+            const tag = createUINode('Offer', board);
+            tag.setPosition(182, 0, 0);
+            drawButtonFace(tag, 166, 66, COLORS.cranberry, false);
+            createLabel(tag, price + ' ›', 25, COLORS.cream, 0, 2, true, 146);
+            touchTarget(board, 600, 152);
+            bindButtonPress(board, goal.run);
+            gridTop = 132;
         }
 
+        const rows = Math.ceil(items.length / 2);
+        const gap = 16;
+        const height = Math.min(372, (gridTop + 580 - gap * (rows - 1)) / rows);
         items.forEach((f, idx) => {
-            const col = idx % 2;
-            const row = Math.floor(idx / 2);
-            const cx = col === 0 ? -156 : 156;
-            const cy = -60 - row * 212;
+            const cx = idx % 2 ? 156 : idx === items.length - 1 ? 0 : -156;
+            const cy = gridTop - height / 2 - Math.floor(idx / 2) * (height + gap);
+            const owned = save.ownedFurniture.includes(f.id);
             const ready = this.canBuild(f);
-            const card = this.paperCard(panel, `FurnCard_${f.id}`, cx, cy, 294, 198,
-                ready ? 'ready' : zoneOpen ? 'plain' : 'muted');
-            if (ready) this.markReady(card, 124, 71);
-
-            const stIdx = save.furnitureStyleIndex[f.id] || 0;
-            const curStyle = f.styles[stIdx] || f.styles[0];
-            const thumbnailScale = Math.min(138 / f.width, 84 / f.height);
-            createSpriteNode(card, curStyle.texture, f.width * thumbnailScale, f.height * thumbnailScale, 0, 34);
-            createLabel(card, f.name, 23, COLORS.textDark, 0, -24, true);
-
-            const owned = save.ownedFurniture.indexOf(f.id) !== -1;
+            const card = this.paperCard(panel, `FurnCard_${f.id}`, cx, cy, 292, height,
+                zoneOpen ? 'plain' : 'muted');
+            const curStyle = f.styles[save.furnitureStyleIndex[f.id]] || f.styles[0];
+            const scale = Math.min(214 / f.width, (height - 132) / f.height);
+            const art = createSpriteNode(card, curStyle.texture, f.width * scale, f.height * scale, 0, 50);
+            if (!zoneOpen) art.getComponent(Sprite)!.color = new Color(203, 183, 166, 195);
+            const bottom = -height / 2;
+            createLabel(card, f.name, 27, COLORS.textDark, 0, bottom + 92, true, 266);
+            const y = bottom + 40;
             if (owned) {
-                createCozyButton(card, `换造型 · ${curStyle.name}`, 258, 56, COLORS.mint, () => {
+                createLabel(card, curStyle.name, 24, COLORS.textMuted, -69, y, false, 122);
+                createCozyButton(card, f.zone === 'shop' ? '换造型' : '下一款', 126, 56, new Color(219, 240, 218), () => {
                     if (f.zone === 'shop') {
                         this.closeModals();
                         this.previewStyle(f, true);
@@ -2966,196 +3380,358 @@ export class ShopHomeView {
                     AudioManager.instance.playSfx('sfx_hammer');
                     this.renderManorWorld(f.id);
                     this.openFurnitureModal(zoneTab);
-                }, 0, -64, 23);
-            } else if (!zoneOpen) {
-                createCozyButton(card, `未解锁 · ${f.cost} 鱼干`, 250, 50, new Color(216, 208, 200, 255), () => {
-                    spawnFloatText(this.modalLayer, `到已开放区域再添 ${zDef.unlockFurnitureCount - save.ownedFurniture.length} 件家具吧`, 0, 0, COLORS.textDark, 21);
-                }, 0, -64, 23);
+                }, 68, y, 25, COLORS.leafInk, true);
+                return;
+            }
+
+            createSpriteNode(card, HOME_ART + 'fish', 42, 32, -106, y);
+            createLabel(card, String(f.cost), 26, ready ? COLORS.textDark : COLORS.textMuted, -41, y, true, 78);
+            if (!zoneOpen) {
+                createCozyButton(card, '未解锁', 126, 56, COLORS.oat, () => {
+                    spawnFloatText(this.modalLayer, `去已开放区域再添 ${missing} 件家具`, 0, 0, COLORS.textDark, 21);
+                }, 68, y, 24, COLORS.textMuted, true);
             } else {
-                const canAfford = save.fish >= f.cost;
-                createCozyButton(
-                    card,
-                    `选造型 · ${f.cost} 鱼干`,
-                    258,
-                    50,
-                    canAfford ? COLORS.gold : new Color(220, 210, 200, 255),
-                    () => this.openQuickRenovateModal(f),
-                    0,
-                    -64,
-                    18
-                );
+                createCozyButton(card, '选造型', 126, 56, ready ? new Color(255, 220, 150) : COLORS.woodSlot,
+                    () => this.openQuickRenovateModal(f), 68, y, 25, ready ? COLORS.textDark : COLORS.textMuted, true);
             }
         });
     }
 
     // ==================== 3. NON-FURNITURE: MAGIC GARDEN MODAL ====================
-    private openMagicGardenModal(selectedPlot = -1): void {
-        const panel = this.createModalFrame('扭蛋花圃', 654, 1120, HOME_ART + 'garden');
-        const save = SaveManager.instance.data;
+    // Fit each illustration to its slot, including long pennants and the narrow wind bell.
+    private gardenArt(parent: Node, path: string, w: number, h: number, x: number, y: number): Node {
+        const art = createUINode('GardenArt', parent);
+        art.setPosition(x, y, 0);
+        const sprite = art.addComponent(Sprite);
+        sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        AssetManager.loadSpriteFrame(path, frame => {
+            if (!frame || !sprite.isValid) return;
+            const { width, height } = frame.rect;
+            const scale = Math.min(w / width, h / height);
+            ensureUITransform(art, width * scale, height * scale);
+            sprite.spriteFrame = frame;
+        });
+        return art;
+    }
 
-        this.funTabs(panel, true);
+    private openMagicGardenModal(selectedPlot = -1, feedback = '', harvestedPlot = -1): void {
+        const panel = this.funPanel(true);
+        const manager = SaveManager.instance;
+        const save = manager.data;
+        const target = selectedPlot >= 0 ? selectedPlot : save.gardenPlots.findIndex(p => !p.cropId);
+        const ripe = manager.getReadyGardenCount();
+        const guide = ripe ? `有 ${ripe} 盆可收获` : '每过 1 关，植物长 1 格';
+        // Reuse the guide line for feedback so it cannot cover a plant or a price.
+        const status = createLabel(panel, guide, 25, COLORS.textMuted, 0, 352, false, 574);
+        const tell = (text: string, color = COLORS.leafInk) => {
+            Tween.stopAllByTarget(status.node);
+            status.string = text;
+            status.color = color;
+            tween(status.node).delay(2).call(() => {
+                status.string = guide;
+                status.color = COLORS.textMuted;
+            }).start();
+        };
+        if (feedback) tell(feedback);
 
-        createLabel(panel, '每过一关，植物长一格', 22, COLORS.textMuted, 0, 352);
-        const targetPlotIdx = selectedPlot >= 0 ? selectedPlot : save.gardenPlots.findIndex(p => p.cropId === null);
         save.gardenPlots.forEach((plot, idx) => {
-            const cx = idx % 2 === 0 ? -152 : 152;
-            const cy = 207 - Math.floor(idx / 2) * 238;
-            const isSel = targetPlotIdx === idx;
-            const card = this.paperCard(panel, `Plot_${idx}`, cx, cy, 286, 220, isSel ? 'selected' : 'plain');
-            if (!plot.cropId) {
-                // Match the planted pots, keeping flowers and foliage exclusive to growing crops.
-                const pot = createUINode('EmptyPot', card);
-                pot.setPosition(0, 56, 0);
-                const g = pot.addComponent(Graphics);
-                g.lineJoin = Graphics.LineJoin.ROUND;
-                g.strokeColor = COLORS.outline;
-                g.lineWidth = 4;
-                g.fillColor = new Color(234, 151, 104);
-                g.moveTo(-34, 12);
-                g.lineTo(-24, -32);
-                g.lineTo(24, -32);
-                g.lineTo(34, 12);
-                g.close();
-                g.fill();
-                g.stroke();
-                g.fillColor = new Color(251, 187, 134);
-                g.roundRect(-40, 6, 80, 18, 7);
-                g.fill();
-                g.stroke();
-                g.fillColor = COLORS.binding;
-                g.ellipse(0, 22, 32, 6);
-                g.fill();
-                g.fillColor = COLORS.cream;
-                g.circle(0, -14, 6);
-                for (const x of [-9, 0, 9]) g.circle(x, x === 0 ? -2 : -5, 3.5);
-                g.fill();
-                createLabel(card, `${idx + 1} 号花盆 · 空闲`, 22, COLORS.textMuted, 0, -11, true);
-                createCozyButton(card, isSel ? '已选中' : '选择花盆', 220, 54, isSel ? COLORS.mint : COLORS.woodSlot,
-                    () => this.openMagicGardenModal(idx), 0, -65, 22);
-            } else {
-                const crop = GARDEN_CROPS.find(c => c.id === plot.cropId)!;
-                const ready = plot.progress >= crop.levelsToGrow;
-                createSpriteNode(card, ready ? crop.texture : 'textures/garden/crop_sprout', 96, 96, 0, 52);
-                createLabel(card, crop.name, 22, COLORS.textDark, 0, -11, true);
-                if (ready) {
-                    const propTxt = crop.rewardProp ? '+道具' : '';
-                    createCozyButton(card, `收获 ${crop.rewardFish} 鱼干${propTxt}`, 246, 54, COLORS.gold, () => {
-                        const res = SaveManager.instance.harvestPlot(idx);
-                        if (res) {
-                            AudioManager.instance.playSfx('sfx_harvest');
-                            spawnSparkles(this.fxLayer, 0, 0, 18, '#94CE86');
-                            this.refreshCurrency();
-                            this.openMagicGardenModal(-1);
-                            spawnFloatText(this.modalLayer, `收获【${res.cropName}】+${res.fish}小鱼干！`, 0, 220, COLORS.textDark, 24);
-                        }
-                    }, 0, -65, 22, COLORS.textDark);
-                } else {
-                    createLabel(card, `成长中：${plot.progress}/${crop.levelsToGrow} 关`, 22, COLORS.leafInk, 0, -65, true);
-                }
+            const x = idx % 2 ? 152 : -152;
+            const y = 218 - Math.floor(idx / 2) * 222;
+            const crop = GARDEN_CROPS.find(c => c.id === plot.cropId);
+            const ready = crop && plot.progress >= crop.levelsToGrow;
+            const chosen = target === idx;
+            const card = this.paperCard(panel, `Plot_${idx}`, x, y, 286, 202,
+                ready ? 'ready' : chosen ? 'selected' : 'plain');
+            if (!crop) {
+                this.gardenArt(card, 'textures/garden/wish_pot', 84, 80, -84, 35);
+                if (idx === harvestedPlot) spawnSparkles(card, -83, 36, 8, '#94CE86');
+                createLabel(card, `${idx + 1} 号花盆`, 27, COLORS.textDark, 43, 36, true, 164);
+                createCozyButton(card, chosen ? '已选中' : '选这盆', 234, 62,
+                    chosen ? COLORS.mint : COLORS.woodSlot, () => this.openMagicGardenModal(idx),
+                    0, -48, 24, COLORS.textDark, true, 88);
+                return;
+            }
+            if (ready) {
+                this.gardenArt(card, crop.texture, 92, 94, -84, 38);
+                createSpriteNode(card, 'textures/a2/glint', 32, 32, -44, 71);
+                createLabel(card, crop.name, 26, COLORS.textDark, 42, crop.rewardProp ? 58 : 39, true, 174);
+                if (crop.rewardProp) createLabel(card, `${PROP_NAMES[crop.rewardProp]} ×1`, 22, COLORS.leafInk, 42, 19, false, 174);
+                createCozyButton(card, `收获 ${crop.rewardFish} 鱼干`, 242, 68, COLORS.gold, () => {
+                    const res = manager.harvestPlot(idx);
+                    if (!res) return;
+                    AudioManager.instance.playSfx('sfx_harvest');
+                    this.refreshCurrency();
+                    const prop = crop.rewardProp ? ` · ${PROP_NAMES[crop.rewardProp]} ×1` : '';
+                    this.openMagicGardenModal(-1, `收获${res.cropName} · 鱼干 +${res.fish}${prop}`, idx);
+                }, 0, -48, 25, COLORS.textDark, false, 88);
+                return;
+            }
+            createSpriteNode(card, HOME_ART + 'garden', 84, 87, -84, 34);
+            createLabel(card, crop.name, 26, COLORS.textDark, 43, 54, true, 174);
+            createLabel(card, `再过 ${crop.levelsToGrow - plot.progress} 关成熟`, 23, COLORS.leafInk, 43, 12, false, 174);
+            const bar = createUINode('Growth', card);
+            bar.setPosition(0, -47, 0);
+            const pitch = 232 / crop.levelsToGrow;
+            for (let i = 0; i < crop.levelsToGrow; i++) {
+                const step = createUINode('Step', bar);
+                step.setPosition((i + 0.5) * pitch - 116, 0, 0);
+                drawRoundedPanel(step, pitch - 7, 17, 8, i < plot.progress ? COLORS.mint : COLORS.oat, null, 0, false);
             }
         });
 
-        // Bottom Seed Shop drawer
-        const seedBox = this.paperCard(panel, 'SeedBox', 0, -350, 604, 356);
-        const seedTitle = targetPlotIdx >= 0 ? `给 ${targetPlotIdx + 1} 号花盆选种子` : '花盆已满，通关催熟';
-        createLabel(seedBox, seedTitle, 25, COLORS.textDark, -94, 133, true, 342);
-        createSpriteNode(seedBox, HOME_ART + 'fish', 52, 38, 133, 133);
-        createLabel(seedBox, String(save.fish), 24, COLORS.binding, 218, 133, true, 114);
-        GARDEN_CROPS.forEach((c, idx) => {
-            const sx = -219 + idx * 146;
-            const item = createUINode(`Seed_${c.id}`, seedBox);
-            item.setPosition(sx, -22, 0);
-            createSpriteNode(item, c.texture, 86, 86, 0, 76);
-            createLabel(item, c.name, 22, COLORS.textDark, 0, 11, true, 138);
-            createLabel(item, `${c.levelsToGrow} 关收获`, 20, COLORS.textMuted, 0, -21);
-            createLabel(item, `+${c.rewardFish} 鱼干`, 20, COLORS.leafInk, 0, -50);
-            const canPlant = save.fish >= c.seedCost && targetPlotIdx >= 0;
-            createCozyButton(item, `${c.seedCost} 鱼干`, 138, 56, canPlant ? COLORS.gold : COLORS.oat, () => {
-                if (targetPlotIdx < 0) {
-                    spawnFloatText(this.modalLayer, '花盆已满，通关后再来收获', 0, 0, COLORS.textDark, 21);
-                    return;
-                }
-                if (SaveManager.instance.plantCrop(targetPlotIdx, c.id)) {
+        const tray = createUINode('SeedBox', panel);
+        tray.setPosition(0, -336, 0);
+        drawModalTray(tray, 406);
+        const title = target >= 0 ? `给 ${target + 1} 号盆选种子` : ripe ? '收获后可再种' : '花盆已满';
+        createSpriteNode(tray, 'textures/a5/spade', 54, 54, -235, 137);
+        createLabel(tray, title, 28, COLORS.textDark, -84, 137, true, 240);
+        const purse = createSpriteNode(tray, HOME_ART + 'pill', 192, 68, 170, 137);
+        createSpriteNode(purse, HOME_ART + 'fish', 49, 41, -53, 0);
+        createLabel(purse, String(save.fish), 27, COLORS.textDark, 25, 0, true, 105);
+
+        GARDEN_CROPS.forEach((crop, idx) => {
+            const item = createUINode(`Seed_${crop.id}`, tray);
+            item.setPosition((idx - 1.5) * 137, 0, 0);
+            this.gardenArt(item, crop.texture, 96, 92, 0, 50);
+            const shortName = crop.name.replace(/^(新鲜|奶油|阳光|奇迹)/, '');
+            createLabel(item, shortName, 25, COLORS.textDark, 0, -18, true, 128);
+            createLabel(item, `${crop.levelsToGrow} 关收获`, 22, COLORS.textMuted, 0, -53, false, 132);
+            createLabel(item, `+${crop.rewardFish} 鱼干`, 22, COLORS.leafInk, 0, -84, true, 132);
+            const canPlant = save.fish >= crop.seedCost && target >= 0;
+            const price = createUINode('SeedPrice', item);
+            price.setPosition(0, -143, 0);
+            drawButtonFace(price, 122, 60, canPlant ? COLORS.gold : COLORS.oat, false);
+            createSpriteNode(price, HOME_ART + 'fish', 42, 34, -28, 2);
+            createLabel(price, String(crop.seedCost), 25, canPlant ? COLORS.textDark : COLORS.textMuted, 23, 2, true, 56);
+            touchTarget(price, 128, 88);
+            bindButtonPress(price, () => {
+                if (target < 0) {
+                    tell(ripe ? '花盆已满，先收获再种吧' : '花盆已满，通关后再来吧', COLORS.cranberry);
+                } else if (manager.plantCrop(target, crop.id)) {
                     AudioManager.instance.playSfx('sfx_place');
                     this.refreshCurrency();
-                    this.openMagicGardenModal(-1);
-                    spawnFloatText(this.modalLayer, `种下${c.name} · ${c.levelsToGrow} 关后收获`, 0, 220, COLORS.textDark, 22);
+                    this.openMagicGardenModal(-1, `${target + 1} 号盆种下${crop.name} · ${crop.levelsToGrow} 关后收获`);
                 } else {
-                    spawnFloatText(this.modalLayer, '鱼干不足', 0, 0, COLORS.textDark, 22);
+                    tell(`还差 ${crop.seedCost - save.fish} 鱼干，去闯关攒一攒吧`, COLORS.cranberry);
                 }
-            }, 0, -105, 21);
+            });
         });
     }
 
-    private finishSwatch(parent: Node, style: typeof ROOM_WALL_STYLES[number], wall: boolean): void {
-        const swatch = createUINode('Swatch', parent);
-        swatch.setPosition(-92, 0, 0);
+    // Keep the price and action together. The current selection only needs a status label.
+    private decorAction(parent: Node, x: number, y: number, active: boolean, owned: boolean,
+        price: number, verb: string, apply: () => void): void {
+        if (active) {
+            createSpriteNode(parent, 'textures/ui/cat_paw_overlay', 36, 36, x - 49, y);
+            createLabel(parent, '使用中', 25, COLORS.leafInk, x + 21, y, true, 92);
+            return;
+        }
+        if (owned) {
+            createCozyButton(parent, '换上', 158, 62, COLORS.mint, apply, x, y, 26);
+            return;
+        }
+        const enough = SaveManager.instance.data.fish >= price;
+        const button = createUINode('Price', parent);
+        button.setPosition(x, y, 0);
+        drawButtonFace(button, 168, 62, enough ? new Color(255, 222, 150) : COLORS.oat, true);
+        createSpriteNode(button, HOME_ART + 'fish', 37, 29, -58, 2);
+        createLabel(button, `${price} ${verb}`, 24, enough ? COLORS.textDark : COLORS.textMuted, 18, 2, true, 119);
+        touchTarget(button, 168, 70);
+        bindButtonPress(button, apply);
+    }
+
+    private finishSwatch(parent: Node, style: typeof ROOM_WALL_STYLES[number], wall: boolean, x = -89): void {
+        const sample = createUINode('Sample', parent);
+        sample.setPosition(x, 0, 0);
+        drawRoundedPanel(sample, 94, 106, 12, COLORS.wood, COLORS.binding, 2, false);
+        const paper = createUINode('Trim', sample);
+        drawRoundedPanel(paper, 86, 98, 8, COLORS.cream, null, 0, false);
+        if (!wall || style.id === 'default') {
+            const texture = style.id === 'default' ? HOME_ART + (wall ? 'plaster' : 'boards') : 'textures/a4/' + style.id;
+            const crop = createUINode('Crop', sample);
+            ensureUITransform(crop, 78, 90);
+            crop.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
+            createSpriteNode(crop, texture, 156, 92);
+            return;
+        }
         const base = new Color();
         const pattern = new Color();
-        Color.fromHEX(base, style.id === 'default' ? (wall ? '#F3E3CF' : '#E4C098') : style.primaryHex);
+        Color.fromHEX(base, style.primaryHex);
         Color.fromHEX(pattern, style.secondaryHex);
-        const g = drawRoundedPanel(swatch, 74, 74, 15, base, COLORS.binding, 2, false);
+        const g = drawRoundedPanel(createUINode('Pattern', sample), 78, 90, 3, base, null, 0, false);
         g.fillColor = pattern;
         if (style.pattern === 'stripe') {
-            for (let x = -24; x <= 24; x += 16) g.rect(x - 4, -32, 8, 64);
-            g.fill();
-        } else if (style.pattern !== 'none') {
-            for (let x = -24; x <= 24; x += 16) {
-                for (let y = -24; y <= 24; y += 16) {
+            for (let x = -30; x <= 30; x += 20) g.rect(x - 5, -45, 10, 90);
+        } else {
+            for (let x = -30; x <= 30; x += 15) {
+                for (let y = -36; y <= 36; y += 18) {
                     if (style.pattern === 'checker') {
-                        if ((x + y) % 32 === 0) g.rect(x - 8, y - 8, 16, 16);
-                    } else if (style.pattern === 'diamond') {
-                        g.moveTo(x, y + 8);
-                        g.lineTo(x + 6, y);
-                        g.lineTo(x, y - 8);
-                        g.lineTo(x - 6, y);
-                        g.close();
+                        if ((x / 15 + y / 18) % 2 === 0) g.rect(x - 7.5, y - 9, 15, 18);
                     } else {
-                        g.circle(x, y, 5);
+                        g.moveTo(x, y + 9);
+                        g.lineTo(x + 7, y);
+                        g.lineTo(x, y - 9);
+                        g.lineTo(x - 7, y);
+                        g.close();
                     }
                 }
             }
-            g.fill();
         }
+        g.fill();
+    }
+
+    // Both entrances use the same portrait and hat actions, keeping their own navigation.
+    private drawHatWardrobe(panel: Node, selected: number, onSelect?: (index: number) => void): void {
+        const manager = SaveManager.instance;
+        const save = manager.data;
+        const residents = CATS.filter(cat => save.unlockedCats.includes(cat.id));
+        const count = residents.length;
+        let index = count ? selected % count : 0;
+
+        const stage = createUINode('CatPreview', panel);
+        stage.setPosition(0, 211, 0);
+        drawModalTray(stage, 330);
+        createSpriteNode(stage, 'textures/furniture/furn_rug_s0', 220, 82, -144, -89);
+        const details = createUINode('CatDetails', stage);
+        const benefit = createLabel(panel, '', 25, COLORS.textMuted, -110, -4, true, 362);
+        benefit.horizontalAlign = Label.HorizontalAlign.LEFT;
+        const balance = createSpriteNode(panel, HOME_ART + 'mission', 210, 68, 191, -4);
+        createSpriteNode(balance, HOME_ART + 'fish', 46, 35, -62, 0);
+        const amount = createLabel(balance, String(save.fish), 29, COLORS.textDark, 23, 0, true, 115);
+        const cards: Node[] = [];
+        const x = 124;
+        const offset = count > 1 ? 0 : -39;
+
+        if (count > 1) {
+            for (const step of [-1, 1]) {
+                const arrow = createUINode(step < 0 ? 'PreviousCat' : 'NextCat', stage);
+                arrow.setPosition(x + step * 100, -87, 0);
+                createSpriteNode(arrow, HOME_ART + 'pill', 84, 74);
+                const g = createUINode('Arrow', arrow).addComponent(Graphics);
+                g.strokeColor = COLORS.outline;
+                g.lineWidth = 6;
+                g.moveTo(-step * 6, 14);
+                g.lineTo(step * 8, 0);
+                g.lineTo(-step * 6, -14);
+                g.stroke();
+                touchTarget(arrow, 88, 80);
+                bindButtonPress(arrow, () => {
+                    index = (index + step + count) % count;
+                    onSelect?.(index);
+                    display();
+                });
+            }
+        }
+
+        let previousHat: string | undefined;
+        const display = (purchased = false) => {
+            const cat = residents[index] || CATS[0];
+            const worn = CAT_HATS.find(h => h.id === save.catEquippedHat[cat.id]);
+            amount.string = String(save.fish);
+            details.destroyAllChildren();
+            // Leave room above the ears for the tallest hat and keep the paws on the rug.
+            const size = 214;
+            const portrait = createSpriteNode(details, cat.texture, size, size, -144, -6);
+            if (worn) {
+                const hat = createSpriteNode(portrait, worn.texture, 1, 1);
+                fitCatHat(hat, worn.id, cat.id, 'sit', size);
+            }
+
+            createLabel(details, cat.name, 38, COLORS.textDark, x, 96 + offset, true, 258);
+            createLabel(details, cat.breed, 25, COLORS.textMuted, x, 48 + offset, false, 252);
+            const tag = createSpriteNode(details, HOME_ART + 'mission', 254, 65, x, -9 + offset);
+            createLabel(tag, worn ? worn.name : '未佩戴', 26, worn ? COLORS.leafInk : COLORS.textMuted, 0, 0, true, 214);
+            if (count > 1) createLabel(details, `${index + 1} / ${count}`, 26, COLORS.textDark, x, -87, true, 98);
+            benefit.string = worn ? `${cat.name}离线鱼干 +20%` : '戴上后离线鱼干 +20%';
+            benefit.color = worn ? COLORS.leafInk : COLORS.textMuted;
+
+            CAT_HATS.forEach((hat, i) => {
+                const active = worn?.id === hat.id;
+                const owned = save.ownedHats.includes(hat.id);
+                // Switching cats only changes the two affected slots. A purchase can change all prices' availability.
+                if (!purchased && cards[i] && !active && hat.id !== previousHat) return;
+                if (cards[i]) {
+                    cards[i].active = false;
+                    cards[i].destroy();
+                }
+                const card = this.paperCard(panel, `Hat_${hat.id}`, (i % 3 - 1) * 204, -171 - Math.floor(i / 3) * 253,
+                    188, 232, active ? 'selected' : 'plain');
+                cards[i] = card;
+                createSpriteNode(card, hat.texture, 124, 86, 0, 58);
+                createLabel(card, hat.name, 25, active ? COLORS.leafInk : COLORS.textDark, 0, -10, true, 168);
+
+                const change = () => {
+                    const current = residents[index] || CATS[0];
+                    if (!owned && !active && !manager.buyHat(hat.id)) {
+                        spawnFloatText(this.modalLayer, `还差 ${hat.cost - save.fish} 鱼干`, 0, -22, COLORS.cranberry, 25,
+                            '闯关或收获花圃可获得鱼干');
+                        return;
+                    }
+                    manager.equipHat(current.id, active ? null : hat.id);
+                    if (!active) AudioManager.instance.playSfx(owned ? 'sfx_meow' : 'sfx_win');
+                    if (!owned) this.refreshCurrency();
+                    this.renderManorWorld();
+                    display(!owned);
+                };
+                if (active || owned) {
+                    createCozyButton(card, active ? '取下' : '戴上', 158, 62, active ? COLORS.woodSlot : COLORS.mint,
+                        change, 0, -70, 26, active ? COLORS.textMuted : COLORS.textDark, true);
+                } else {
+                    this.decorAction(card, 0, -70, false, false, hat.cost, '购买', change);
+                }
+            });
+            previousHat = worn?.id;
+        };
+        display();
     }
 
     private openWardrobeThemeModal(tab: 'finish' | 'hats' | 'themes', selectedCatIdx = 0, selectedZone: ManorZoneId = this.activeZone): void {
         const panel = this.createModalFrame('装扮工坊', 656, 1150, HOME_ART + 'chair');
         const save = SaveManager.instance.data;
-        const labels = ['墙地硬装', '猫咪衣橱', '氛围滤镜'];
+        const labels = ['墙地硬装', '头饰衣橱', '氛围滤镜'];
         (['finish', 'hats', 'themes'] as const).forEach((id, i) =>
             this.paperTab(panel, labels[i], i, labels.length, 428, tab === id,
                 () => this.openWardrobeThemeModal(id, selectedCatIdx, selectedZone)));
 
+        if (tab !== 'hats') {
+            const balance = createSpriteNode(panel, HOME_ART + 'mission', 224, 70, 186, 332);
+            createSpriteNode(balance, HOME_ART + 'fish', 48, 36, -68, 0);
+            createLabel(balance, String(save.fish), 30, COLORS.textDark, 23, 0, true, 122);
+        }
         if (tab === 'finish') {
-            this.zoneTabs(panel, selectedZone, 332, id => {
+            this.roomSelector(panel, selectedZone, 332, false, id => {
                 if (!this.isZoneUnlocked(id)) {
                     const z = MANOR_ZONES.find(zone => zone.id === id)!;
-                    spawnFloatText(this.modalLayer, `建造满 ${z.unlockFurnitureCount} 件家具解锁${z.name}`, 0, 40, COLORS.textDark, 20);
+                    const need = z.unlockFurnitureCount - save.ownedFurniture.length;
+                    spawnFloatText(this.modalLayer, `再添 ${need} 件家具，开放${z.name}`, 0, 40, COLORS.textDark, 24);
                     return;
                 }
                 this.focusZone(id, true);
                 this.openWardrobeThemeModal('finish', selectedCatIdx, id);
             });
 
-            const zDef = MANOR_ZONES.find(z => z.id === selectedZone) || MANOR_ZONES[0];
             const finishes = (kind: 'wall' | 'floor', y: number) => {
                 const wall = kind === 'wall';
-                const section = wall ? '墙纸' : '地板';
                 const current = (wall ? save.roomWallStyle : save.roomFloorStyle)[selectedZone] || 'default';
-                createLabel(panel, `${zDef.name} · ${section}`, 24, COLORS.textDark, 0, y, true);
+                const header = createUINode('Section', panel);
+                header.setPosition(0, y, 0);
+                const seam = header.addComponent(Graphics);
+                seam.fillColor = COLORS.seam;
+                for (const side of [-1, 1]) {
+                    for (let i = 0; i < 12; i++) seam.roundRect(side * (69 + i * 20) - 6, -1, 12, 2, 1);
+                }
+                seam.fill();
+                createLabel(header, wall ? '墙纸' : '地板', 29, COLORS.textDark);
                 const styles = wall ? ROOM_WALL_STYLES : ROOM_FLOOR_STYLES;
                 styles.forEach((st, idx) => {
-                    const cx = idx % 2 === 0 ? -152 : 152;
-                    const cy = y - 89 - Math.floor(idx / 2) * 128;
+                    const cx = idx % 2 === 0 ? -154 : 154;
+                    const cy = y - 114 - Math.floor(idx / 2) * 170;
                     const active = current === st.id;
                     const owned = SaveManager.instance.ownsRoomFinish(selectedZone, kind, st.id);
-                    const card = this.paperCard(panel, `${kind}_${st.id}`, cx, cy, 286, 116, active ? 'selected' : 'plain');
+                    const card = this.paperCard(panel, `${kind}_${st.id}`, cx, cy, 290, 150, active ? 'selected' : 'plain');
                     this.finishSwatch(card, st, wall);
-                    createLabel(card, st.name, 21, COLORS.textDark, 38, 26, true, 182);
-                    const text = active ? '使用中 ✓' : owned ? '换上' + section : `${st.cost} 鱼干翻新`;
-                    const color = active ? COLORS.mint : owned ? COLORS.pink : save.fish >= st.cost ? COLORS.gold : COLORS.oat;
-                    createCozyButton(card, text, 164, 46, color, () => {
+                    createLabel(card, st.name, 25, COLORS.textDark, 49, 34, true, 178);
+                    this.decorAction(card, 49, -28, active, owned, st.cost, '翻新', () => {
                         if (SaveManager.instance.buyOrEquipRoomFinish(selectedZone, kind, st.id)) {
                             this.refreshCurrency();
                             this.renderManorWorld();
@@ -3163,343 +3739,375 @@ export class ShopHomeView {
                             AudioManager.instance.playSfx('sfx_hammer');
                             this.openWardrobeThemeModal('finish', selectedCatIdx, selectedZone);
                         } else {
-                            spawnFloatText(this.modalLayer, `小鱼干不够翻新${section}喵~`, 0, 0, COLORS.textDark, 21);
+                            spawnFloatText(this.modalLayer, `还差 ${st.cost - save.fish} 鱼干`, 0, 0, COLORS.cranberry, 25);
                         }
-                    }, 38, -20, 21);
+                    });
                 });
             };
-            finishes('wall', 64);
-            finishes('floor', -254);
+            finishes('wall', 244);
+            finishes('floor', -170);
             return;
         }
 
         if (tab === 'hats') {
-            const unlocked = CATS.filter(c => save.unlockedCats.indexOf(c.id) !== -1);
-            const curCat = unlocked[selectedCatIdx % Math.max(1, unlocked.length)] || CATS[0];
-
-            // Preview selected cat wearing its hat
-            const catBox = this.paperCard(panel, 'CatPreview', 0, 254, 590, 200, 'ready');
-            const cSp = createSpriteNode(catBox, curCat.texture, 132, 132, -165, 0);
-            const eqHatId = save.catEquippedHat[curCat.id];
-            if (eqHatId) {
-                const hd = CAT_HATS.find(h => h.id === eqHatId);
-                if (hd) fitCatHat(createSpriteNode(cSp, hd.texture, 70, 49), hd.id, curCat.id, 'sit', 132);
-            }
-            createLabel(catBox, `当前装扮：${curCat.name}（${curCat.breed}）`, 23, COLORS.textDark, 72, 34, true, 340);
-            createLabel(catBox, eqHatId ? '已佩戴 · 离线收益 +20%' : '给它挑顶帽子吧', 18, COLORS.textMuted, 72, -2, false, 340);
-            if (unlocked.length > 1) {
-                createCozyButton(catBox, '换下一只猫 ▸', 176, 44, COLORS.mint, () => this.openWardrobeThemeModal('hats', (selectedCatIdx + 1) % unlocked.length), 72, -48, 18);
-            }
-
-            // 6 Hats in 2x3 grid
-            CAT_HATS.forEach((h, idx) => {
-                const col = idx % 2;
-                const row = Math.floor(idx / 2);
-                const cx = col === 0 ? -152 : 152;
-                const cy = 29 - row * 222;
-                const card = this.paperCard(panel, `Hat_${h.id}`, cx, cy, 286, 196, eqHatId === h.id ? 'selected' : 'plain');
-                createSpriteNode(card, h.texture, 92, 64, -76, 12);
-                createLabel(card, h.name, 22, COLORS.textDark, 56, 48, true, 160);
-                createLabel(card, '产速 +20%', 20, COLORS.textMuted, 56, 4, false);
-
-                const owned = save.ownedHats.indexOf(h.id) !== -1;
-                const equippedHere = eqHatId === h.id;
-                if (equippedHere) {
-                    createCozyButton(card, '取下头饰', 142, 42, COLORS.pinkSoft, () => {
-                        SaveManager.instance.equipHat(curCat.id, null);
-                        this.renderManorWorld();
-                        this.openWardrobeThemeModal('hats', selectedCatIdx);
-                    }, 56, -50, 20);
-                } else if (owned) {
-                    createCozyButton(card, '立即佩戴', 142, 42, COLORS.mint, () => {
-                        SaveManager.instance.equipHat(curCat.id, h.id);
-                        AudioManager.instance.playSfx('sfx_meow');
-                        this.renderManorWorld();
-                        this.openWardrobeThemeModal('hats', selectedCatIdx);
-                    }, 56, -50, 20);
-                } else {
-                    createCozyButton(card, `${h.cost} 鱼干购买`, 146, 42, save.fish >= h.cost ? COLORS.gold : new Color(216, 208, 200, 255), () => {
-                        if (SaveManager.instance.buyHat(h.id)) {
-                            SaveManager.instance.equipHat(curCat.id, h.id);
-                            AudioManager.instance.playSfx('sfx_win');
-                            this.refreshCurrency();
-                            this.renderManorWorld();
-                            this.openWardrobeThemeModal('hats', selectedCatIdx);
-                        } else {
-                            spawnFloatText(this.modalLayer, '小鱼干不够喵~ 去闯关或收花圃赚鱼干吧！', 0, 0, COLORS.textDark, 21);
-                        }
-                    }, 56, -50, 20);
-                }
-            });
+            this.drawHatWardrobe(panel, selectedCatIdx, index => { selectedCatIdx = index; });
         } else {
-            // Room Atmosphere Themes
-            createLabel(panel, '切换全庄园光影氛围，12 大房间与外框同步焕新！', 22, COLORS.textMuted, 0, 338, false);
+            createSpriteNode(panel, HOME_ART + 'map', 60, 48, -258, 332);
+            createLabel(panel, '全庄园与外框', 26, COLORS.textMuted, -108, 332, true, 220);
+            const tones: Record<string, string> = {
+                theme_morning: '清晨的柔和暖光',
+                theme_sakura: '淡粉樱花色',
+                theme_sunset: '暖金琥珀色',
+                theme_starlight: '静谧的紫罗兰夜色',
+            };
             ROOM_THEMES.forEach((th, idx) => {
-                const cy = 195 - idx * 202;
-                const owned = save.ownedThemes.indexOf(th.id) !== -1;
+                const owned = save.ownedThemes.includes(th.id);
                 const active = save.activeThemeId === th.id;
+                const row = this.paperCard(panel, `Theme_${th.id}`, 0, 177 - idx * 206, 600, 180,
+                    active ? 'selected' : 'plain');
 
-                const row = this.paperCard(panel, `Theme_${th.id}`, 0, cy, 592, 180, active ? 'selected' : 'plain');
-
-                // Color swatch preview
-                const sw = createUINode('Swatch', row);
-                sw.setPosition(-218, 0, 0);
-                const swCol = new Color();
-                Color.fromHEX(swCol, th.bgHex);
-                drawRoundedPanel(sw, 96, 96, 24, swCol, COLORS.outline, 3.5, false);
-
-                createLabel(row, th.name, 24, COLORS.textDark, -22, 24, true, 290);
-                createLabel(row, th.desc, 20, COLORS.textMuted, -22, -24, false, 290);
-
-                if (active) {
-                    createCozyButton(row, '使用中 ✓', 136, 56, COLORS.mint, () => {}, 204, 0, 19);
-                } else if (owned) {
-                    createCozyButton(row, '切换使用', 136, 56, COLORS.pink, () => {
-                        SaveManager.instance.buyOrEquipTheme(th.id);
-                        this.applyActiveRoomTheme();
-                        AudioManager.instance.playSfx('sfx_win', 0.8);
-                        this.openWardrobeThemeModal('themes');
-                    }, 204, 0, 19, COLORS.white);
-                } else {
-                    createCozyButton(row, `${th.cost} 鱼干解锁`, 144, 56, save.fish >= th.cost ? COLORS.gold : new Color(216, 208, 200, 255), () => {
-                        if (SaveManager.instance.buyOrEquipTheme(th.id)) {
-                            this.applyActiveRoomTheme();
-                            this.refreshCurrency();
-                            AudioManager.instance.playSfx('sfx_win');
-                            this.openWardrobeThemeModal('themes');
-                        } else {
-                            spawnFloatText(this.modalLayer, '小鱼干不够喵~', 0, 0, COLORS.textDark, 22);
-                        }
-                    }, 204, 0, 19);
-                }
+                // Compare the same painted window using the actual room overlay and outer colour.
+                const preview = createUINode('ThemeSample', row);
+                preview.setPosition(-214, 0, 0);
+                const mat = new Color();
+                Color.fromHEX(mat, th.bgHex);
+                drawRoundedPanel(preview, 136, 154, 15, mat, COLORS.binding, 2, false);
+                createSpriteNode(preview, HOME_ART + 'room', 108, 136);
+                const tint = new Color();
+                Color.fromHEX(tint, th.overlayHex);
+                tint.a = th.overlayAlpha;
+                drawRoundedPanel(createUINode('Tint', preview), 108, 136, 0, tint, null, 0, false);
+                const name = th.name.replace(/（默认）|滤镜$|氛围$/, '');
+                createLabel(row, name, 30, COLORS.textDark, -3, 24, true, 236).horizontalAlign = Label.HorizontalAlign.LEFT;
+                createLabel(row, tones[th.id] || th.desc, 24, COLORS.textMuted, -3, -25, false, 236)
+                    .horizontalAlign = Label.HorizontalAlign.LEFT;
+                this.decorAction(row, 198, 0, active, owned, th.cost, '解锁', () => {
+                    if (!SaveManager.instance.buyOrEquipTheme(th.id)) {
+                        spawnFloatText(this.modalLayer, `还差 ${th.cost - save.fish} 鱼干`, 0, 0, COLORS.cranberry, 25);
+                        return;
+                    }
+                    this.applyActiveRoomTheme();
+                    this.refreshCurrency();
+                    AudioManager.instance.playSfx('sfx_win', owned ? 0.8 : 1);
+                    this.openWardrobeThemeModal('themes', selectedCatIdx, selectedZone);
+                });
             });
         }
     }
 
     // ==================== 4B. STAR GACHA MACHINE (3 STARS / SPIN -> WALL DECORS!) ====================
-    private openStarGachaModal(lastResult?: { title: string; desc: string }): void {
-        const panel = this.createModalFrame('扭蛋花圃', 654, 1120, HOME_ART + 'garden');
-        const save = SaveManager.instance.data;
+    private openStarGachaModal(result?: ReturnType<SaveManager['spinStarGacha']>): void {
+        const panel = this.funPanel(false);
+        const manager = SaveManager.instance;
+        const save = manager.data;
+        const cost = SaveManager.spinCost;
+        const canSpin = save.stars >= cost;
+        const collected = WALL_DECORS.filter(w => save.ownedWallDecor.includes(w.id)).length;
+        const complete = collected === WALL_DECORS.length;
+        const prize = WALL_DECORS.find(w => w.id === result?.wallDecorId);
+        const banner = createUINode('GachaBanner', panel);
+        banner.setPosition(0, 218, 0);
+        drawModalTray(banner, 310);
 
-        this.funTabs(panel, false);
+        // Keep balance and action in the same places before and after every draw.
+        const left = -177;
+        const right = 99;
+        let title = complete ? '挂饰已集齐' : '扭出限定挂饰';
+        let detail = complete ? '还可抽鱼干或道具' : '还有鱼干和营业道具';
+        if (prize) {
+            this.gardenArt(banner, prize.texture, 174, 150, left, 47);
+            const zone = MANOR_ZONES.find(z => z.id === prize.zone)!;
+            title = prize.name;
+            detail = this.isZoneUnlocked(prize.zone) ? `已挂在${zone.name}` : `${zone.name}开放后挂上`;
+        } else if (result) {
+            if (result.kind === 'prop_pack') {
+                createSpriteNode(banner, 'textures/a5/prop_extraSlot', 112, 112, left + 32, 45);
+                createSpriteNode(banner, 'textures/a5/prop_magnet', 102, 102, left - 38, 21);
+            } else {
+                createSpriteNode(banner, 'textures/a5/goods_fish_bag', 136, 136, left, 35);
+            }
+            title = result.title || '';
+            detail = result.desc || '';
+        } else {
+            this.gardenArt(banner, 'textures/garden/wish_machine', 148, 174, left, 43);
+            createSpriteNode(banner, 'textures/a2/glint', 32, 32, left + 78, 41);
+        }
+        createSpriteNode(banner, 'textures/a2/glint', 38, 38, left - 82, 94);
+        const balance = createSpriteNode(banner, HOME_ART + 'pill', 178, 68, left, -86);
+        createSpriteNode(balance, 'textures/ui/icon_star', 46, 46, -49, 0);
+        createLabel(balance, String(save.stars), 32, COLORS.textDark, 22, 0, true, 88);
+        createLabel(banner, title, 32, result ? COLORS.cranberry : COLORS.textDark, right, 94, true, 346);
+        createLabel(banner, detail, 24, COLORS.textMuted, right, 43, false, 344);
+        const spinText = canSpin ? `${result ? '再扭一次' : '扭一次'} · ${cost} 颗星` : '去闯关攒星';
+        createCozyButton(banner, spinText, 308, 76, COLORS.cranberry, () => {
+            if (!canSpin) {
+                this.cbs.onPlayLevel(save.currentLevel);
+                return;
+            }
+            const draw = manager.spinStarGacha();
+            if (!draw.ok) return;
+            AudioManager.instance.playSfx('sfx_win');
+            AudioManager.instance.playSfx('sfx_meow');
+            this.refreshCurrency();
+            this.renderManorWorld();
+            this.openStarGachaModal(draw);
+        }, right, -86, 28, COLORS.cream, false, 88);
+        const stars = canSpin ? `可扭 ${this.spins} 次` : `还差 ${cost - save.stars} 颗星`;
+        createLabel(banner, `${stars} · 首通 +2 星`, 23, COLORS.leafInk, right, -5, true, 324);
+        if (result) spawnSparkles(banner, left, 40, 10, '#FFD452');
 
-        const banner = this.paperCard(panel, 'GachaBanner', 0, 246, 594, 240, 'ready');
-        createSpriteNode(banner, 'textures/a2/gift', 150, 150, -194, 6);
-        createSpriteNode(banner, 'textures/a2/glint', 44, 44, -250, 75);
-        createLabel(banner, `闯关星  ${save.stars}  颗`, 28, COLORS.textDark, 80, 82, true, 360);
-        const hint = lastResult ? lastResult.title + '  ' + lastResult.desc : '每关首通获得 2 颗星，有机会扭出限定挂饰、鱼干或道具。';
-        this.note(banner, hint, 85, 12, 368, 3);
-
-        const canSpin = this.spins > 0;
-        createCozyButton(
-            banner,
-            canSpin ? `用 ${SaveManager.spinCost} 颗星扭一次` : `还差 ${SaveManager.spinCost - save.stars} 颗星 · 去闯关`,
-            360,
-            52,
-            canSpin ? COLORS.cranberry : COLORS.gold,
-            () => {
-                if (!canSpin) {
-                    this.cbs.onPlayLevel(save.currentLevel);
-                    return;
-                }
-                const res = SaveManager.instance.spinStarGacha();
-                if (res.ok && res.title) {
-                    AudioManager.instance.playSfx('sfx_win');
-                    AudioManager.instance.playSfx('sfx_meow');
-                    spawnSparkles(this.fxLayer, 0, 120, 24, '#FFD452');
-                    this.refreshCurrency();
-                    this.renderManorWorld();
-                    this.openStarGachaModal({ title: res.title, desc: res.desc || '' });
-                }
-            },
-            80, -71, 24, canSpin ? COLORS.white : COLORS.textDark
-        );
-
-        createLabel(panel, `墙面挂饰图鉴    ${save.ownedWallDecor.length} / ${WALL_DECORS.length}`, 25, COLORS.textDark, 0, 76);
+        const book = createSpriteNode(panel, HOME_ART + 'mission', 314, 62, 0, 15);
+        createLabel(book, `挂饰图鉴   ${collected} / ${WALL_DECORS.length}`, 27, COLORS.textDark, 0, 0);
         WALL_DECORS.forEach((wd, idx) => {
-            const cy = -52 - Math.floor(idx / 2) * 190;
             const owned = save.ownedWallDecor.includes(wd.id);
-            const card = this.paperCard(panel, `WD_${wd.id}`, idx % 2 ? 152 : -152, cy, 286, 174, owned ? 'selected' : 'plain');
-            const scale = Math.min(98 / wd.width, 118 / wd.height);
-            createSpriteNode(card, wd.texture, wd.width * scale, wd.height * scale, -82, 5, owned ? undefined : '#BBA693');
-            createLabel(card, wd.name, 22, COLORS.textDark, 52, 45, true, 166);
+            const current = wd.id === prize?.id;
             const zone = MANOR_ZONES.find(z => z.id === wd.zone)!;
-            createLabel(card, zone.name, 20, COLORS.textMuted, 52, 2, false, 160);
-            createLabel(card, owned ? '已挂上' : '扭蛋获取', 20, owned ? COLORS.leafInk : COLORS.binding, 52, -43);
+            const cx = (idx % 3 - 1) * 201;
+            const cy = -153 - Math.floor(idx / 3) * 265;
+            const card = this.paperCard(panel, `WD_${wd.id}`, cx, cy, 186, 244,
+                current ? 'ready' : owned ? 'selected' : 'plain');
+            this.gardenArt(card, wd.texture, 156, 116, 0, 45);
+            // Keep the full collection name in the prize banner.
+            const name = wd.name.replace(/挂饰|复古|画框|玻璃|派对/g, '');
+            createLabel(card, name, 26, COLORS.textDark, 0, -41, true, 164);
+            const status = current ? '新获得' : this.isZoneUnlocked(wd.zone) ? '已挂' : '已收藏';
+            const caption = owned ? `${zone.name} · ${status}` : zone.name;
+            const ink = current ? COLORS.cranberry : owned ? COLORS.leafInk : COLORS.textMuted;
+            createLabel(card, caption, 23, ink, 0, -83, false, 168);
         });
     }
 
     // ==================== 4C. v6 SEVEN-DAY CHECK-IN & DAILY SPECIAL CHALLENGE ====================
-    private rewardLines(r: typeof SEVEN_DAY_REWARDS[number]): string[] {
+    private rewardLines(r: typeof SEVEN_DAY_REWARDS[number], compact = false): string[] {
         const lines = [`鱼干 +${r.fish}   钻石 +${r.gems}`];
         const extras: string[] = [];
         if (r.stars) extras.push('星星 +' + r.stars);
         if (r.prop) {
-            const names = { undo: '撤销', magnet: '魔法打包', extraSlot: '加收纳筐', shuffle: '洗牌' };
-            extras.push(names[r.prop] + ' ×' + r.propCount);
+            const name = compact && r.prop === 'extraSlot' ? '收纳筐' : PROP_NAMES[r.prop];
+            extras.push(name + (compact ? '×' : ' ×') + r.propCount);
         }
         if (r.freeFinish) {
             const { kind, styleId } = r.freeFinish;
             const styles = kind === 'wall' ? ROOM_WALL_STYLES : ROOM_FLOOR_STYLES;
-            extras.push(styles.find(s => s.id === styleId)!.name + (kind === 'wall' ? '墙纸' : '地板'));
+            const name = compact && styleId === 'sweet_pink' ? '樱粉条纹' : styles.find(s => s.id === styleId)!.name;
+            extras.push(name + (kind === 'wall' ? '墙纸' : '地板'));
         }
-        return lines.concat(extras.join('   '));
+        return lines.concat(extras);
     }
 
-    private openDailyEventsModal(tab: 'checkin' | 'challenge' = 'checkin'): void {
+    private checkInBonus(parent: Node, reward: typeof SEVEN_DAY_REWARDS[number], x: number, y: number,
+        large = false, justClaimed = false): void {
+        const extras = this.rewardLines(reward, !large).slice(1);
+        const size = large ? 44 : 34;
+        const font = large ? 26 : 23;
+        const pair = !!reward.stars && !!reward.prop;
+        const stacked = pair && !large ? 23 : 0;
+        const bonus = (texture: string, text: string, cx: number, cy: number, width: number) => {
+            createSpriteNode(parent, texture, size, size, cx - width / 2, cy);
+            createLabel(parent, text, font, COLORS.textDark, cx + size / 2 + 3, cy, large, width);
+        };
+        if (reward.stars) {
+            bonus('textures/ui/icon_star', pair ? '×' + reward.stars : extras[0],
+                x - (pair && large ? 111 : 0), y + stacked, pair ? 48 : 99);
+        }
+        if (reward.prop) {
+            const text = extras[reward.stars ? 1 : 0];
+            bonus('textures/a5/prop_' + reward.prop, text, x + (pair && large ? 56 : 0), y - stacked,
+                Math.min(large ? 160 : 128, (text.length - 0.5) * font));
+        }
+        if (reward.freeFinish) {
+            const { kind, styleId } = reward.freeFinish;
+            const wall = kind === 'wall';
+            const style = (wall ? ROOM_WALL_STYLES : ROOM_FLOOR_STYLES).find(s => s.id === styleId)!;
+            const text = (justClaimed ? '已换上' : '') + extras[0];
+            const width = large ? Math.min(252, text.length * font) : 128;
+            const swatch = createUINode('FinishBonus', parent);
+            swatch.setPosition(x - width / 2, y, 0);
+            swatch.setScale(size / 110, size / 110, 1);
+            this.finishSwatch(swatch, style, wall, 0);
+            createLabel(parent, text, font, COLORS.textDark, x + size / 2 + 3, y, large, width);
+        }
+    }
+
+    private showCheckIn(panel: Node, justClaimed: boolean): void {
+        const manager = SaveManager.instance;
+        const total = manager.data.checkInDaysClaimed;
+        const canSign = manager.canClaimTodayCheckIn();
+        // Keep the prize visible through the end of its day, even at the cycle boundary.
+        const days = SEVEN_DAY_REWARDS.length;
+        const day = canSign ? manager.getNextCheckInDay() : (total % days || days);
+        const today = SEVEN_DAY_REWARDS[day - 1];
+        const hero = createUINode('DailyGiftTray', panel);
+        hero.setPosition(0, 186, 0);
+        drawModalTray(hero, 328);
+        const cat = createSpriteNode(hero, HOME_ART + (canSign ? 'orangeOffer' : 'orangeHi'), 194, 204, -165, -6);
+        createSpriteNode(hero, 'textures/a2/glint', 40, 40, -239, 92);
+        createSpriteNode(hero, 'textures/a2/glint', 30, 30, -95, 99);
+        const focus = 105;
+        createLabel(hero, `第 ${day} 天 · ${day === days ? '传奇大礼' : '今日奖励'}`, 30,
+            COLORS.textDark, focus, 98, true, 308);
+        createSpriteNode(hero, HOME_ART + 'fish', 56, 44, focus - 120, 40);
+        createLabel(hero, '+' + today.fish, 33, COLORS.textDark, focus - 48, 40, true, 86);
+        createSpriteNode(hero, HOME_ART + 'gem', 50, 42, focus + 40, 40);
+        createLabel(hero, '+' + today.gems, 33, COLORS.textDark, focus + 108, 40, true, 78);
+        this.checkInBonus(hero, today, focus, -14, true, justClaimed);
+
+        if (canSign) {
+            createCozyButton(hero, '领取今日奖励', 306, 72, COLORS.cranberry, () => {
+                if (!manager.claimTodayCheckIn()) return;
+                AudioManager.instance.playSfx('sfx_win');
+                AudioManager.instance.playSfx('sfx_meow');
+                this.refreshCurrency();
+                this.renderManorWorld();
+                this.openDailyEventsModal('checkin', true);
+            }, focus, -86, 28, COLORS.cream);
+        } else {
+            const stamp = createUINode('ClaimedStamp', hero);
+            stamp.setPosition(focus, -86, 0);
+            drawRoundedPanel(stamp, 306, 68, 30, new Color(228, 244, 221), new Color(117, 168, 119), 2, false);
+            createSpriteNode(stamp, 'textures/ui/cat_paw_overlay', 42, 42, -117, 0);
+            createLabel(stamp, day === days ? '已领完 · 明天新一轮' : '已领取 · 明天再来',
+                25, COLORS.leafInk, 23, 0, true, 235);
+            if (justClaimed) {
+                // Play on the new sheet, above the dimmer and away from the prize amounts.
+                spawnSparkles(hero, cat.position.x, cat.position.y, 16, '#FFD452');
+                stamp.setScale(1.14, 1.14, 1);
+                tween(stamp).to(0.22, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+            }
+        }
+
+        createLabel(panel, '七日签到', 28, COLORS.textDark, -222, -22);
+        createLabel(panel, `累计签到 ${total} 天`, 24, COLORS.textMuted, 153, -22, false, 274)
+            .horizontalAlign = Label.HorizontalAlign.RIGHT;
+        for (const reward of SEVEN_DAY_REWARDS) {
+            const current = reward.day === day;
+            const claimed = reward.day < day || (current && !canSign);
+            const grand = reward.day === days;
+            const index = reward.day - 1;
+            const card = this.paperCard(panel, `CheckInDay_${reward.day}`,
+                grand ? 0 : (index % 3 - 1) * 204, grand ? -455 : -136 - Math.floor(index / 3) * 163,
+                grand ? 598 : 188, grand ? 134 : 148,
+                current ? claimed ? 'selected' : 'ready' : claimed ? 'muted' : 'plain');
+            const ink = claimed ? COLORS.leafInk : current ? COLORS.cranberry : COLORS.textDark;
+            const title = current && !claimed ? '今天' : `第 ${reward.day} 天`;
+            if (grand) {
+                createSpriteNode(card, 'textures/a2/gift', 100, 100, -225, 0);
+                createLabel(card, title + ' · 传奇大礼', 26, ink, -46, 25, true, 238);
+                this.checkInBonus(card, reward, 178, 0);
+            } else {
+                createLabel(card, claimed ? `第${reward.day}天 · 已领` : title, claimed ? 23 : 25,
+                    ink, 0, 47, current || !claimed, 164);
+                this.checkInBonus(card, reward, 0, 1);
+            }
+            const cx = grand ? -46 : 0;
+            const cy = grand ? -24 : -46;
+            const spread = grand ? 54 : 44;
+            createSpriteNode(card, HOME_ART + 'fish', 35, 27, cx - spread - 20, cy);
+            createLabel(card, String(reward.fish), 24, COLORS.textMuted, cx - spread + 22, cy, false, 48);
+            createSpriteNode(card, HOME_ART + 'gem', 31, 27, cx + spread - 18, cy);
+            createLabel(card, String(reward.gems), 24, COLORS.textMuted, cx + spread + 20, cy, false, 38);
+        }
+    }
+
+    private openDailyEventsModal(tab: 'checkin' | 'challenge' = 'checkin', justClaimed = false): void {
         const panel = this.createModalFrame('活动中心', 656, 1100, HOME_ART + 'gift');
-        const canSign = SaveManager.instance.canClaimTodayCheckIn();
-        const challengeDone = SaveManager.instance.isDailyChallengeDoneToday();
-
         this.addActivityHubTabs(panel, tab);
-
         if (tab === 'checkin') {
-            const nextDay = SaveManager.instance.getNextCheckInDay();
-            const claimedCycleCount = SaveManager.instance.data.checkInDaysClaimed % 7;
-            const summary = canSign ? `今天可领取第 ${nextDay} 天福利`
-                : `今日已领取 · 累计签到 ${SaveManager.instance.data.checkInDaysClaimed} 天`;
-            createLabel(panel, summary, 25, COLORS.textMuted, 0, 326);
-
-            // Days 1..6 in 2x3 grid
-            SEVEN_DAY_REWARDS.slice(0, 6).forEach((rw, idx) => {
-                const col = idx % 2;
-                const row = Math.floor(idx / 2);
-                const cx = col === 0 ? -152 : 152;
-                const cy = 203 - row * 174;
-                const isClaimed = canSign ? rw.day < nextDay : (claimedCycleCount === 0 ? true : rw.day <= claimedCycleCount);
-                const isToday = canSign && rw.day === nextDay;
-
-                const card = this.paperCard(panel, `CheckInDay_${rw.day}`, cx, cy, 286, 154,
-                    isToday ? 'ready' : isClaimed ? 'muted' : 'plain');
-                const title = `第 ${rw.day} 天` + (isToday ? ' · 今日可领' : isClaimed ? ' · 已领取' : '');
-                createLabel(card, title, 23, isToday ? COLORS.cranberry : COLORS.textDark, 0, 48, true);
-                createSpriteNode(card, HOME_ART + 'fish', 48, 36, -102, 0);
-                createLabel(card, '+' + rw.fish, 23, COLORS.textDark, -44, 0);
-                createSpriteNode(card, HOME_ART + 'gem', 40, 36, 34, 0);
-                createLabel(card, '+' + rw.gems, 23, COLORS.textDark, 88, 0);
-                createLabel(card, this.rewardLines(rw)[1], 22, COLORS.textMuted, 0, -45, true, 262);
-            });
-
-            // Day 7 Grand Prize wide banner!
-            const d7 = SEVEN_DAY_REWARDS[6];
-            const isD7Today = canSign && nextDay === 7;
-            const d7Card = this.paperCard(panel, 'CheckInDay_7', 0, -316, 590, 150, isD7Today ? 'ready' : 'plain');
-            createSpriteNode(d7Card, 'textures/a2/gift', 124, 124, -202, 0);
-            const state = isD7Today ? ' · 今日可领' : !canSign && !claimedCycleCount ? ' · 已领取' : '';
-            createLabel(d7Card, '第 7 天 · 传奇大礼' + state, 24, COLORS.cranberry, 62, 43, true, 414);
-            this.rewardLines(d7).forEach((line, i) => createLabel(d7Card, line, 22, COLORS.textDark, 62, -4 - i * 36, true, 410));
-
-            createCozyButton(
-                panel,
-                canSign ? `领取第 ${nextDay} 天福利` : '今日已签到 · 明天再来',
-                440,
-                74,
-                canSign ? COLORS.cranberry : new Color(206, 198, 190, 255),
-                () => {
-                    if (!canSign) return;
-                    const got = SaveManager.instance.claimTodayCheckIn();
-                    if (got) {
-                        AudioManager.instance.playSfx('sfx_win');
-                        AudioManager.instance.playSfx('sfx_meow');
-                        spawnSparkles(this.fxLayer, 0, 120, 26, '#FFD452');
-                        this.refreshCurrency();
-                        this.renderManorWorld();
-                        this.openDailyEventsModal('checkin');
-                        spawnFloatText(this.modalLayer, '已领取  ' + this.rewardLines(got).join('   '), 0, -432, COLORS.cranberry, 20);
-                    }
-                },
-                0,
-                -465,
-                26,
-                canSign ? COLORS.white : COLORS.textDark
-            );
+            this.showCheckIn(panel, justClaimed);
             return;
         }
 
-        // Tab 2: Today's Special Rotating Challenge Level!
         const today = getTodayDateKey();
-        const dailyLvl = getDailyChallengeLevel(today);
-        const modeName = dailyLvl.mode === 'order_rush' ? '甜品极速出餐' : '货架全盲盒锁柜';
-        const hero = this.paperCard(panel, 'DailyChallengeHero', 0, 40, 590, 540);
-        createSpriteNode(hero, 'textures/a2/glint', 48, 48, -118, 176);
-        createSpriteNode(hero, 'textures/a2/glint', 32, 32, 117, 114);
-        createSpriteNode(hero, dailyLvl.mode === 'order_rush' ? 'textures/items/item_matcha_cake' : 'textures/items/mystery_box', 180, 180, 0, 152);
-        createLabel(hero, `${dailyLvl.title}`, 26, COLORS.textDark, 0, 12, true, 540);
-        createLabel(hero, `${today} · ${modeName}`, 22, COLORS.textMuted, 0, -32, true, 540);
+        const level = getDailyChallengeLevel(today);
+        const rush = level.orderRush;
+        const done = SaveManager.instance.isDailyChallengeDoneToday();
+        const goal = rush ? `${rush.timeLimit} 秒内完成 ${rush.targetOrders} 单` : `${level.shelf!.timeLimit} 秒内清空货架`;
+        const hero = createUINode('ChallengeStage', panel);
+        hero.setPosition(0, 200, 0);
+        drawModalTray(hero, 300);
+        createSpriteNode(hero, HOME_ART + (done ? 'orangeHi' : 'orangeLook'), 176, 201, -175, 3);
+        createSpriteNode(hero, rush ? 'textures/a5/goods_matcha_cake' : 'textures/items/mystery_box', 88, 88, -111, -66);
+        createSpriteNode(hero, 'textures/a2/glint', 38, 38, -229, 80);
+        createSpriteNode(hero, 'textures/a2/glint', 30, 30, -92, 76);
+        const [, month, date] = today.split('-').map(Number);
+        createLabel(hero, `${month} 月 ${date} 日 · ${MODE_LABELS[level.mode].full}`, 25, COLORS.textMuted,
+            100, 79, false, 320);
+        createLabel(hero, level.title.replace(/^今日挑战\s*·\s*/, ''), 36, COLORS.textDark, 100, 10, true, 322);
+        const objective = createSpriteNode(hero, HOME_ART + 'pill', 328, 76, 100, -70);
+        if (done) createSpriteNode(objective, 'textures/ui/cat_paw_overlay', 43, 43, -87, 0);
+        createLabel(objective, done ? '今日已完成' : goal, 27, done ? COLORS.leafInk : COLORS.cranberry,
+            done ? 23 : 0, 0, true, 295);
 
-        const descLbl = createLabel(
-            hero,
-            dailyLvl.mode === 'order_rush'
-                ? '黄金急单概率翻倍，完成可多得 15 鱼干和随机道具'
-                : '开局选一张祝福，留意盲盒、玻璃柜和黄金商品',
-            20,
-            new Color(118, 76, 52, 255),
-            0,
-            -98,
-            true
-        );
-        descLbl.overflow = Label.Overflow.RESIZE_HEIGHT;
-        descLbl.lineHeight = 30;
-        ensureUITransform(descLbl.node, 510, 72);
+        const tip = createUINode('ChallengeTip', panel);
+        tip.setPosition(0, -26, 0);
+        createSpriteNode(tip, rush ? 'textures/a2/bell' : 'textures/a2/gift', 72, 72, -236, 0);
+        const headline = done ? goal : rush ? '黄金急单概率约翻倍' : '开局可选营业祝福';
+        const detail = rush ? '每份黄金急单多得 15 鱼干和 1 件随机道具' : '留意盲盒、玻璃柜和黄金商品';
+        createLabel(tip, headline, 27, COLORS.textDark, 54, 23, true, 466).horizontalAlign = Label.HorizontalAlign.LEFT;
+        createLabel(tip, detail, 24, COLORS.textMuted, 54, -24, false, 466).horizontalAlign = Label.HorizontalAlign.LEFT;
 
-        const rewBar = createUINode('DailyRewBar', hero);
-        rewBar.setPosition(0, -204, 0);
-        drawRoundedPanel(rewBar, 546, 72, 20, COLORS.warmPanel, COLORS.seam, 2, false);
-        createLabel(
-            rewBar,
-            challengeDone ? '今日首通奖励已领取，可继续练习' : '首通基础奖励   鱼干 +180   星星 +3   钻石 +10',
-            19,
-            challengeDone ? new Color(68, 152, 92, 255) : new Color(216, 86, 46, 255),
-            0,
-            0,
-            true,
-            496
-        );
+        const { first, replay } = DAILY_CHALLENGE_REWARDS;
+        const heading = done ? '重玩奖励' : '首通基础奖励';
+        createLabel(panel, heading, 28, COLORS.textDark, -150, -124, true, 288).horizontalAlign = Label.HorizontalAlign.LEFT;
+        createLabel(panel, done ? '首通奖励已领' : '鱼干另计加成', 24, done ? COLORS.leafInk : COLORS.textMuted,
+            166, -124, done, 256).horizontalAlign = Label.HorizontalAlign.RIGHT;
+        if (done) {
+            const card = this.paperCard(panel, 'ReplayReward', 0, -254, 594, 174);
+            createSpriteNode(card, HOME_ART + 'fish', 102, 80, -194, 0);
+            createLabel(card, `基础鱼干 +${replay.fish}`, 32, COLORS.textDark, 70, 28, true, 362);
+            createLabel(card, '局内奖励和庄园加成照常计算', 24, COLORS.textMuted, 70, -32, false, 378);
+        } else {
+            const prizes = [
+                { name: '鱼干', amount: first.fish, icon: HOME_ART + 'fish', w: 84, h: 65 },
+                { name: '闯关星', amount: first.stars, icon: 'textures/ui/icon_star', w: 72, h: 72 },
+                { name: '钻石', amount: first.gems, icon: HOME_ART + 'gem', w: 80, h: 68 },
+            ];
+            prizes.forEach((prize, i) => {
+                const card = this.paperCard(panel, 'Prize_' + prize.name, (i - 1) * 203, -254, 188, 174);
+                createSpriteNode(card, prize.icon, prize.w, prize.h, 0, 27);
+                createLabel(card, `${prize.name} +${prize.amount}`, 26, COLORS.textDark, 0, -44, true, 166);
+            });
+        }
 
-        createCozyButton(
-            panel,
-            challengeDone ? '重温今日挑战' : '开始今日挑战',
-            456,
-            82,
-            COLORS.cranberry,
-            () => {
-                this.cbs.onPlayDailyChallenge();
-            },
-            0,
-            -363,
-            26,
-            COLORS.white
-        );
+        const start = createSpriteNode(panel, HOME_ART + 'play', 516, 122, 0, -440);
+        createLabel(start, done ? '再挑战一次' : '开始挑战', 35, COLORS.cream, 21, 4, true, 292);
+        bindButtonPress(start, () => this.cbs.onPlayDailyChallenge());
     }
 
     // ==================== 4D. v7 MANOR PROSPERITY & 12-ZONE ECONOMY DETAILS MODAL ====================
     private openProsperityModal(): void {
-        const panel = this.createModalFrame('庄园繁华等级', 654, 958, HOME_ART + 'flag');
-        const p = SaveManager.instance.getProsperityInfo();
-        const zonesOpen = SaveManager.instance.getUnlockedZoneCount();
-        const multPct = Math.round((SaveManager.instance.getZoneRewardMultiplier() - 1) * 100);
-        const offlineCap = SaveManager.instance.getOfflineFishCap();
+        const panel = this.createModalFrame('庄园繁华等级', 654, 1140, HOME_ART + 'flag');
+        const manager = SaveManager.instance;
+        const p = manager.getProsperityInfo();
+        const next = p.level < PROSPERITY_TIERS.length ? `还差 ${p.nextMinScore - p.score} 分升级` : '已满级';
+        this.manorProgress(panel, p.badgeIcon, `Lv.${p.level}  ${p.title}`,
+            `繁华度 ${p.score}  ·  ${next}`, p.progressPct);
 
-        const hero = this.paperCard(panel, 'ProsHero', 0, 276, 592, 174, 'ready');
-        createSpriteNode(hero, p.badgeIcon, 56, 56, -226, 48);
-        createLabel(hero, `Lv.${p.level} · ${p.title}`, 27, COLORS.textDark, 0, 50, true);
-        createLabel(hero, `当前繁华度：${p.score} 分${p.level < PROSPERITY_TIERS.length ? `（下一级需 ${p.nextMinScore} 分）` : '（已达传奇满级！）'}`, 20, new Color(206, 92, 48, 255), 0, 6, true);
-        createLabel(hero, `${zonesOpen}/${MANOR_ZONES.length} 区 · 鱼干 +${multPct}% · 离线最多 ${offlineCap} 鱼干`, 23, COLORS.leafInk, 0, -40, true, 556);
-
-        createLabel(panel, '装扮房间、提升猫咪好感，都能增加繁华度', 23, COLORS.textMuted, 0, 152, false, 580);
-
-        // Clean 2 cols x 5 rows grid for all 10 Prosperity Tiers!
-        PROSPERITY_TIERS.forEach((t, idx) => {
-            const col = idx % 2;
-            const row = Math.floor(idx / 2);
-            const cx = col === 0 ? -150 : 150;
-            const cy = 78 - row * 104;
-            const reached = p.score >= t.minScore;
-            const card = this.paperCard(panel, `Tier_${t.level}`, cx, cy, 286, 88, reached ? 'selected' : 'plain');
-            createSpriteNode(card, t.badgeIcon, 46, 46, -112, 0);
-            createLabel(card, `Lv.${t.level} ${t.title}`, 22, COLORS.textDark, 24, 18, true, 218);
-            createLabel(card, reached ? `已达成 · ${t.minScore} 分` : `需 ${t.minScore} 繁华度`, 21, reached ? COLORS.leafInk : COLORS.textMuted, 24, -18, true, 218);
+        const stats = [
+            ['开放区域', `${manager.getUnlockedZoneCount()}/${MANOR_ZONES.length}`],
+            ['通关鱼干', `+${Math.round((manager.getZoneRewardMultiplier() - 1) * 100)}%`],
+            ['离线鱼干上限', String(manager.getOfflineFishCap())],
+        ];
+        stats.forEach(([label, value], i) => {
+            const x = (i - 1) * 194;
+            createLabel(panel, value, 30, COLORS.leafInk, x, 199, true, 176);
+            createLabel(panel, label, 23, COLORS.textMuted, x, 158, false, 176);
         });
+
+        PROSPERITY_TIERS.forEach((t, idx) => {
+            const cx = idx % 2 ? 152 : -152;
+            const cy = 73 - Math.floor(idx / 2) * 121;
+            const reached = p.score >= t.minScore;
+            const current = t.level === p.level;
+            const card = this.paperCard(panel, `Tier_${t.level}`, cx, cy, 288, 105,
+                current ? 'selected' : reached ? 'plain' : 'muted');
+            createSpriteNode(card, t.badgeIcon, 60, 60, -99, 0);
+            createLabel(card, t.title, 25, current ? COLORS.leafInk : COLORS.textDark, 32, 20, true, 191);
+            const threshold = reached ? `${t.minScore} 分` : `需 ${t.minScore} 分`;
+            createLabel(card, `Lv.${t.level}  ·  ${threshold}`, 22,
+                reached ? COLORS.leafInk : COLORS.textMuted, 32, -21, false, 192);
+        });
+        createLabel(panel, '装扮房间、提升猫咪好感可增加繁华度', 23, COLORS.textMuted, 0, -510, false, 582);
     }
 
     // ==================== 4E. v6 ONE-CLICK POLAROID PHOTO MODE ====================
@@ -3520,52 +4128,61 @@ export class ShopHomeView {
         const save = SaveManager.instance.data;
         const p = SaveManager.instance.getProsperityInfo();
 
-        // Vintage Cream Polaroid Outer Borders (leaving a clean crystal-clear window in the center!)
-        const frameGfxNode = createUINode('PolaroidFrame', layer);
-        const g = frameGfxNode.addComponent(Graphics);
-        g.fillColor = new Color(255, 250, 240, 255);
-        // Top border
-        g.rect(-360, 440, 720, 200);
-        // Bottom wide Polaroid signature chin
-        g.rect(-360, -640, 720, 340);
-        // Left & right crisp margins
-        g.rect(-360, -300, 34, 740);
-        g.rect(326, -300, 34, 740);
-        g.fill();
+        const frame = createUINode('PolaroidFrame', layer).addComponent(Graphics);
+        const heading = createUINode('PhotoHeading', layer);
+        createSpriteNode(heading, HOME_ART + 'mission', 456, 84, 0, 24);
+        createSpriteNode(heading, 'textures/a2/ticket', 77, 77, -257, 24);
+        createSpriteNode(heading, 'textures/a2/glint', 53, 53, 258, 24);
+        createLabel(heading, '庄园拍立得', 35, COLORS.textDark, 0, 25);
+        createLabel(heading, '拖动画面调整构图', 24, COLORS.textMuted, 0, -46, false);
 
-        // Inner vintage cocoa photo cutout border
-        g.strokeColor = COLORS.outline;
-        g.lineWidth = 5;
-        g.roundRect(-326, -300, 652, 740, 14);
-        g.stroke();
+        const caption = createUINode('PhotoCaption', layer);
+        const rank = createLabel(caption, `Lv.${p.level}  ${p.title}  ·  繁华度 ${p.score}`, 26, COLORS.textDark, 0, 0, true, 634);
+        createLabel(caption, `猫咪 ${save.unlockedCats.length}/${CATS.length}    家具 ${save.ownedFurniture.length}/${FURNITURE_LIST.length}    ${save.winStreak} 连胜`,
+            24, COLORS.leafInk, 0, 0, true, 634);
+        const stamp = createLabel(caption, `猫咪整理屋  ·  ${getTodayDateKey()}`, 22, COLORS.textMuted, 0, 0, false);
+        const tools = createUINode('PhotoTools', layer);
+        const trayHeight = 140;
+        drawToolTray(tools, trayHeight);
 
-        // Top Polaroid header caption
-        createLabel(layer, 'COZY CAT TIDY · 庄园打卡拍立得', 24, COLORS.textDark, 0, 548, true);
-        createLabel(layer, '拖动画面调整构图', 23, COLORS.textMuted, 0, 496, false);
-
-        // Bottom Polaroid handwritten-style signature stamp!
-        createLabel(layer, `Lv.${p.level} ${p.title} · 繁华度 ${p.score}`, 25, COLORS.textDark, 0, -365, true);
-        createLabel(
-            layer,
-            `${save.unlockedCats.length}/${CATS.length} 只猫咪  ·  ${save.ownedFurniture.length}/${FURNITURE_LIST.length} 件家具  ·  ${save.winStreak} 连胜`,
-            19,
-            COLORS.textMuted,
-            0,
-            -415,
-            true
-        );
-        createLabel(layer, `${getTodayDateKey()} · 《猫咪整理屋》我的梦想庄园`, 17, new Color(188, 126, 86, 255), 0, -460, true);
-
-        // Clean control buttons at the bottom of the Polaroid card
-        createCozyButton(layer, '全景/近景', 194, 62, COLORS.mint, () => {
+        // Keep the viewfinder aligned with the room. Cover the extra canvas beyond the safe area.
+        onLayout(layer, m => {
+            const top = this.mapCenterY + this.mapHalfHeight - 12;
+            const bottom = this.mapCenterY - this.mapHalfHeight + 18;
+            const half = m.fullW / 2;
+            frame.clear();
+            frame.fillColor = COLORS.cream;
+            frame.rect(-half, top, m.fullW, m.fullH / 2 - top);
+            frame.rect(-half, -m.fullH / 2, m.fullW, m.fullH / 2 + bottom);
+            frame.rect(-half, bottom, half - 348, top - bottom);
+            frame.rect(348, bottom, half - 348, top - bottom);
+            frame.fill();
+            frame.strokeColor = COLORS.binding;
+            frame.lineWidth = 7;
+            frame.roundRect(-348, bottom, 696, top - bottom, 10);
+            frame.stroke();
+            frame.strokeColor = COLORS.wood;
+            frame.lineWidth = 3;
+            frame.roundRect(-351, bottom - 3, 702, top - bottom + 6, 12);
+            frame.stroke();
+            heading.setPosition(0, (this.safeHalf + top) / 2, 0);
+            const toolY = -this.safeHalf + trayHeight / 2 + 10;
+            tools.setPosition(0, toolY, 0);
+            const gap = bottom - (toolY + trayHeight / 2);
+            const line = Math.min(46, gap * 0.27);
+            caption.setPosition(0, bottom - gap / 2, 0);
+            rank.node.setPosition(0, line, 0);
+            stamp.node.setPosition(0, -line, 0);
+        });
+        createCozyButton(tools, '全景 / 近景', 182, 76, COLORS.woodSlot, () => {
             if (this.mapZoom <= 0.48) {
                 this.focusZone(this.activeZone, true);
             } else {
                 this.setMapZoom(this.MIN_ZOOM, true, 0, 0);
             }
-        }, -214, -562, 20);
+        }, -216, 0, 25);
 
-        createCozyButton(layer, '保存打卡照', 216, 62, COLORS.pink, () => {
+        createCozyButton(tools, '保存打卡照', 218, 78, COLORS.cranberry, () => {
             AudioManager.instance.playSfx('sfx_win', 0.8);
             // Camera flash effect!
             const flash = createUINode('CameraFlash', this.fxLayer);
@@ -3589,12 +4206,12 @@ export class ShopHomeView {
             } catch {
                 // Ignore tainted canvas / platform restriction cleanly
             }
-            spawnFloatText(this.fxLayer, '庄园拍立得打卡照已拍好啦！', 0, 320, COLORS.textDark, 24);
-        }, 0, -562, 20, COLORS.white);
+            spawnFloatText(this.fxLayer, '庄园照拍好啦！', 0, 320, COLORS.textDark, 24);
+        }, 0, 0, 28, COLORS.cream);
 
-        createCozyButton(layer, '✕ 退出拍照', 194, 62, COLORS.warmPanel, () => {
+        createCozyButton(tools, '退出拍照', 182, 76, COLORS.woodSlot, () => {
             this.exitPolaroidMode();
-        }, 214, -562, 20);
+        }, 216, 0, 25);
     }
 
     private exitPolaroidMode(): void {
@@ -3607,81 +4224,235 @@ export class ShopHomeView {
     }
 
     // ==================== 5. TASKS, CHESTS, 14-CAT BOOK, 30-LEVEL SELECT ====================
+    // Use the same temporary receipt for tasks and chests. Only the latest claim should be visible.
+    private activityReceipt(board: Node, summary: Node, name: string): () => Node {
+        let receipt: Node | null = null;
+        return () => {
+            if (receipt) {
+                Tween.stopAllByTarget(receipt);
+                receipt.active = false;
+                receipt.destroy();
+            }
+            summary.active = false;
+            const note = createUINode(name, board);
+            receipt = note;
+            createSpriteNode(note, HOME_ART + 'orangeHi', 88, 92, -214, 1);
+            spawnSparkles(note, -212, 2, 7, '#FFD452');
+            tween(note).delay(1.8).call(() => {
+                note.destroy();
+                receipt = null;
+                summary.active = true;
+                fadeIn(summary);
+            }).start();
+            return note;
+        };
+    }
+
+    private activityRow(panel: Node, name: string, y: number, h: number, ready: boolean) {
+        const row = createUINode(name, panel);
+        row.setPosition(0, y, 0);
+        const line = row.addComponent(Graphics);
+        line.strokeColor = new Color(188, 139, 94, 80);
+        line.lineWidth = 2;
+        line.moveTo(-280, -h / 2 + 2);
+        line.lineTo(280, -h / 2 + 2);
+        line.stroke();
+        const highlight = ready ? createUINode('Claimable', row) : null;
+        if (highlight) drawRoundedPanel(highlight, 594, h - 10, 20, COLORS.warmPanel, null, 0, false);
+        return { row, highlight };
+    }
+
+    private activityStamp(row: Node, label: '已领取' | '已开启'): void {
+        createSpriteNode(row, 'textures/ui/cat_paw_overlay', 35, 35, 168, 1);
+        createLabel(row, label, 24, COLORS.leafInk, 232, 0);
+    }
+
+    private activityProgress(row: Node, value: number, target: number, text: string): void {
+        createLabel(row, text, 23, COLORS.textMuted, 218, 15, true, 134);
+        const bar = createUINode('Progress', row);
+        bar.setPosition(218, -17, 0);
+        const g = drawRoundedPanel(bar, 112, 10, 5, COLORS.oat, null, 0, false);
+        if (value > 0) {
+            const width = 112 * value / target;
+            g.fillColor = new Color(99, 159, 123);
+            g.roundRect(-56, -5, width, 10, Math.min(5, width / 2));
+            g.fill();
+        }
+    }
+
+    private taskReward(parent: Node, task: typeof DAILY_TASKS[number], receipt = false): void {
+        const reward = createUINode('TaskReward', parent);
+        reward.setPosition(receipt ? (task.rewardProp ? -19 : 80) : -176, receipt ? 0 : -19, 0);
+        const ink = receipt ? COLORS.textDark : COLORS.textMuted;
+        createSpriteNode(reward, HOME_ART + 'fish', 39, 31, 0, 0);
+        createLabel(reward, '+' + task.rewardFish, 23, ink, 62, 0, receipt, 72)
+            .horizontalAlign = Label.HorizontalAlign.LEFT;
+        if (task.rewardProp) {
+            createSpriteNode(reward, 'textures/a5/prop_' + task.rewardProp, 35, 35, 114, 0);
+            createLabel(reward, `${PROP_NAMES[task.rewardProp]} ×1`, 22, ink, 201, 0, receipt, 126)
+                .horizontalAlign = Label.HorizontalAlign.LEFT;
+        }
+        if (receipt) reward.setScale(1.07, 1.07, 1);
+    }
+
     private openDailyTasksModal(): void {
         const panel = this.createModalFrame('活动中心', 656, 1100, HOME_ART + 'gift');
-        const save = SaveManager.instance.data;
+        const manager = SaveManager.instance;
         this.addActivityHubTabs(panel, 'tasks');
+        const board = createUINode('TaskBoard', panel);
+        board.setPosition(0, 284, 0);
+        drawModalTray(board, 130);
+        const summary = createUINode('TaskSummary', board);
+        createSpriteNode(summary, HOME_ART + 'orangeOffer', 88, 92, -214, 1);
+        createSpriteNode(summary, 'textures/a2/glint', 32, 32, -161, 26);
+        createLabel(summary, '庄园任务', 32, COLORS.textDark, -62, 0);
+        const tag = createSpriteNode(summary, HOME_ART + 'pill', 218, 76, 147, 0);
+        const count = createLabel(tag, '', 25, COLORS.textDark, 0, 0, true, 186);
+        const refreshCount = () => {
+            const ready = manager.getClaimableTaskCount();
+            const claimed = DAILY_TASKS.filter(t => manager.data.claimedTasks.includes(t.id)).length;
+            count.string = ready ? `${ready} 项可领取` : claimed === DAILY_TASKS.length
+                ? '奖励已领完' : `已领 ${claimed} / ${DAILY_TASKS.length}`;
+            count.color = ready ? COLORS.cranberry : claimed === DAILY_TASKS.length ? COLORS.leafInk : COLORS.textMuted;
+        };
+        refreshCount();
 
-        DAILY_TASKS.forEach((t, idx) => {
-            const cy = 294 - idx * 108;
-            const prog = Math.min(t.target, SaveManager.instance.getTaskProgress(t));
-            const claimed = save.claimedTasks.indexOf(t.id) !== -1;
-            const canClaim = !claimed && prog >= t.target;
+        const showReceipt = this.activityReceipt(board, summary, 'TaskReceipt');
 
-            const row = this.paperCard(panel, `TaskRow_${t.id}`, 0, cy, 594, 96,
-                claimed ? 'muted' : canClaim ? 'ready' : 'plain');
-            createLabel(row, t.title, 25, COLORS.textDark, -74, 20, true, 415);
-            const propTxt = t.rewardProp ? ' + 道具 ×1' : '';
-            createLabel(row, `鱼干 +${t.rewardFish}${propTxt}`, 23, COLORS.textMuted, -74, -19, false, 415);
-
+        const icons: Record<typeof DAILY_TASKS[number]['metric'], [string, number, number]> = {
+            pets: [HOME_ART + 'cat', 74, 57],
+            matches: ['textures/a5/basket', 66, 65],
+            wishes: ['textures/a5/goods_yarn_ball', 66, 62],
+            gacha: ['textures/garden/wish_machine', 52, 71],
+            harvests: ['textures/garden/wish_crop_berry', 61, 70],
+            furniture: [HOME_ART + 'chair', 74, 58],
+            hats: ['textures/wardrobe/hat_beret', 69, 55],
+            levels: [HOME_ART + 'flag', 75, 53],
+        };
+        DAILY_TASKS.forEach((task, i) => {
+            const progress = manager.getTaskProgress(task);
+            const claimed = manager.data.claimedTasks.includes(task.id);
+            const ready = !claimed && progress >= task.target;
+            const { row, highlight } = this.activityRow(panel, `TaskRow_${task.id}`, 162 - i * 92, 92, ready);
+            const [texture, w, h] = icons[task.metric];
+            createSpriteNode(row, texture, w, h, -248, 0);
+            const title = createLabel(row, task.title, 26, claimed ? COLORS.textMuted : COLORS.textDark, -31, 19, true, 330);
+            title.horizontalAlign = Label.HorizontalAlign.LEFT;
+            this.taskReward(row, task);
             if (claimed) {
-                createLabel(row, '已领取', 23, COLORS.textMuted, 216, 0);
-            } else if (canClaim) {
-                createCozyButton(row, '领奖', 124, 56, COLORS.cranberry, () => {
-                    const res = SaveManager.instance.claimTask(t.id);
-                    if (res) {
-                        AudioManager.instance.playSfx('sfx_win');
-                        this.refreshCurrency();
-                        this.openDailyTasksModal();
-                        spawnFloatText(this.modalLayer, `领取任务奖励 +${res.rewardFish} 小鱼干！`, 0, 220, COLORS.textDark, 24);
-                    }
-                }, 216, 0, 19, COLORS.white);
+                this.activityStamp(row, '已领取');
+            } else if (ready) {
+                const button = createCozyButton(row, '领取', 130, 64, COLORS.gold, () => {
+                    const reward = manager.claimTask(task.id);
+                    if (!reward) return;
+                    AudioManager.instance.playSfx('sfx_win');
+                    this.refreshCurrency();
+                    button.active = false;
+                    button.destroy();
+                    highlight?.destroy();
+                    title.color = COLORS.textMuted;
+                    this.activityStamp(row, '已领取');
+                    refreshCount();
+                    const note = showReceipt();
+                    createLabel(note, '已领取', 28, COLORS.leafInk, reward.rewardProp ? -102 : -48, 0);
+                    this.taskReward(note, reward, true);
+                }, 213, 0, 26, COLORS.textDark, false, 88);
             } else {
-                createLabel(row, `${prog}/${t.target}`, 25, COLORS.textDark, 216, 0);
+                this.activityProgress(row, progress, task.target, `${progress} / ${task.target}`);
+            }
+        });
+    }
+
+    private chestRewards(parent: Node, chest: typeof MILESTONE_CHESTS[number], receipt = false): void {
+        const rewards = [
+            { icon: HOME_ART + 'fish', name: '鱼干', amount: '+' + chest.rewardFish, x: -171, w: 40, h: 31 },
+            { icon: 'textures/a5/prop_magnet', name: PROP_NAMES.magnet, amount: '×' + chest.rewardMagnet, x: -39, w: 36, h: 36 },
+            { icon: 'textures/a5/prop_extraSlot', name: PROP_NAMES.extraSlot, amount: '×' + chest.rewardExtraSlot, x: 60, w: 40, h: 36 },
+        ];
+        rewards.forEach(({ icon, name, amount, x, w, h }, i) => {
+            if (receipt) {
+                const cx = -96 + i * 145;
+                createSpriteNode(parent, icon, w * 1.3, h * 1.3, cx, 19);
+                createLabel(parent, `${name} ${amount}`, 23, COLORS.textDark, cx, -24, true, 138);
+            } else {
+                createSpriteNode(parent, icon, w, h, x, -22);
+                createLabel(parent, amount, 23, COLORS.textMuted, x + (i ? 49 : 71), -22, false, i ? 46 : 85)
+                    .horizontalAlign = Label.HorizontalAlign.LEFT;
             }
         });
     }
 
     private openMilestoneChestsModal(page = 0): void {
         const panel = this.createModalFrame('活动中心', 656, 1100, HOME_ART + 'gift');
-        const save = SaveManager.instance.data;
-        const owned = save.ownedFurniture.length;
+        const manager = SaveManager.instance;
+        const { ownedFurniture, claimedChests } = manager.data;
+        const owned = ownedFurniture.length;
         this.addActivityHubTabs(panel, 'chests');
+        const perPage = 6;
+        const pages = Math.ceil(MILESTONE_CHESTS.length / perPage);
+        const group = (index: number) => MILESTONE_CHESTS.slice(index * perPage, (index + 1) * perPage);
+        const canOpen = (ch: typeof MILESTONE_CHESTS[number]) =>
+            !claimedChests.includes(ch.id) && owned >= ch.requiredFurniture;
+        const visible = group(page);
+        const board = createUINode('ChestBoard', panel);
+        board.setPosition(0, 282, 0);
+        drawModalTray(board, 134);
+        const summary = createUINode('ChestSummary', board);
+        createSpriteNode(summary, HOME_ART + 'orangeOffer', 88, 92, -214, 1);
+        createSpriteNode(summary, 'textures/a2/glint', 30, 30, -161, 30);
+        createLabel(summary, '里程碑宝箱', 30, COLORS.textDark, -58, 20);
+        createLabel(summary, `家具 ${owned} / ${FURNITURE_LIST.length} 件`, 23, COLORS.textMuted, -58, -21, false);
+        const tag = createSpriteNode(summary, HOME_ART + 'pill', 223, 76, 149, 0);
+        const hint = createLabel(tag, '', 24, COLORS.textDark, 0, 0, true, 197);
+        const refreshHint = () => {
+            const count = visible.filter(canOpen).length;
+            const next = visible.find(ch => owned < ch.requiredFurniture);
+            const complete = MILESTONE_CHESTS.every(ch => claimedChests.includes(ch.id));
+            hint.string = count ? `本页 ${count} 个可开` : next ? `再添 ${next.requiredFurniture - owned} 件`
+                : complete ? '全部已开启' : '本页已开完';
+            hint.color = count ? COLORS.cranberry : next ? COLORS.textMuted : COLORS.leafInk;
+        };
+        refreshHint();
+        const showReceipt = this.activityReceipt(board, summary, 'ChestReceipt');
 
-        createLabel(panel, `当前已建造家具：${owned} / ${FURNITURE_LIST.length} 件`, 23, COLORS.textMuted, 0, 326, true);
-
-        const slice = MILESTONE_CHESTS.slice(page * 6, (page + 1) * 6);
-        slice.forEach((ch, idx) => {
-            const cy = 232 - idx * 118;
-            const claimed = save.claimedChests.indexOf(ch.id) !== -1;
-            const ready = !claimed && owned >= ch.requiredFurniture;
-
-            const row = this.paperCard(panel, `ChestRow_${ch.id}`, 0, cy, 594, 104,
-                claimed ? 'muted' : ready ? 'ready' : 'plain');
-            createSpriteNode(row, 'textures/a5/goods_gift_box', 68, 68, -247, 0);
-            createLabel(row, `${ch.title} · 满 ${ch.requiredFurniture} 件`, 22, COLORS.textDark, -32, 21, true, 352);
-            createLabel(row, `鱼干 +${ch.rewardFish} · 魔法打包×${ch.rewardMagnet} · 收纳筐×${ch.rewardExtraSlot}`, 19, COLORS.textMuted, -32, -20, false, 352);
-
+        visible.forEach((ch, i) => {
+            const claimed = claimedChests.includes(ch.id);
+            const ready = canOpen(ch);
+            const { row, highlight } = this.activityRow(panel, `ChestRow_${ch.id}`, 151 - i * 106, 106, ready);
+            // The artwork follows the stable save ID. Display the actual furniture threshold.
+            const tall = ch.id === 'chest_4' || ch.id === 'chest_9' || ch.id === 'chest_60';
+            createSpriteNode(row, 'textures/milestones/' + ch.id, tall ? 68 : 74, 60, -247, 14);
+            createLabel(row, `${ch.requiredFurniture} 件`, 21, COLORS.textMuted, -247, -32, false, 94);
+            const title = createLabel(row, ch.title, 26, claimed ? COLORS.textMuted : COLORS.textDark, -28, 21, true, 326);
+            title.horizontalAlign = Label.HorizontalAlign.LEFT;
+            this.chestRewards(row, ch);
             if (claimed) {
-                createCozyButton(row, '已开启', 118, 46, new Color(206, 198, 190, 255), () => {}, 214, 0, 17);
+                this.activityStamp(row, '已开启');
             } else if (ready) {
-                createCozyButton(row, '开启宝箱', 124, 56, COLORS.cranberry, () => {
-                    const got = SaveManager.instance.claimMilestoneChest(ch.id);
-                    if (got) {
-                        AudioManager.instance.playSfx('sfx_win');
-                        spawnSparkles(this.fxLayer, 0, 0, 24, '#FFD452');
-                        this.refreshCurrency();
-                        this.openMilestoneChestsModal(page);
-                        spawnFloatText(this.modalLayer, `开启宝箱！+${got.rewardFish} 鱼干 + 稀有道具！`, 0, 200, COLORS.textDark, 24);
-                    }
-                }, 214, 0, 18, COLORS.white);
+                const button = createCozyButton(row, '开启', 130, 64, COLORS.gold, () => {
+                    const reward = manager.claimMilestoneChest(ch.id);
+                    if (!reward) return;
+                    AudioManager.instance.playSfx('sfx_win');
+                    this.refreshCurrency();
+                    button.active = false;
+                    button.destroy();
+                    highlight?.destroy();
+                    title.color = COLORS.textMuted;
+                    this.activityStamp(row, '已开启');
+                    refreshHint();
+                    this.chestRewards(showReceipt(), reward, true);
+                }, 213, 0, 26, COLORS.textDark, false, 88);
             } else {
-                createCozyButton(row, `${owned}/${ch.requiredFurniture}`, 112, 44, COLORS.cream, () => {}, 214, 0, 17);
+                this.activityProgress(row, owned, ch.requiredFurniture, `差 ${ch.requiredFurniture - owned} 件`);
             }
         });
 
-        this.paperTab(panel, '1 ~ 6 区宝箱', 0, 2, -472, page === 0, () => this.openMilestoneChestsModal(0));
-        this.paperTab(panel, '7 ~ 12 区宝箱', 1, 2, -472, page === 1, () => this.openMilestoneChestsModal(1));
+        for (let i = 0; i < pages; i++) {
+            const entries = group(i);
+            const label = `${entries[0].requiredFurniture}–${entries[entries.length - 1].requiredFurniture} 件家具`;
+            const ready = i !== page && entries.some(canOpen);
+            this.catalogTab(panel, label, i, pages, -481, page === i, () => this.openMilestoneChestsModal(i), ready);
+        }
     }
 
     // ==================== 5B. ZONE OPENING STORY CUTSCENE MODAL ====================
@@ -3694,45 +4465,57 @@ export class ShopHomeView {
         const catDef = CATS.find(c => c.id === line.speakerCatId) || CATS[0];
         const isLast = lineIdx >= story.lines.length - 1;
 
-        const panel = this.createModalFrame(story.title, 636, 680, MANOR_ZONES.find(z => z.id === zoneId)?.icon);
-
-        // Cozy illustrated portrait stage
+        const zone = MANOR_ZONES.find(z => z.id === zoneId);
+        const panel = this.createModalFrame(story.title, 656, 996, zone?.icon);
         const stage = createUINode('StoryStage', panel);
-        stage.setPosition(0, 118, 0);
-        drawRoundedPanel(stage, 540, 236, 26, COLORS.warmPanel, COLORS.outline, 3.5, false);
-        const portrait = createSpriteNode(stage, catDef.texture, 186, 186, -135, 0);
-        portrait.setScale(0.7, 0.7, 1);
-        tween(portrait).to(0.2, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+        stage.setPosition(0, 169, 0);
+        drawModalTray(stage, 410);
+        const scene = createUINode('StageWindow', stage);
+        ensureUITransform(scene, 542, 350);
+        scene.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
+        const room = zoneId === 'shop' ? HOME_ART + 'room' : ROOM_ART[zoneId]?.texture;
+        if (room) createSpriteNode(scene, room, 542, 697, 0, 92);
+        createSpriteNode(scene, 'textures/furniture/furn_rug_s0', 348, 126, 0, -107);
+        const portrait = createSpriteNode(scene, catDef.texture, 256, 256, 0, 14);
+        portrait.setScale(0.94, 0.94, 1);
+        tween(portrait).to(0.2, { scale: new Vec3(1, 1, 1) }, { easing: 'quadOut' }).start();
 
-        // Mood pill & speaker name
-        const moodPill = createUINode('MoodPill', stage);
-        moodPill.setPosition(104, 48, 0);
-        drawRoundedPanel(moodPill, 210, 42, 18, COLORS.pinkSoft, COLORS.outline, 2.5, false);
-        createLabel(moodPill, line.mood, 23, COLORS.textDark, 0, 0, true);
-        createLabel(stage, line.speakerName, 30, COLORS.textDark, 104, -14, true);
-        createLabel(stage, `${lineIdx + 1} / ${story.lines.length}`, 22, COLORS.textMuted, 104, -62, true);
+        const tag = createSpriteNode(stage, HOME_ART + 'mission', 384, 82, 0, -190);
+        createLabel(tag, line.speakerName, 31, COLORS.textDark, -73, 1, true, 146);
+        createLabel(tag, line.mood, 24, COLORS.textMuted, 78, 1, false, 134);
 
-        // Story dialogue speech box (proper multi-line wrapping for crisp readability!)
-        const dlg = createUINode('DialogueBox', panel);
-        dlg.setPosition(0, -104, 0);
-        drawRoundedPanel(dlg, 556, 152, 24, new Color(255, 252, 244, 255), COLORS.outline, 3.5, true);
-        const dlgLbl = createLabel(dlg, line.text, 26, COLORS.textDark, 0, 2, true);
-        dlgLbl.overflow = Label.Overflow.RESIZE_HEIGHT;
-        dlgLbl.lineHeight = 35;
-        ensureUITransform(dlgLbl.node, 496, 120);
+        // Prefer a natural pause over leaving a few characters alone on the last line.
+        const text = line.text;
+        let split = 0;
+        if (text.length > 16 && text.length <= 32) {
+            const middle = text.length / 2;
+            const limit = Math.min(16, text.length - 5);
+            for (let i = text.length - limit; i <= limit; i++) {
+                if ('，。！？'.includes(text[i - 1]) && Math.abs(i - middle) < Math.abs(split - middle)) split = i;
+            }
+            if (!split) {
+                split = Math.ceil(middle);
+                if (text[split - 1] === '一' && text.length - split < 16) split--;
+            }
+        }
+        const dialogue = createLabel(panel, split ? text.slice(0, split) + '\n' + text.slice(split) : text,
+            32, COLORS.textDark, 0, -158, false);
+        dialogue.overflow = Label.Overflow.RESIZE_HEIGHT;
+        dialogue.lineHeight = 52;
+        ensureUITransform(dialogue.node, 548, 112);
+        const progress = createUINode('DialogueProgress', panel);
+        progress.setPosition(0, -268, 0);
+        story.lines.forEach((_, i) => {
+            const beat = createUINode('Beat', progress);
+            beat.setPosition((i - (story.lines.length - 1) / 2) * 54, 0, 0);
+            drawRoundedPanel(beat, 42, 10, 5, i === lineIdx ? COLORS.cranberry
+                : i < lineIdx ? COLORS.binding : COLORS.woodSlot, null, 0, false);
+        });
 
-        // Next / Claim button
-        const btnText = !isLast
-            ? '继续对话 ▸'
-            : alreadyViewed
-                ? '回到庄园'
-                : `收下 ${story.rewardFish} 鱼干`;
+        const claim = isLast && !alreadyViewed;
+        const btnText = !isLast ? '继续对话' : claim ? `收下 ${story.rewardFish} 鱼干` : '回到庄园';
         createCozyButton(
-            panel,
-            btnText,
-            420,
-            72,
-            isLast && !alreadyViewed ? COLORS.gold : COLORS.pink,
+            panel, btnText, 454, 88, claim ? COLORS.gold : COLORS.cranberry,
             () => {
                 if (!isLast) {
                     AudioManager.instance.playSfx('sfx_meow', 0.75);
@@ -3744,209 +4527,257 @@ export class ShopHomeView {
                         AudioManager.instance.playSfx('sfx_win');
                         spawnSparkles(this.fxLayer, 0, 120, 22, '#FFD452');
                         this.refreshCurrency();
-                        spawnFloatText(this.fxLayer, `领到开业红包 +${story.rewardFish} 小鱼干！`, 0, 210, new Color(216, 92, 46, 255), 24);
+                        spawnFloatText(this.fxLayer, `开业红包 · 鱼干 +${story.rewardFish}`, 0, 210, new Color(216, 92, 46, 255), 24);
                     }
                 }
             },
             0,
-            -252,
-            23,
-            isLast && !alreadyViewed ? COLORS.textDark : COLORS.white
+            -384,
+            30,
+            claim ? COLORS.textDark : COLORS.cream
         );
     }
 
-    private openStoryAlbumModal(page = 0): void {
-        const panel = this.createModalFrame('开业剧场', 654, 980, 'textures/a5/goods_book');
+    private openStoryAlbumModal(page = 0, catPage = 0): void {
+        const panel = this.catPanel(catPage, 'theater');
         const save = SaveManager.instance.data;
-        createLabel(panel, '新房间开放后，首次观看可领鱼干', 23, COLORS.textMuted, 0, 368, false, 590);
+        const total = ZONE_STORIES.length;
+        const seen = ZONE_STORIES.filter(st => save.viewedZoneStories.includes(st.zoneId)).length;
+        const remaining = ZONE_STORIES.filter(st => this.storyReady(st.zoneId)).length;
+        const header = createUINode('TheaterProgress', panel);
+        header.setPosition(0, 347, 0);
+        drawModalTray(header, 94);
+        createSpriteNode(header, 'textures/a5/goods_book', 54, 54, -236, 0);
+        createLabel(header, `已看 ${seen} / ${total} 幕`, 28, COLORS.textDark, -101, 0, true, 202);
+        const tip = remaining ? `${remaining} 幕待看` : seen === total ? '全部看完啦' : '开放新区解锁故事';
+        createLabel(header, tip, 25, remaining ? COLORS.cranberry : COLORS.textMuted, 151, 0, !!remaining, 225);
 
-        const slice = ZONE_STORIES.slice(page * 6, (page + 1) * 6);
+        const perPage = 6;
+        const slice = ZONE_STORIES.slice(page * perPage, (page + 1) * perPage);
+        const first = slice.find(st => this.storyReady(st.zoneId));
         slice.forEach((st, idx) => {
-            const cy = 278 - idx * 108;
-            const zDef = MANOR_ZONES.find(z => z.id === st.zoneId)!;
+            const zone = MANOR_ZONES.find(z => z.id === st.zoneId)!;
             const unlocked = this.isZoneUnlocked(st.zoneId);
-            const viewed = save.viewedZoneStories.indexOf(st.zoneId) !== -1;
-
-            const row = this.paperCard(panel, `StoryRow_${st.zoneId}`, 0, cy, 594, 96,
-                unlocked ? viewed ? 'plain' : 'ready' : 'muted');
-
+            const viewed = save.viewedZoneStories.includes(st.zoneId);
+            const row = this.paperCard(panel, `StoryRow_${st.zoneId}`, 0, 228 - idx * 130, 600, 114,
+                !unlocked ? 'muted' : st === first ? 'ready' : 'plain');
+            const portrait = createUINode('Cast', row);
+            portrait.setPosition(-236, 0, 0);
+            drawRoundedPanel(portrait, 94, 94, 47, unlocked ? COLORS.woodSlot : COLORS.cream, COLORS.seam, 2, false);
             const mascot = CATS.find(c => c.id === st.lines[0].speakerCatId) || CATS[0];
-            createSpriteNode(row, mascot.texture, 74, 74, -234, 0);
-            createLabel(row, st.title, 24, COLORS.textDark, -18, 20, true, 326);
-            createLabel(
-                row,
-                unlocked
-                    ? (viewed ? '已观看' : `观看领取 ${st.rewardFish} 鱼干`)
-                    : `建造 ${zDef.unlockFurnitureCount} 件家具解锁`,
-                22,
-                unlocked && !viewed ? new Color(216, 92, 46, 255) : COLORS.textMuted,
-                -18,
-                -18,
-                true,
-                326
-            );
-
-            if (unlocked) {
-                createCozyButton(
-                    row,
-                    viewed ? '重温' : '看剧情',
-                    140,
-                    48,
-                    viewed ? COLORS.mint : COLORS.pink,
-                    () => this.openZoneStoryModal(st.zoneId, 0),
-                    208,
-                    0,
-                    17,
-                    viewed ? COLORS.textDark : COLORS.white
-                );
-            } else {
-                createCozyButton(row, '未解锁', 112, 44, new Color(208, 200, 192, 255), () => {}, 218, 0, 17);
+            const avatar = createSpriteNode(portrait, mascot.texture, 94, 94);
+            const title = createLabel(row, st.title, 28, unlocked ? COLORS.textDark : COLORS.textMuted,
+                -19, 23, true, 300);
+            title.horizontalAlign = Label.HorizontalAlign.LEFT;
+            title.enableWrapText = false;
+            const status = !unlocked ? `还差 ${zone.unlockFurnitureCount - save.ownedFurniture.length} 件家具`
+                : viewed ? '已看完' : `首看 +${st.rewardFish} 鱼干`;
+            createLabel(row, status, 24, unlocked && !viewed ? COLORS.cranberry : COLORS.textMuted,
+                -19, -23, false, 300).horizontalAlign = Label.HorizontalAlign.LEFT;
+            if (!unlocked) {
+                avatar.getComponent(Sprite)!.color = new Color(131, 111, 94, 176);
+                createSpriteNode(row, 'textures/a2/lock', 48, 52, 211, 0);
+                return;
             }
+            createCozyButton(row, viewed ? '重温' : '看故事', 138, 70, st === first ? COLORS.cranberry
+                : viewed ? COLORS.cream : COLORS.woodSlot, () => this.openZoneStoryModal(st.zoneId),
+                211, 0, 26, st === first ? COLORS.cream : viewed ? COLORS.textMuted : COLORS.textDark, st !== first);
         });
 
-        this.paperTab(panel, '1 ~ 6 区剧场', 0, 2, -397, page === 0, () => this.openStoryAlbumModal(0));
-        this.paperTab(panel, '7 ~ 12 区剧场', 1, 2, -397, page === 1, () => this.openStoryAlbumModal(1));
+        const pages = Math.ceil(total / perPage);
+        for (let i = 0; i < pages; i++) {
+            const start = i * perPage;
+            const end = Math.min(total, start + perPage);
+            const pending = ZONE_STORIES.slice(start, end).some(st => this.storyReady(st.zoneId));
+            const tab = createCozyButton(panel, `第 ${start + 1} – ${end} 幕`, 600 / pages - 16, 56,
+                page === i ? COLORS.woodSlot : COLORS.cream,
+                () => { if (page !== i) this.openStoryAlbumModal(i, catPage); },
+                (i - (pages - 1) / 2) * 600 / pages, -534, 25, page === i ? COLORS.cranberry : COLORS.textMuted, true);
+            if (pending && page !== i) this.markReady(tab, 108, 12);
+        }
+    }
+
+    private storyReady(zoneId: ManorZoneId): boolean {
+        return this.isZoneUnlocked(zoneId) && !SaveManager.instance.data.viewedZoneStories.includes(zoneId);
+    }
+
+    private catPanel(page: number, active: 'book' | 'wardrobe' | 'theater'): Node {
+        const panel = this.createModalFrame('猫咪乐园', 656, 1180, HOME_ART + 'cat');
+        const save = SaveManager.instance.data;
+        const hasUnreadStory = ZONE_STORIES.some(st => this.storyReady(st.zoneId));
+        this.catalogTab(panel, '好感图鉴', 0, 3, 444, active === 'book', () => this.openCatBookModal(page));
+        this.catalogTab(panel, '头饰衣橱', 1, 3, 444, active === 'wardrobe', () => {
+            const first = CATS.slice(0, page * CATS_PER_PAGE).filter(cat => save.unlockedCats.includes(cat.id)).length;
+            this.openCatWardrobe(first, page);
+        });
+        this.catalogTab(panel, '开业剧场', 2, 3, 444, active === 'theater',
+            () => this.openStoryAlbumModal(0, page), active !== 'theater' && hasUnreadStory);
+        return panel;
+    }
+
+    private openCatWardrobe(index: number, page = 0): void {
+        this.drawHatWardrobe(this.catPanel(page, 'wardrobe'), index);
+    }
+
+    // Resolve the same two routes as furniture construction and level rewards, including the party cat.
+    private catArrivalHint(cat: typeof CATS[number]): { title: string; place: string; detail: string } {
+        const piece = FURNITURE_LIST.find(f => f.attractCatId === cat.id);
+        const level = LEVELS.find(l => l.asmr?.rewardCatId === cat.id);
+        if (!piece) {
+            if (!level) return { title: '未入住', place: '', detail: cat.unlockDesc };
+            return {
+                title: `通关第 ${level.id} 关`,
+                place: MODE_LABELS[level.mode].full,
+                detail: level.mode === 'asmr_spa' ? '帮流浪猫洗个澡，接它回家' : '通关后猫咪就会入住',
+            };
+        }
+
+        const zone = MANOR_ZONES.find(z => z.id === piece.zone)!;
+        const save = SaveManager.instance.data;
+        const missing = zone.unlockFurnitureCount - save.ownedFurniture.length;
+        let detail: string;
+        if (level) detail = `或通关第 ${level.id} 关`;
+        else if (missing > 0) detail = `再添 ${missing} 件家具开放${zone.name}`;
+        else if (save.fish < piece.cost) detail = `还差 ${piece.cost - save.fish} 鱼干`;
+        else detail = `花 ${piece.cost} 鱼干即可建造`;
+        return { title: `建造${piece.name}`, place: zone.name, detail };
     }
 
     private openCatBookModal(page = 0): void {
-        const panel = this.createModalFrame('猫咪乐园', 656, 1180, HOME_ART + 'cat');
-        const save = SaveManager.instance.data;
-        const hasUnreadStory = MANOR_ZONES.some(z => this.isZoneUnlocked(z.id) && save.viewedZoneStories.indexOf(z.id) === -1);
-        this.paperTab(panel, '好感图鉴', 0, 3, 444, true, () => {});
-        this.paperTab(panel, '头饰衣橱', 1, 3, 444, false, () => this.openWardrobeThemeModal('hats', 0, this.activeZone));
-        this.paperTab(panel, hasUnreadStory ? '剧场领红包' : '开业剧场', 2, 3, 444, false,
-            () => this.openStoryAlbumModal(0), hasUnreadStory);
-        createLabel(panel, `已入住  ${save.unlockedCats.length} / ${CATS.length}  只猫咪`, 23, COLORS.textMuted, 0, 368);
+        const panel = this.catPanel(page, 'book');
+        const manager = SaveManager.instance;
+        const save = manager.data;
+        const count = CATS.filter(cat => save.unlockedCats.includes(cat.id)).length;
+        const header = createUINode('AlbumProgress', panel);
+        header.setPosition(0, 347, 0);
+        drawModalTray(header, 94);
+        createSpriteNode(header, 'textures/ui/cat_paw_overlay', 48, 48, -243, 0);
+        createLabel(header, `已入住 ${count} / ${CATS.length}`, 28, COLORS.textDark, -112, 0, true, 200);
+        const track = createUINode('Residents', header);
+        track.setPosition(139, 0, 0);
+        const g = drawRoundedPanel(track, 250, 18, 9, COLORS.cream, COLORS.woodDark, 2, false);
+        if (count) {
+            const width = 244 * count / CATS.length;
+            g.fillColor = new Color(99, 159, 123);
+            g.roundRect(-122, -6, width, 12, Math.min(6, width / 2));
+            g.fill();
+        }
 
-        const perPage = 5;
+        const perPage = CATS_PER_PAGE;
         const slice = CATS.slice(page * perPage, (page + 1) * perPage);
-
         slice.forEach((cat, idx) => {
-            const unlocked = save.unlockedCats.indexOf(cat.id) !== -1;
-            const cy = 256 - idx * 164;
-            const row = this.paperCard(panel, `CatRow_${cat.id}`, 0, cy, 596, 148, unlocked ? 'plain' : 'muted');
-            const portrait = createUINode('Portrait', row);
-            portrait.setPosition(-216, 0, 0);
-            drawRoundedPanel(portrait, 120, 120, 55, unlocked ? COLORS.woodSlot : COLORS.oat, COLORS.seam, 2, false);
-            const hat = unlocked && CAT_HATS.find(h => h.id === save.catEquippedHat[cat.id]);
-            const size = hat ? 94 : 108;
-            const avatar = createSpriteNode(portrait, cat.texture, size, size, 0, hat ? -9 : 0);
-            if (hat) fitCatHat(createSpriteNode(avatar, hat.texture, 44, 30), hat.id, cat.id, 'sit', size);
-            if (!unlocked) {
-                const sp = avatar.getComponent(Sprite);
-                if (sp) sp.color = new Color(90, 80, 75, 210);
+            const resident = save.unlockedCats.includes(cat.id);
+            const card = this.paperCard(panel, `CatRow_${cat.id}`, 0, 214 - idx * 156, 600, 140,
+                resident ? 'plain' : 'muted');
+            const portrait = createUINode('Portrait', card);
+            portrait.setPosition(-222, 0, 0);
+            drawRoundedPanel(portrait, 118, 118, 59, resident ? COLORS.woodSlot : COLORS.cream, COLORS.seam, 2, false);
+            const hat = resident && CAT_HATS.find(h => h.id === save.catEquippedHat[cat.id]);
+            const size = hat ? 104 : 116;
+            const avatar = createSpriteNode(portrait, cat.texture, size, size, 0, hat ? -7 : 0);
+            if (hat) fitCatHat(createSpriteNode(avatar, hat.texture, 1, 1), hat.id, cat.id, 'sit', size);
+
+            // Each row has one headline and one quiet line, aligned to the same left edge.
+            const line = (text: string, width: number, y: number, size: number, color: Color, bold: boolean) => {
+                const label = createLabel(card, text, size, color, -139 + width / 2, y, bold, width);
+                label.horizontalAlign = Label.HorizontalAlign.LEFT;
+                label.enableWrapText = false;
+            };
+            if (!resident) {
+                avatar.getComponent(Sprite)!.color = new Color(131, 111, 94, 176);
+                createSpriteNode(portrait, 'textures/a2/lock', 42, 46, 42, -37);
+                const hint = this.catArrivalHint(cat);
+                line(hint.title, 268, 27, 28, COLORS.textDark, true);
+                if (hint.place) {
+                    const tag = createSpriteNode(card, HOME_ART + 'pill', 134, 54, 210, 26);
+                    createLabel(tag, hint.place, 23, COLORS.textMuted, 0, 0, true, 112);
+                }
+                line(hint.detail, 414, -27, 25, COLORS.textMuted, false);
+                return;
             }
 
-            const affLv = SaveManager.instance.getCatAffectionLevel(cat.id);
-            const boostRate = Math.round(cat.fishPerMin * (save.catEquippedHat[cat.id] ? 1.2 : 1) * (1 + (affLv - 1) * 0.15) * 10) / 10;
-            createLabel(row, unlocked ? cat.name : '未入住', 27, COLORS.textDark, -82, 36, true, 112);
-            if (unlocked) {
-                createLabel(row, `好感 Lv.${affLv}`, 21, COLORS.cranberry, 44, 36, true, 130);
-                createSpriteNode(row, HOME_ART + 'fish', 44, 32, 142, 36);
-                createLabel(row, `+${boostRate} / 分`, 21, COLORS.leafInk, 222, 36, true, 114);
-            } else {
-                createSpriteNode(portrait, 'textures/a2/lock', 38, 42, 40, -36);
-            }
-            this.note(row, unlocked ? cat.diary : cat.unlockDesc, 72, -22, 408);
+            const level = manager.getCatAffectionLevel(cat.id);
+            const rate = Math.round(cat.fishPerMin * (save.catEquippedHat[cat.id] ? 1.2 : 1)
+                * (1 + (level - 1) * 0.15) * 10) / 10;
+            line(cat.name, 106, 27, 32, COLORS.textDark, true);
+            const badge = createUINode('Affection', card);
+            badge.setPosition(38, 27, 0);
+            drawRoundedPanel(badge, 126, 44, 22, new Color(255, 231, 222), null, 0, false);
+            createLabel(badge, `好感 Lv.${level}`, 23, COLORS.cranberry, 0, 0, true, 116);
+            createSpriteNode(card, HOME_ART + 'fish', 42, 32, 141, 27);
+            createLabel(card, `+${rate} / 分`, 24, COLORS.leafInk, 222, 27, true, 116);
+            line(cat.diary, 414, -28, 24, COLORS.textMuted, false);
         });
 
         const pages = Math.ceil(CATS.length / perPage);
         for (let i = 0; i < pages; i++) {
-            this.paperTab(panel, `${i * perPage + 1} ~ ${Math.min(CATS.length, (i + 1) * perPage)}`, i, pages,
-                -528, page === i, () => this.openCatBookModal(i));
+            const range = `${i * perPage + 1} – ${Math.min(CATS.length, (i + 1) * perPage)}`;
+            createCozyButton(panel, range, 600 / pages - 16, 56, page === i ? COLORS.woodSlot : COLORS.cream,
+                () => { if (page !== i) this.openCatBookModal(i); }, (i - (pages - 1) / 2) * 600 / pages,
+                -534, 25, page === i ? COLORS.cranberry : COLORS.textMuted, true);
         }
     }
 
     private openLevelSelectModal(page = 0): void {
-        const panel = this.createModalFrame('选择关卡', 654, 968, 'textures/a2/ticket');
+        const panel = this.createModalFrame('选择关卡', 654, 1140, 'textures/a2/ticket');
         const save = SaveManager.instance.data;
-
-        createLabel(panel, '第 61 关起进入无限模式', 22, COLORS.textMuted, 0, 358, false, 590);
+        // Endless runs share the same save list, but have no card in these four pages.
+        const completed = new Set(save.completedLevels);
+        const cleared = LEVELS.filter(lvl => completed.has(lvl.id)).length;
+        this.manorProgress(panel, HOME_ART + 'orangeHi', `已通关 ${cleared} / ${LEVELS.length} 关`,
+            `第 ${LEVELS.length + 1} 关起进入无限模式`, cleared / LEVELS.length);
 
         const slice = LEVELS.slice(page * 15, (page + 1) * 15);
         slice.forEach((lvl, idx) => {
-            const col = idx % 3;
-            const row = Math.floor(idx / 3);
-            const cx = -194 + col * 194;
-            const cy = 264 - row * 124;
-
-            const isDone = save.completedLevels.indexOf(lvl.id) !== -1;
-            const isAsmr = lvl.mode.startsWith('asmr');
-            const isPack = lvl.mode === 'packing';
-            const isRush = lvl.mode === 'order_rush';
-
-            const bgCol = isAsmr
-                ? new Color(255, 206, 218, 255)
-                : isPack
-                    ? new Color(192, 234, 214, 255)
-                    : isRush
-                        ? new Color(224, 208, 252, 255)
-                        : new Color(255, 236, 198, 255);
-
-            const tag = MODE_LABELS[lvl.mode];
-            const choice = createCozyButton(panel, String(lvl.id), 176, 100, bgCol, () => {
-                this.cbs.onPlayLevel(lvl.id);
-            }, cx, cy, 31, COLORS.textDark, true);
-            const title = choice.getComponentInChildren(Label)!;
-            title.lineHeight = 36;
-            ensureUITransform(title.node, 158, 42);
-            title.node.setPosition(isDone ? -16 : 0, 19, 0);
-            if (isDone) createSpriteNode(choice, 'textures/ui/icon_star', 30, 30, 27, 19);
-            createLabel(choice, tag, 24, COLORS.textMuted, 0, -21, false, 156);
+            const cx = (idx % 3 - 1) * 202;
+            const cy = 168 - Math.floor(idx / 3) * 132;
+            const mode = MODE_LABELS[lvl.mode];
+            const current = save.currentLevel === lvl.id;
+            const done = completed.has(lvl.id);
+            const card = this.paperCard(panel, `Level_${lvl.id}`, cx, cy, 186, 116, current ? 'ready' : 'plain');
+            createSpriteNode(card, 'textures/' + mode.icon, 46, 46, done ? -56 : -30, 22);
+            createLabel(card, String(lvl.id), 36, current ? COLORS.cranberry : COLORS.textDark, done ? 2 : 27, 22, true, 60);
+            if (done) createSpriteNode(card, 'textures/ui/icon_star', 34, 34, 58, 24);
+            createLabel(card, mode.full, 24, current ? COLORS.cranberry : COLORS.textMuted, 0, -27, current, 166);
+            touchTarget(card, 186, 116);
+            bindButtonPress(card, () => this.cbs.onPlayLevel(lvl.id));
         });
 
-        ['1~15关', '16~30关', '31~45关', '46~60关'].forEach((lbl, pIdx) => {
-            this.paperTab(panel, lbl, pIdx, 4, -384, page === pIdx, () => this.openLevelSelectModal(pIdx));
+        ['1–15', '16–30', '31–45', '46–60'].forEach((lbl, pIdx) => {
+            this.paperTab(panel, lbl, pIdx, 4, -486, page === pIdx, () => this.openLevelSelectModal(pIdx));
         });
     }
 
     private openHowToPlayModal(): void {
-        const panel = this.createModalFrame('玩法指南', 648, 860, 'textures/a5/goods_book');
-
-        const cards = [
-            {
-                icon: 'textures/items/mystery_box',
-                title: '1. 营业闯关',
-                desc: '同一格放齐 3 件同款就能打包。留意猫咪的限时订单。',
-                bg: new Color(255, 240, 210, 255),
-            },
-            {
-                icon: 'textures/furniture/furn_oven_s0',
-                title: '2. 装扮庄园',
-                desc: '用鱼干添置家具，换个造型，或给房间选墙纸和地板。',
-                bg: new Color(216, 245, 228, 255),
-            },
-            {
-                icon: 'textures/walldecor/wall_dreamcatcher',
-                title: '3. 星愿扭蛋与猫咪心愿',
-                desc: '用闯关星抽取挂饰。轻点金色气泡，帮猫咪实现心愿。',
-                bg: new Color(255, 224, 232, 255),
-            },
+        const panel = this.createModalFrame('玩法指南', 654, 1080, 'textures/a5/goods_book');
+        const board = createUINode('PlayGuide', panel);
+        board.setPosition(0, 245, 0);
+        drawModalTray(board, 356);
+        const modes = [
+            [MODE_LABELS.shelf.icon, MODE_LABELS.shelf.full, '同格 3 件同款，自动打包'],
+            [MODE_LABELS.order_rush.icon, MODE_LABELS.order_rush.full, '按单配餐，别让猫咪久等'],
+            [MODE_LABELS.packing.icon, MODE_LABELS.packing.full, '轻点旋转，拖动填满木箱'],
+            ['asmr/tool_brush', 'ASMR', '选对工具，在目标上滑动'],
         ];
-
-        cards.forEach((c, idx) => {
-            const cy = 204 - idx * 182;
-            const row = createUINode(`HelpCard_${idx}`, panel);
-            row.setPosition(0, cy, 0);
-            drawRoundedPanel(row, 584, 160, 24, c.bg, COLORS.seam, 2, false);
-            createSpriteNode(row, c.icon, 90, 90, -224, 0);
-            createLabel(row, c.title, 25, COLORS.textDark, 48, 42, true, 425);
-            this.note(row, c.desc, 60, -20, 420, 3);
+        modes.forEach(([icon, mode, tip], idx) => {
+            const y = 108 - idx * 72;
+            createSpriteNode(board, 'textures/' + icon, 52, 52, -231, y);
+            createLabel(board, mode, 26, COLORS.textDark, -126, y, true, 116).horizontalAlign = Label.HorizontalAlign.LEFT;
+            createLabel(board, tip, 24, COLORS.textMuted, 108, y, false, 304).horizontalAlign = Label.HorizontalAlign.LEFT;
         });
 
-        createCozyButton(
-            panel,
-            `开始营业 · 第 ${SaveManager.instance.data.currentLevel} 关`,
-            430,
-            78,
-            COLORS.pink,
-            () => {
-                this.cbs.onPlayLevel(SaveManager.instance.data.currentLevel);
-            },
-            0,
-            -326,
-            25,
-            COLORS.white
-        );
+        const note = (y: number, icon: string, title: string, first: string, second: string) => {
+            const row = this.paperCard(panel, title, 0, y, 592, 194);
+            createSpriteNode(row, HOME_ART + icon, 118, 118, -204, 0);
+            createLabel(row, title, 29, COLORS.textDark, 76, 51, true, 382).horizontalAlign = Label.HorizontalAlign.LEFT;
+            createLabel(row, first, 24, COLORS.textMuted, 76, 0, false, 382).horizontalAlign = Label.HorizontalAlign.LEFT;
+            createLabel(row, second, 24, COLORS.textMuted, 76, -46, false, 382).horizontalAlign = Label.HorizontalAlign.LEFT;
+        };
+        note(-56, 'chair', '装扮庄园', '用鱼干添家具、换墙纸和地板', '点家具还能换造型');
+        note(-272, 'orangeOffer', '扭蛋与心愿', `每 ${SaveManager.spinCost} 颗星扭一次，有机会得挂饰`, '点金色气泡，帮猫咪实现心愿');
+
+        const level = SaveManager.instance.data.currentLevel;
+        createCozyButton(panel, `开始营业 · 第 ${level} 关`, 492, 84, COLORS.cranberry,
+            () => this.cbs.onPlayLevel(level), 0, -456, 30, COLORS.cream);
     }
 }

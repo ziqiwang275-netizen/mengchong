@@ -1,8 +1,8 @@
-import { _decorator, BlockInputEvents, Camera, director, Game, game, Color, Component, Graphics, Label, Layers, Node, ResolutionPolicy, screen, Tween, tween, UIOpacity, Vec3, view } from 'cc';
+import { _decorator, BlockInputEvents, Camera, director, Game, game, Color, Component, Graphics, Layers, Node, ResolutionPolicy, screen, Tween, tween, UIOpacity, Vec3, view } from 'cc';
 import { readLayout } from './ui/MobileLayout';
 import { AssetManager } from './core/AssetManager';
 import { AudioManager } from './core/AudioManager';
-import { CATS, FURNITURE_LIST, getDailyChallengeLevel, getLevelConfig, getSpaCat, openingBackdrop, stageArt, PARTY_CAT_ID, PARTY_LEVEL } from './core/GameConfig';
+import { CATS, DAILY_CHALLENGE_REWARDS, FURNITURE_LIST, getDailyChallengeLevel, getLevelConfig, getSpaCat, openingBackdrop, stageArt, PARTY_CAT_ID, PARTY_LEVEL } from './core/GameConfig';
 import { SaveManager } from './core/SaveManager';
 import { LevelDef } from './core/Types';
 import { AsmrBonusGame } from './gameplay/AsmrBonusGame';
@@ -11,6 +11,7 @@ import { PackingGame } from './gameplay/PackingGame';
 import { GameplayCallbacks, ShelfSortGame } from './gameplay/ShelfSortGame';
 import { HomeLocation, ShopHomeView } from './ui/ShopHomeView';
 import { renovationHint, residentHint } from './ui/RenovationGoal';
+import { drawPayout, drawResultActions } from './ui/LevelResult';
 import { showFirstParty } from './ui/CakeParty';
 import {
     applyLayout, showPopup, retirePopup,
@@ -21,7 +22,7 @@ import {
     createSpriteNode,
     createUINode,
     drawRoundedPanel,
-    drawPaperPanel,
+    drawResultFrame,
     ensureUITransform,
     onLayout,
     setLayerRecursive,
@@ -298,6 +299,8 @@ export class GameApp extends Component {
             const dc = SaveManager.instance.completeDailyChallenge(bonusFish);
             firstToday = dc.firstToday;
             totalFish = dc.totalFish;
+            const base = (firstToday ? DAILY_CHALLENGE_REWARDS.first : DAILY_CHALLENGE_REWARDS.replay).fish;
+            zoneBonus = totalFish - base - bonusFish;
             earnedStars = dc.earnedStars;
             earnedGems = dc.earnedGems;
         } else {
@@ -339,61 +342,59 @@ export class GameApp extends Component {
         mask.addComponent(BlockInputEvents);
 
         const card = createUINode('WinCard', mask);
-        drawPaperPanel(card, 580, 720, 36);
-        const illustrated = !!openingBackdrop(level);
-        if (illustrated) {
-            const halo = createUINode('PortraitMat', card).addComponent(Graphics);
-            halo.fillColor = new Color(255, 231, 185, 196);
-            halo.circle(0, 235, 92);
-            halo.fill();
-            halo.strokeColor = new Color(236, 185, 117, 175);
-            halo.lineWidth = 2;
-            halo.circle(0, 235, 99);
-            halo.stroke();
-            const trim = createUINode('KeepsakeBorder', card).addComponent(Graphics);
-            trim.strokeColor = COLORS.wood;
-            trim.lineWidth = 3;
-            trim.roundRect(-276, -345, 552, 690, 27);
-            trim.stroke();
-            for (const sign of (cake && adoptedCatId ? [-1] : [-1, 1])) {
-                createSpriteNode(card, 'textures/a2/glint', 61, 61, sign * 155, 258);
-                createSpriteNode(card, 'textures/ui/icon_star', 40, 40, sign * 120, 206);
-            }
+        drawResultFrame(card, 924);
+        const portraitY = 325;
+        const halo = createUINode('PortraitMat', card).addComponent(Graphics);
+        halo.fillColor = new Color(255, 232, 181, 192);
+        halo.circle(0, portraitY, 98);
+        halo.fill();
+        for (const sign of (cake && adoptedCatId ? [-1] : [-1, 1])) {
+            createSpriteNode(card, 'textures/a2/glint', 55, 55, sign * 164, portraitY + 38);
+            createSpriteNode(card, 'textures/ui/icon_star', 44, 44, sign * (level.isDailyChallenge ? 166 : 130), portraitY - 21);
+        }
+        if (level.isDailyChallenge) {
+            const icon = level.orderRush ? 'textures/a5/goods_matcha_cake' : 'textures/items/mystery_box';
+            createSpriteNode(card, icon, 76, 76, -98, portraitY - 61);
+        } else if (openingBackdrop(level)) {
+            // Attach the keepsake to the edge of the portrait.
+            const keepsake = createUINode('Keepsake', card);
+            keepsake.setPosition(-88, portraitY - 66, 0);
+            keepsake.setScale(0.68, 0.68, 1);
             const badge = firstRug ? 'bow' : level.mode === 'packing' ? 'gift'
                 : level.mode === 'order_rush' ? 'bell' : level.mode === 'asmr_unbox' ? 'planter' : 'ticket';
-            if (art?.box) createSpriteNode(card, art.box.lid, 100, art.box.silk || art.library || art.studio || art.observatory ? 100 : 72, -234, 313);
+            if (art?.box) createSpriteNode(keepsake, art.box.lid, 100, art.box.silk || art.library || art.studio || art.observatory ? 100 : 72);
             else if (art?.observatory) {
                 const icon = astronomer ? 'yarn_ball' : art.service ? 'coffee_pot' : 'bell';
-                createSpriteNode(card, 'textures/a6/observatory/' + icon, 94, 94, -234, 313);
+                createSpriteNode(keepsake, 'textures/a6/observatory/' + icon, 94, 94);
             } else if (art?.cinema) {
                 const icon = bathCat ? 'book' : art.service ? 'pudding' : 'yarn_ball';
-                createSpriteNode(card, 'textures/a6/cinema/' + icon, 94, 94, -234, 313);
+                createSpriteNode(keepsake, 'textures/a6/cinema/' + icon, 94, 94);
             } else if (art?.studio) {
                 const icon = painter ? 'paw' : art.service ? 'tuna_can' : 'gift_box';
-                createSpriteNode(card, 'textures/a6/studio/' + icon, 94, 94, -234, 313);
+                createSpriteNode(keepsake, 'textures/a6/studio/' + icon, 94, 94);
             }
             else if (art?.music) {
                 const icon = spaCat ? 'clef' : art.service ? 'pink_can' : 'book';
-                createSpriteNode(card, 'textures/a6/music/' + icon, 94, 94, -234, 313);
+                createSpriteNode(keepsake, 'textures/a6/music/' + icon, 94, 94);
             }
             else if (art?.library) {
                 const icon = reader ? 'tome' : art.service ? 'coffee_pot' : 'book';
-                createSpriteNode(card, 'textures/a6/library/' + icon, 94, 94, -234, 313);
+                createSpriteNode(keepsake, 'textures/a6/library/' + icon, 94, 94);
             }
-            else if (bathCat) createSpriteNode(card, 'textures/a5/petal', 90, 90, -234, 313);
-            else if (art?.service === 'rose') createSpriteNode(card, 'textures/a6/paw_cup', 94, 94, -234, 313);
-            else if (art?.flowerShop) createSpriteNode(card, 'textures/a6/rose', 92, 92, -234, 313);
-            else if (flowers) createSpriteNode(card, 'textures/a5/can', 94, 94, -234, 313);
-            else if (art?.service === 'tea') createSpriteNode(card, 'textures/a5/chime', 97, 87, -234, 313);
-            else if (art?.service === 'fair') createSpriteNode(card, 'textures/a5/ding', 86, 86, -234, 313);
-            else if (art?.rainbowCake) createSpriteNode(card, 'textures/a5/knot', 88, 88, -234, 313);
-            else createSpriteNode(card, 'textures/a2/' + badge, 97, 97, -234, 313);
+            else if (bathCat) createSpriteNode(keepsake, 'textures/a5/petal', 90, 90);
+            else if (art?.service === 'rose') createSpriteNode(keepsake, 'textures/a6/paw_cup', 94, 94);
+            else if (art?.flowerShop) createSpriteNode(keepsake, 'textures/a6/rose', 92, 92);
+            else if (flowers) createSpriteNode(keepsake, 'textures/a5/can', 94, 94);
+            else if (art?.service === 'tea') createSpriteNode(keepsake, 'textures/a5/chime', 97, 87);
+            else if (art?.service === 'fair') createSpriteNode(keepsake, 'textures/a5/ding', 86, 86);
+            else if (art?.rainbowCake) createSpriteNode(keepsake, 'textures/a5/knot', 88, 88);
+            else if (firstRug || level.mode !== 'shelf') createSpriteNode(keepsake, 'textures/a2/' + badge, 97, 97);
         }
         card.setScale(0.75, 0.75, 1);
         const reveal = () => {
             shade.enabled = card.active = true;
             tween(card).to(0.24, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
-            spawnSparkles(mask, 0, 180, 20, '#FFD452');
+            spawnSparkles(mask, 0, portraitY, 20, '#FFD452');
         };
         // The win is already saved. Block input immediately, leaving the last trio visible.
         if (level.mode === 'shelf') {
@@ -405,14 +406,14 @@ export class GameApp extends Component {
         if (cake) {
             cake.setParent(card);
             cake.setScale(0.34, 0.34, 1);
-            cake.setPosition(0, 236, 0);
+            cake.setPosition(0, portraitY + 1, 0);
         } else {
             const portrait = firstRug ? 'textures/cats/cat_ragdoll'
                 : resident ? resident.texture : flowers ? 'textures/a5/starflower'
                 : bathCat?.texture || spaCat?.texture || 'textures/cats/cat_orange_happy';
-            createSpriteNode(card, portrait, 164, 164, 0, 232);
+            createSpriteNode(card, portrait, 178, 178, 0, portraitY - 3);
         }
-        let title = level.isDailyChallenge ? '今日限定挑战通关！'
+        let title = level.isDailyChallenge ? '今日挑战完成！'
             : level.mode === 'order_rush' ? '出餐完成！'
             : level.mode === 'packing' ? '装箱完成！'
             : level.mode === 'asmr_clean' ? '清洁完成！'
@@ -422,19 +423,19 @@ export class GameApp extends Component {
             : level.mode === 'asmr_cake' ? '庆典蛋糕完成！'
             : '整理大成功！';
         let subInfo = level.isDailyChallenge
-            ? (firstToday ? `今日首通  ·  星星 +${earnedStars}  ·  钻石 +${earnedGems}` : '重玩奖励  ·  今日首通奖励已领取')
-            : `第 ${level.id} 关完成  ·  ${curStreak} 连胜  ·  星星 +${earnedStars}`;
+            ? (firstToday ? '今日首通' : '重玩奖励')
+            : `第 ${level.id} 关`;
 
         let hint = SaveManager.instance.data.stars >= 3
-            ? `攒了 ${SaveManager.instance.data.stars} 颗星，回庄园抽星愿扭蛋吧！`
+            ? `已有 ${SaveManager.instance.data.stars} 颗星，回庄园扭蛋吧！`
             : gardenMatured > 0
-                ? `花圃有 ${gardenMatured} 株植物成熟啦，回庄园采摘吧！`
-                : `再集 ${Math.max(0, 3 - SaveManager.instance.data.stars)} 颗星，就能免费抽星愿扭蛋！`;
+                ? `花圃有 ${gardenMatured} 盆成熟啦，回去收获吧！`
+                : `再攒 ${Math.max(0, 3 - SaveManager.instance.data.stars)} 颗星就能扭蛋啦！`;
         if (firstRug) {
             const rug = FURNITURE_LIST.find(f => f.id === 'furn_rug')!;
             title = '第一次营业成功！';
-            subInfo = `现在有 ${SaveManager.instance.data.fish} 小鱼干  ·  星星 +${earnedStars}`;
-            hint = `花 ${rug.cost} 小鱼干铺上猫爪地毯，迎接云朵吧！`;
+            subInfo = `现有 ${SaveManager.instance.data.fish} 鱼干`;
+            hint = `花 ${rug.cost} 鱼干铺地毯，迎接云朵吧！`;
         } else if (bathCat) {
             title = art?.cinema ? '星空温泉准备好了！' : '樱花温泉准备好了！';
             hint = adoptedCatId === bathCat.id ? `新伙伴 · ${bathCat.name}，欢迎回家！` : `${bathCat.name}泡完汤，舒舒服服地睡着了。`;
@@ -450,8 +451,8 @@ export class GameApp extends Component {
         } else if (flowers) {
             title = '星愿花开了！';
         } else if (spaCat) {
-            title = adopted ? '欢迎回家！' : '洗护完成！';
-            subInfo = `${spaCat.name}  ·  ${spaCat.breed}   |   ${curStreak} 连胜  ·  星星 +${earnedStars}`;
+            title = adopted ? `欢迎${spaCat.name}回家！` : '洗护完成！';
+            subInfo = adopted ? `${spaCat.breed} · 第 ${level.id} 关` : `${spaCat.name} · ${spaCat.breed}`;
             hint = art?.music ? '毛毛梳好啦，下一首《喵呜圆舞曲》送给你！'
                 : adopted ? '谢谢你帮我洗香香，以后我就住在这里啦！' : '谢谢你，毛毛又变得软乎乎啦！';
         } else if (cake) {
@@ -459,7 +460,7 @@ export class GameApp extends Component {
             if (astronomer) hint = '星河把最甜的一颗星留给了你。';
             if (adoptedCatId) {
                 const cat = CATS.find(c => c.id === adoptedCatId)!;
-                createSpriteNode(card, cat.texture, 124, 124, 157, 220);
+                createSpriteNode(card, cat.texture, 124, 124, 157, portraitY - 15);
                 hint = `新伙伴 · ${cat.name}  已入住庄园！`;
             }
         }
@@ -475,91 +476,54 @@ export class GameApp extends Component {
                 hint = renovationHint(data, this.returnLocation?.zone) || hint;
             }
         }
-        if (!level.isDailyChallenge && earnedGems) subInfo += `  ·  钻石 +${earnedGems}`;
-        createLabel(card, title, 40, COLORS.textDark, 0, 114, true);
-        createLabel(card, subInfo, 24, COLORS.cranberry, 0, 68, true, 530);
-        createLabel(card, hint, 24, COLORS.leafInk, 0, 28, true, 520);
-
-        // Reward pill (spacious so icon never overlaps "+")
-        const rewBox = createUINode('RewardBox', card);
-        rewBox.setPosition(0, -34, 0);
-        drawRoundedPanel(rewBox, 480, 82, 24, COLORS.warmPanel, COLORS.binding, 2, false);
-        createSpriteNode(rewBox, 'textures/ui/icon_fish', 50, 50, -184, 0);
         const extraTags: string[] = [];
+        if (level.isDailyChallenge) {
+            if (bonusFish > 0) extraTags.push(`局内+${bonusFish}`);
+            hint = firstToday ? '首通奖励已到账，回庄园扭蛋吧！' : '鱼干已到账，明天再领首通奖励';
+        }
         if (streakBonus > 0) extraTags.push(`连胜+${streakBonus}`);
         if (zoneBonus > 0) extraTags.push(`庄园+${zoneBonus}`);
-        createLabel(rewBox, `+${totalFish} 小鱼干`, 29, COLORS.textDark, 22, extraTags.length ? 15 : 0, true, 376);
-        if (extraTags.length) createLabel(rewBox, extraTags.join('  ·  '), 21, COLORS.textMuted, 22, -18, true, 376);
-
-        if (firstRug || spaCat) {
-            const home = () => {
-                this.showHome(adopted ? adoptedCatId : undefined);
-                if (firstRug) this.homeView?.offerFirstRug();
-            };
-            const homeText = firstRug ? '回杂货铺选地毯' : adopted ? `带${spaCat!.name}回庄园` : '回庄园';
-            createCozyButton(card, homeText, 480, 86, COLORS.mint, home, 0, -144, 28);
-            createCozyButton(card, '继续营业', 212, 68, COLORS.pinkSoft,
-                () => this.startLevel(level.id + 1), -134, -248, 23);
-            let claiming = false;
-            createCozyButton(card, `广告双倍 · 再领 ${totalFish}`, 248, 68, COLORS.warmPanel, () => {
-                if (claiming) return;
-                claiming = true;
-                this.showSimulatedAdModal(`双倍领取 +${totalFish} 小鱼干`, () => {
-                    if (!claiming) return;
-                    claiming = false;
-                    SaveManager.instance.addFish(totalFish);
-                    home();
-                });
-            }, 116, -248, 21);
-            return;
+        const result = !level.isDailyChallenge && !firstRug && curStreak > 1
+            ? `${subInfo}  ·  ${curStreak} 连胜` : subInfo;
+        createLabel(card, title, 42, COLORS.textDark, 0, 180, true, 514);
+        const welcome = adoptedCatId && !firstRug;
+        if (welcome) createSpriteNode(card, 'textures/shopHome/mission', 510, 72, 0, 121);
+        if (level.isDailyChallenge) {
+            const ribbon = createSpriteNode(card, 'textures/shopHome/mission', 258, 64, 0, 121);
+            createSpriteNode(ribbon, 'textures/ui/cat_paw_overlay', 37, 37, -69, 0);
+            createLabel(ribbon, result, 26, COLORS.leafInk, 22, 1, true, 148);
+        } else {
+            createLabel(card, result, 26, COLORS.textMuted, 0, 122, false, welcome ? 458 : 516);
         }
+        drawPayout(card, -6, totalFish, earnedStars, earnedGems, extraTags);
+        createLabel(card, hint, 25, COLORS.leafInk, 0, -134, false, 520);
 
-        // Double reward AD button
-        createCozyButton(
-            card,
-            `看广告双倍领取 · 再领 ${totalFish} 鱼干`,
-            450,
-            76,
-            COLORS.warmPanel,
-            () => {
-                this.showSimulatedAdModal(`双倍领取 +${totalFish} 小鱼干`, () => {
-                    SaveManager.instance.addFish(totalFish);
-                    if (level.isDailyChallenge) this.showHome();
-                    else this.startLevel(level.id + 1);
-                });
-            },
-            0,
-            -142,
-            24
-        );
-
-        createCozyButton(
-            card,
-            level.isDailyChallenge ? '再来重温挑战' : `继续第 ${level.id + 1} 关`,
-            234,
-            74,
-            COLORS.pink,
-            () => {
-                if (level.isDailyChallenge) this.startLevelDef(getDailyChallengeLevel());
-                else this.startLevel(level.id + 1);
-            },
-            118,
-            -252,
-            28,
-            COLORS.textDark
-        );
-
-        createCozyButton(
-            card,
-            newResident ? `带${newResident.name}回家` : '回庄园翻新',
-            204,
-            74,
-            COLORS.mint,
-            () => this.showHome(newResident?.id),
-            -120,
-            -252,
-            26
-        );
+        const home = () => {
+            this.showHome(adopted ? adoptedCatId : newResident?.id);
+            if (firstRug) this.homeView?.offerFirstRug();
+        };
+        const next = () => {
+            if (level.isDailyChallenge) this.startLevelDef(getDailyChallengeLevel());
+            else this.startLevel(level.id + 1);
+        };
+        const visitFirst = firstRug || !!spaCat;
+        const homeText = level.isDailyChallenge ? '回庄园' : firstRug ? '回杂货铺选地毯' : adopted ? `带${spaCat!.name}回庄园`
+            : newResident ? `带${newResident.name}回家` : spaCat || level.mode === 'shelf' ? '回庄园' : '回庄园翻新';
+        const nextText = visitFirst ? '继续营业' : level.isDailyChallenge ? '再挑战一次' : `继续第 ${level.id + 1} 关`;
+        let claiming = false;
+        const watch = () => {
+            if (claiming) return;
+            claiming = true;
+            this.showSimulatedAdModal(`双倍领取 +${totalFish} 小鱼干`, () => {
+                if (!claiming || !mask.isValid) return;
+                claiming = false;
+                SaveManager.instance.addFish(totalFish);
+                if (visitFirst || level.isDailyChallenge) home();
+                else next();
+            });
+        };
+        if (visitFirst) drawResultActions(card, -239, homeText, home, nextText, next, totalFish, watch);
+        else drawResultActions(card, -239, nextText, next, homeText, home, totalFish, watch);
     }
 
     private showLosePopup(level: LevelDef, reason: string): void {
@@ -575,73 +539,57 @@ export class GameApp extends Component {
         mask.addComponent(BlockInputEvents);
 
         const card = createUINode('LoseCard', mask);
-        drawPaperPanel(card, 576, canRevive ? 670 : 520, 34);
-        card.setScale(0.8, 0.8, 1);
-        tween(card).to(0.2, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+        drawResultFrame(card, canRevive ? 876 : 590);
+        showPopup(mask, card);
 
-        const topOff = canRevive ? 70 : 0;
-        createSpriteNode(card, 'textures/cats/cat_orange', 144, 144, 0, 145 + topOff);
-        createLabel(card, '差一点就完成了', 36, COLORS.textDark, 0, 42 + topOff, true);
-        const loseMsg = hadStreak > 0
-            ? `${reason}\n续关即可保住当前 ${hadStreak} 连胜！`
-            : reason;
-        createLabel(card, loseMsg, 24, COLORS.cranberry, 0, -18 + topOff, true, 500);
+        const portraitY = canRevive ? 305 : 159;
+        createSpriteNode(card, 'textures/shopHome/orangeLook', 140, 168, -30, portraitY);
+        createSpriteNode(card, 'textures/walldecor/wall_clock', 84, 84, 82, portraitY + 30);
+        createLabel(card, '差一点就完成了', 41, COLORS.textDark, 0, portraitY - 135, true, 510);
+        createLabel(card, reason, 27, COLORS.textMuted, 0, portraitY - 193, false, 510);
 
         if (canRevive) {
-            createCozyButton(
-                card,
-                `看广告续关 · +${reviveSeconds} 秒`,
-                466,
-                74,
-                COLORS.gold,
-                () => {
-                    this.showSimulatedAdModal(`续关 · +${reviveSeconds} 秒`, () => {
-                        if (mask.isValid) retirePopup(mask);
-                        if (this.activeGame && this.activeGame.revive) {
-                            this.activeGame.revive();
-                        }
-                    });
-                },
-                0,
-                -42,
-                22
-            );
+            const offer = createUINode('ExtraTime', card);
+            offer.setPosition(0, 8, 0);
+            drawRoundedPanel(offer, 516, 122, 26, new Color(255, 235, 194), COLORS.wood, 2, false);
+            createLabel(offer, `续关加时 ${reviveSeconds} 秒`, 35, COLORS.cranberry, 0, 21);
+            const benefit = hadStreak && !level.isDailyChallenge ? `保住 ${hadStreak} 连胜`
+                : level.mode === 'order_rush' ? '顾客耐心回满'
+                : level.mode === 'shelf' ? '解除封锁，帮你打包一组' : '保留已装好的物品';
+            createLabel(offer, benefit, 25, COLORS.textMuted, 0, -26, false, 484);
 
-            const hasEnoughGems = gems >= 10;
-            createCozyButton(
-                card,
-                `10 钻石续关 · 现有 ${gems}`,
-                466,
-                68,
-                hasEnoughGems ? new Color(188, 224, 252, 255) : new Color(216, 208, 200, 255),
-                () => {
-                    if (!SaveManager.instance.spendGems(10)) {
-                        spawnFloatText(this.popupRoot!, '钻石不足，签到或挑战可获得', 0, 180, COLORS.textDark, 20);
-                        return;
-                    }
-                    if (mask.isValid) retirePopup(mask);
-                    AudioManager.instance.playSfx('sfx_win', 0.8);
-                    if (this.activeGame && this.activeGame.revive) {
-                        this.activeGame.revive();
-                    }
-                },
-                0,
-                -132,
-                21
-            );
+            const resume = () => {
+                if (mask.isValid) retirePopup(mask);
+                this.activeGame?.revive?.();
+            };
+            createCozyButton(card, '看广告续关', 516, 88, COLORS.gold, () => {
+                this.showSimulatedAdModal(`续关 · +${reviveSeconds} 秒`, resume);
+            }, 0, -121, 30);
+
+            const enough = gems >= 10;
+            const price = enough ? `10 钻石续关  ·  现有 ${gems}` : `钻石不足  ·  ${gems} / 10`;
+            const gemButton = createCozyButton(card, price, 516, 86, enough ? COLORS.mint : COLORS.oat, () => {
+                if (!SaveManager.instance.spendGems(10)) {
+                    spawnFloatText(mask, '签到或挑战可获钻石', 0, 483, COLORS.textDark, 25);
+                    return;
+                }
+                AudioManager.instance.playSfx('sfx_win', 0.8);
+                resume();
+            }, 0, -228, 26, enough ? COLORS.textDark : COLORS.textMuted);
+            createSpriteNode(gemButton, 'textures/shopHome/gem', 50, 44, -204, 3);
         }
 
-        const btnY = canRevive ? -246 : -158;
-        createCozyButton(card, '放弃并重来', 220, 68, COLORS.pink, () => {
+        const btnY = canRevive ? -343 : -185;
+        createCozyButton(card, '放弃并重来', 248, 82, canRevive ? COLORS.woodSlot : COLORS.gold, () => {
             if (!level.isDailyChallenge) SaveManager.instance.failLevel();
             if (level.isDailyChallenge) this.startLevelDef(getDailyChallengeLevel());
             else this.startLevel(level.id);
-        }, 122, btnY, 22, COLORS.white);
+        }, 134, btnY, 26);
 
-        createCozyButton(card, '返回庄园', 200, 68, COLORS.warmPanel, () => {
+        createCozyButton(card, '返回庄园', 248, 82, COLORS.woodSlot, () => {
             if (!level.isDailyChallenge) SaveManager.instance.failLevel();
             this.showHome();
-        }, -122, btnY, 22);
+        }, -134, btnY, 26);
     }
 
     private showOfflineRewardPopup(fish: number): void {
@@ -652,17 +600,23 @@ export class GameApp extends Component {
         mask.addComponent(BlockInputEvents);
 
         const card = createUINode('OfflineCard', mask);
-        drawPaperPanel(card, 540, 440, 32);
+        drawResultFrame(card, 700);
         showPopup(mask, card);
 
-        createSpriteNode(card, 'textures/cats/cat_orange_happy', 140, 140, 0, 115);
-        createLabel(card, '欢迎店长回来！', 36, COLORS.textDark, 0, 16, true);
-        createLabel(card, `猫咪看店赚了 ${fish} 鱼干`, 24, COLORS.textMuted, 0, -34, true);
-        createCozyButton(card, '开心收下', 240, 72, COLORS.gold, () => {
+        createSpriteNode(card, 'textures/shopHome/orangeOffer', 174, 182, 0, 206);
+        for (const side of [-1, 1]) {
+            createSpriteNode(card, 'textures/a2/glint', 56, 56, 125 * side, 206 + 25 * side);
+        }
+        createLabel(card, '欢迎店长回来！', 40, COLORS.textDark, 0, 68, true);
+        createLabel(card, '你不在时，猫咪也在认真看店', 26, COLORS.textMuted, 0, 6, false);
+        const income = createSpriteNode(card, 'textures/shopHome/pill', 420, 112, 0, -88);
+        createSpriteNode(income, 'textures/shopHome/fish', 78, 62, -127, 0);
+        createLabel(income, `+${fish} 鱼干`, 44, COLORS.cranberry, 46, 0, true, 264);
+        createCozyButton(card, '开心收下', 420, 86, COLORS.cranberry, () => {
             retirePopup(mask);
             if (this.homeView) this.homeView.refreshCurrency();
             spawnFloatText(this.popupRoot!, `+${fish} 小鱼干！`, 0, 120, COLORS.textDark, 28);
-        }, 0, -135, 25);
+        }, 0, -228, 30, COLORS.cream);
     }
 
     /**
@@ -681,16 +635,19 @@ export class GameApp extends Component {
         mask.addComponent(BlockInputEvents);
 
         const card = createUINode('AdCard', mask);
-        drawPaperPanel(card, 540, 390, 30);
+        drawResultFrame(card, onCancel ? 540 : 440);
         showPopup(mask, card);
 
-        createLabel(card, '激励广告演示', 32, COLORS.textDark, 0, 116, true);
-        createLabel(card, desc, 28, COLORS.textDark, 0, 44, true, 480);
-        const cdLbl: Label = createLabel(card, '正在发放奖励：2 秒...', 24, new Color(224, 126, 52, 255), 0, -28, true);
+        const y = onCancel ? 50 : 0;
+        createSpriteNode(card, 'textures/shopHome/gift', 110, 110, 0, y + 102);
+        for (const side of [-1, 1]) createSpriteNode(card, 'textures/a2/glint', 42, 42, side * 101, y + 98);
+        createLabel(card, '激励广告演示', 29, COLORS.textMuted, 0, y + 8, true);
+        createLabel(card, desc, 34, COLORS.textDark, 0, y - 54, true, 498);
+        const cdLbl = createLabel(card, '2 秒后发放奖励', 25, COLORS.leafInk, 0, y - 126);
 
         const countdown = tween(card)
             .delay(0.9)
-            .call(() => { if (cdLbl.isValid) cdLbl.string = '正在发放奖励：1 秒...'; })
+            .call(() => { if (cdLbl.isValid) cdLbl.string = '1 秒后发放奖励'; })
             .delay(0.9)
             .call(() => {
                 if (mask.isValid) retirePopup(mask);
@@ -699,11 +656,11 @@ export class GameApp extends Component {
             })
             .start();
         if (onCancel) {
-            createCozyButton(card, '取消观看', 216, 66, COLORS.warmPanel, () => {
+            createCozyButton(card, '取消观看', 288, 74, COLORS.woodSlot, () => {
                 countdown.stop();
                 retirePopup(mask);
                 onCancel();
-            }, 0, -116, 23);
+            }, 0, -166, 26);
         }
     }
 }

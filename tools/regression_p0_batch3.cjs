@@ -23,9 +23,11 @@ const modules = {
         }),
     },
     AudioManager: { AudioManager: { instance: { playSfx: noop, clearEffects: noop } } },
-    UIHelper: { showPopup: noop, retirePopup: mask => mask.destroy(), bindButtonPress: (n, fn) => n.on('end', fn), COLORS: {}, createUINode: node, drawRoundedPanel: noop, drawPaperPanel: noop, createSpriteNode: () => node('sprite'),
+    UIHelper: { showPopup: noop, retirePopup: mask => mask.destroy(), drawResultFrame: noop,
+        bindButtonPress: (n, fn) => n.name.startsWith('Btn_') ? buttons.set(n.name.slice(4), fn) : n.on('end', fn),
+        COLORS: {}, createUINode: node, drawRoundedPanel: noop, drawPaperPanel: noop, createSpriteNode: () => node('sprite'),
         createLabel: (_, text) => labels.push(text), createCozyButton: (_, text, w, h, c, fn) => buttons.set(text, fn),
-        spawnSparkles: noop },
+        spawnSparkles: noop, spawnFloatText: (_, msg) => labels.push(msg) },
 };
 function load(file) {
     const tsSource = fs.readFileSync(path.join(__dirname, '../CozyCatTidy/assets/scripts', file + '.ts'), 'utf8');
@@ -38,6 +40,7 @@ function load(file) {
 }
 const { CATS, FURNITURE_LIST, getLevelConfig, PARTY_CAT_ID } = load('core/GameConfig');
 const save = load('core/SaveManager').SaveManager.instance;
+load('ui/LevelResult');
 const { partyGoal, partyGuests, showFirstParty } = load('ui/CakeParty');
 load('ui/RenovationGoal');
 const reload = () => { save.data = save.load(); };
@@ -92,12 +95,12 @@ for (const skip of [true, false]) {
     assert.equal(cake.parent.name, 'PartySummary');
     assert.equal(raw, before);
     assert(labels.some(l => l.includes('新伙伴 · 栗子')));
-    assert(labels.some(l => l.includes('+126 小鱼干') && l.includes('钻石 +5')));
+    assert(['鱼干 +126', '星星 +2', '钻石 +5'].every(l => labels.includes(l)));
     if (skip) {
         buttons.get('继续第 16 关')();
         assert.equal(next, 1);
     } else {
-        const claim = buttons.get('广告双倍 · 再领 126');
+        const claim = buttons.get('看广告再领 126 鱼干');
         claim(); claim(); ad(); ad();
         assert.equal(homes, 1);
         assert.equal(save.data.fish - initial.fish, 252);
@@ -238,15 +241,59 @@ assert.equal(save.data.gems, 25);
 reset();
 const daily = modules.GameConfig.getDailyChallengeLevel();
 settleLevel(daily);
-assert(labels.some(l => /今日首通.*星星 \+3.*钻石 \+10/.test(l)));
+assert(['今日首通', '星星 +3', '钻石 +10'].every(l => labels.includes(l)));
 assert.equal(save.data.fish, 230);
 settleLevel(daily);
 assert(labels.some(l => l.includes('重玩奖励')));
+assert(!labels.some(l => /^(星星|钻石) \+/.test(l)));
 assert.deepEqual([save.data.fish, save.data.stars, save.data.gems], [275, 3, 30]);
 app.showLosePopup(daily, '超时');
 app.showOfflineRewardPopup(12);
 assert.deepEqual([...blocked], ['WinMask', 'TransitionShield', 'LoseMask', 'OfflineMask']);
 console.log('PASS once-only settlement, milestone, daily replay and modal blocker components');
+
+// Exercise the dialog callbacks with the real in-memory save and a paused board.
+{
+    const popup = new GameApp();
+    popup.createPage();
+    let resumed = 0, retry = 0, returned = 0, ad;
+    popup.startLevel = id => retry = id;
+    popup.showHome = () => returned++;
+    popup.showSimulatedAdModal = (message, reward) => { ad = { message, reward }; };
+    const lose = (id, gems, canRevive = true) => {
+        reset();
+        labels.length = 0;
+        buttons.clear();
+        save.data.gems = gems;
+        save.data.winStreak = 3;
+        popup.activeGame = canRevive ? { revive: () => resumed++ } : {};
+        popup.showLosePopup(getLevelConfig(id), '时间到了');
+    };
+    for (const [id, seconds] of [[2, 45], [6, 35], [8, 45]]) {
+        lose(id, 10);
+        assert(labels.includes(`续关加时 ${seconds} 秒`) && labels.includes('保住 3 连胜'));
+        const before = resumed;
+        buttons.get('看广告续关')();
+        assert.equal(resumed, before);
+        assert.equal(ad.message, `续关 · +${seconds} 秒`);
+        ad.reward();
+        assert.deepEqual([resumed, save.data.gems, save.data.winStreak], [before + 1, 10, 3]);
+        lose(id, 10);
+        buttons.get('10 钻石续关  ·  现有 10')();
+        assert.deepEqual([resumed, save.data.gems, save.data.winStreak], [before + 2, 0, 3]);
+        lose(id, 4);
+        buttons.get('钻石不足  ·  4 / 10')();
+        assert.deepEqual([resumed, save.data.gems, save.data.winStreak], [before + 2, 4, 3]);
+        assert(labels.includes('签到或挑战可获钻石'));
+        buttons.get('放弃并重来')();
+        assert.deepEqual([retry, save.data.winStreak], [id, 0]);
+    }
+    lose(2, 20, false);
+    assert.deepEqual([...buttons.keys()].sort(), ['放弃并重来', '返回庄园'].sort());
+    buttons.get('返回庄园')();
+    assert.deepEqual([returned, save.data.winStreak], [1, 0]);
+}
+console.log('PASS result dialogs: ad, diamond threshold, insufficient balance, streak, retry and exit');
 
 reset();
 save.data.ownedFurniture = FURNITURE_LIST.slice(0, 23).map(f => f.id);
@@ -364,16 +411,26 @@ const destinations = [];
 replayApp.startLevel = id => destinations.push(id);
 replayApp.showHome = () => destinations.push(save.data.currentLevel);
 replayApp.showSimulatedAdModal = (_, reward) => reward();
-for (const [id, next] of [[3, '继续第 4 关'], [7, '继续营业'], [60, '继续第 61 关']]) {
+for (const id of [3, 4, 6, 7, 11, 15, 21, 25, 60]) {
+    const next = id === 7 ? '继续营业' : `继续第 ${id + 1} 关`;
     buttons.clear();
+    labels.length = 0;
+    const before = save.data.fish;
     replayApp.showWinPopup(getLevelConfig(id), 12);
+    const earned = save.data.fish - before;
+    assert(earned > 0 && labels.includes(`鱼干 +${earned}`), 'settled fish on level ' + id);
+    assert(buttons.has(`看广告再领 ${earned} 鱼干`));
     buttons.get(next)();
     buttons.get(id === 7 ? '回庄园' : '回庄园翻新')();
     assert.deepEqual(destinations.splice(0), [id + 1, 89]);
 }
 buttons.clear();
+const fishBeforeReplay = save.data.fish;
 replayApp.showWinPopup(getLevelConfig(5), 0);
-buttons.get([...buttons.keys()].find(label => label.startsWith('看广告双倍领取')))();
+const replayFish = save.data.fish - fishBeforeReplay;
+assert(replayFish > 0 && labels.includes(`鱼干 +${replayFish}`));
+buttons.get(`看广告再领 ${replayFish} 鱼干`)();
+assert.equal(save.data.fish, fishBeforeReplay + 2 * replayFish);
 assert.deepEqual(destinations, [6]);
 reload();
 assert.equal(save.data.currentLevel, 89);

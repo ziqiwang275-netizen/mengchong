@@ -163,27 +163,27 @@ ITEMS.forEach(item => { ITEM_MAP[item.id] = item; });
 // 20 Collectible Cats across all 12 Manor Zones!
 export const CATS: CatDef[] = [
     // Zones 1~6 (shifted cleanly by dx=-360, dy=-460 to align with 4x3 manor)
-    { id: 'cat_orange', name: '奶糖', breed: '奶油大橘', zone: 'shop', texture: 'textures/cats/cat_orange', diary: '“今天帮忙看店，偷偷闻了三下鱼干罐头，绝对没偷吃喵！”', unlockDesc: '初始店长猫咪', fishPerMin: 2, defaultX: -475, defaultY: -1115 },
-    { id: 'cat_ragdoll', name: '云朵', breed: '甜心布偶', zone: 'shop', texture: 'textures/cats/cat_ragdoll', diary: '“最喜欢软绵绵的猫爪地毯，阳光照在毛上暖烘烘的~”', unlockDesc: '杂货铺建造【猫爪地毯】吸引入住', fishPerMin: 3, defaultX: -245, defaultY: -1135 },
-    { id: 'cat_calico', name: '花卷', breed: '招财三花', zone: 'shop', texture: 'textures/cats/cat_calico', diary: '“洗完香香泡泡澡，站在猫爬架顶层最威风啦！”', unlockDesc: '通关第7关【流浪猫洗护SPA】收养', fishPerMin: 4, defaultX: -560, defaultY: -975 },
-    { id: 'cat_blue', name: '蓝莓', breed: '英短蓝猫', zone: 'shop', texture: 'textures/cats/cat_blue', diary: '“展示架上的绘本很适合当枕头，呼噜呼噜……”', unlockDesc: '杂货铺建造【原木展示架】吸引入住', fishPerMin: 4, defaultX: -165, defaultY: -995 },
-    { id: 'cat_caramel', name: '布丁', breed: '焦糖虎斑', zone: 'bakery', texture: 'textures/cats/cat_caramel', diary: '“叮！猫咪烤箱刚烤出焦糖司康，香味飘满整栋庄园！”', unlockDesc: '烘焙坊建造【甜品玻璃柜】吸引入住', fishPerMin: 5, defaultX: -1180, defaultY: -1120 },
-    { id: 'cat_matcha', name: '团子', breed: '抹茶短腿', zone: 'bakery', texture: 'textures/cats/cat_matcha', diary: '“下午茶桌上一定要配一壶猫薄荷花茶才够惬意喵~”', unlockDesc: '烘焙坊建造【马卡龙茶桌】吸引入住', fishPerMin: 6, defaultX: -960, defaultY: -1145 },
-    { id: 'cat_latte', name: '拿铁', breed: '暹罗咖啡师', zone: 'cafe', texture: 'textures/cats/cat_latte', diary: '“给店长拉了一杯猫爪拿铁，配着黑胶音乐慢慢喝吧！”', unlockDesc: '猫咖馆建造【手冲咖啡吧台】吸引入住', fishPerMin: 7, defaultX: -470, defaultY: -240 },
-    { id: 'cat_tuxedo', name: '奥利奥', breed: '绅士奶牛猫', zone: 'cafe', texture: 'textures/cats/cat_tuxedo', diary: '“听着黑胶唱片在懒人沙发上打盹，简直是猫生巅峰。”', unlockDesc: '猫咖馆建造【复古懒人沙发】吸引入住', fishPerMin: 7, defaultX: -225, defaultY: -255 },
-    { id: 'cat_tabby', name: '栗子', breed: '治愈狸花', zone: 'terrace', texture: 'textures/cats/cat_tabby', diary: '“在锦鲤小喷泉旁边数泡泡，吹着晚风太舒服啦！”', unlockDesc: '星空露台建造【锦鲤小喷泉】或通关第15关解锁', fishPerMin: 8, defaultX: -1200, defaultY: -245 },
-    { id: 'cat_starlight', name: '星愿', breed: '星空紫罗兰波斯', zone: 'terrace', texture: 'textures/cats/cat_starlight', diary: '“露营帐篷里装满了整片星空，谢谢店长给我们这么美的家！”', unlockDesc: '星空露台建造【星空露营帐篷】吸引入住', fishPerMin: 9, defaultX: -945, defaultY: -260 },
-    { id: 'cat_sakura', name: '樱桃', breed: '樱花粉布偶', zone: 'onsen', texture: 'textures/cats/cat_sakura', diary: '“泡着暖呼呼的樱花温泉，耳朵尖都变成粉红色啦~”', unlockDesc: '温泉屋建造【樱花温泉汤池】吸引入住', fishPerMin: 10, defaultX: 230, defaultY: -235 },
-    { id: 'cat_shiba_cat', name: '柚子', breed: '和风招财橘白', zone: 'onsen', texture: 'textures/cats/cat_shiba_cat', diary: '“泡完汤坐在榻榻米上喝冰牛奶，超级解压！”', unlockDesc: '温泉屋建造【和风榻榻米茶席】或通关第21关解锁', fishPerMin: 11, defaultX: 495, defaultY: -255 },
-    { id: 'cat_golden', name: '小金', breed: '黄金渐层', zone: 'playground', texture: 'textures/cats/cat_golden', diary: '“摩天轮猫塔最高处能看见彩虹！快来陪我滑滑梯喵~”', unlockDesc: '游乐花园建造【摩天轮猫爬塔】吸引入住', fishPerMin: 12, defaultX: 235, defaultY: -1115 },
-    { id: 'cat_mint', name: '薄荷糖', breed: '清凉薄荷猫', zone: 'playground', texture: 'textures/cats/cat_mint', diary: '“旋转木马猫窝转呀转，整座庄园每天都充满笑声！”', unlockDesc: '游乐花园建造【旋转木马猫窝】或通关第30关解锁', fishPerMin: 14, defaultX: 495, defaultY: -1135 },
+    { id: 'cat_orange', name: '奶糖', breed: '奶油大橘', zone: 'shop', texture: 'textures/cats/cat_orange', diary: '偷偷闻了三下鱼干，没偷吃喵！', unlockDesc: '初始店长猫咪', fishPerMin: 2, defaultX: -475, defaultY: -1115 },
+    { id: 'cat_ragdoll', name: '云朵', breed: '甜心布偶', zone: 'shop', texture: 'textures/cats/cat_ragdoll', diary: '趴在猫爪地毯上晒太阳，暖乎乎～', unlockDesc: '杂货铺建造【猫爪地毯】吸引入住', fishPerMin: 3, defaultX: -245, defaultY: -1135 },
+    { id: 'cat_calico', name: '花卷', breed: '招财三花', zone: 'shop', texture: 'textures/cats/cat_calico', diary: '洗香香，爬到架顶真威风！', unlockDesc: '通关第7关【流浪猫洗护SPA】收养', fishPerMin: 4, defaultX: -560, defaultY: -975 },
+    { id: 'cat_blue', name: '蓝莓', breed: '英短蓝猫', zone: 'shop', texture: 'textures/cats/cat_blue', diary: '枕着绘本睡觉，呼噜呼噜……', unlockDesc: '杂货铺建造【原木展示架】吸引入住', fishPerMin: 4, defaultX: -165, defaultY: -995 },
+    { id: 'cat_caramel', name: '布丁', breed: '焦糖虎斑', zone: 'bakery', texture: 'textures/cats/cat_caramel', diary: '叮！焦糖司康出炉，好香呀！', unlockDesc: '烘焙坊建造【甜品玻璃柜】吸引入住', fishPerMin: 5, defaultX: -1180, defaultY: -1120 },
+    { id: 'cat_matcha', name: '团子', breed: '抹茶短腿', zone: 'bakery', texture: 'textures/cats/cat_matcha', diary: '下午茶要配猫薄荷花茶喵～', unlockDesc: '烘焙坊建造【马卡龙茶桌】吸引入住', fishPerMin: 6, defaultX: -960, defaultY: -1145 },
+    { id: 'cat_latte', name: '拿铁', breed: '暹罗咖啡师', zone: 'cafe', texture: 'textures/cats/cat_latte', diary: '店长，听着唱片喝杯猫爪拿铁吧！', unlockDesc: '猫咖馆建造【手冲咖啡吧台】吸引入住', fishPerMin: 7, defaultX: -470, defaultY: -240 },
+    { id: 'cat_tuxedo', name: '奥利奥', breed: '绅士奶牛猫', zone: 'cafe', texture: 'textures/cats/cat_tuxedo', diary: '听着黑胶，窝在沙发里打个盹。', unlockDesc: '猫咖馆建造【复古懒人沙发】吸引入住', fishPerMin: 7, defaultX: -225, defaultY: -255 },
+    { id: 'cat_tabby', name: '栗子', breed: '治愈狸花', zone: 'terrace', texture: 'textures/cats/cat_tabby', diary: '吹着晚风，陪锦鲤数泡泡。', unlockDesc: '星空露台建造【锦鲤小喷泉】或通关第15关解锁', fishPerMin: 8, defaultX: -1200, defaultY: -245 },
+    { id: 'cat_starlight', name: '星愿', breed: '星空紫罗兰波斯', zone: 'terrace', texture: 'textures/cats/cat_starlight', diary: '谢谢店长，帐篷里装满星星啦！', unlockDesc: '星空露台建造【星空露营帐篷】吸引入住', fishPerMin: 9, defaultX: -945, defaultY: -260 },
+    { id: 'cat_sakura', name: '樱桃', breed: '樱花粉布偶', zone: 'onsen', texture: 'textures/cats/cat_sakura', diary: '泡着樱花温泉，耳尖都粉啦～', unlockDesc: '温泉屋建造【樱花温泉汤池】吸引入住', fishPerMin: 10, defaultX: 230, defaultY: -235 },
+    { id: 'cat_shiba_cat', name: '柚子', breed: '和风招财橘白', zone: 'onsen', texture: 'textures/cats/cat_shiba_cat', diary: '泡完汤，坐在榻榻米上喝冰牛奶！', unlockDesc: '温泉屋建造【和风榻榻米茶席】或通关第21关解锁', fishPerMin: 11, defaultX: 495, defaultY: -255 },
+    { id: 'cat_golden', name: '小金', breed: '黄金渐层', zone: 'playground', texture: 'textures/cats/cat_golden', diary: '摩天轮上有彩虹！来滑滑梯呀！', unlockDesc: '游乐花园建造【摩天轮猫爬塔】吸引入住', fishPerMin: 12, defaultX: 235, defaultY: -1115 },
+    { id: 'cat_mint', name: '薄荷糖', breed: '清凉薄荷猫', zone: 'playground', texture: 'textures/cats/cat_mint', diary: '木马转呀转，笑声满庄园！', unlockDesc: '游乐花园建造【旋转木马猫窝】或通关第30关解锁', fishPerMin: 14, defaultX: 495, defaultY: -1135 },
     // v7.0 NEW Zones 7~12 Cats!
-    { id: 'cat_rose', name: '蔷薇', breed: '玫瑰粉波斯', zone: 'flower_shop', texture: 'textures/cats/cat_rose', diary: '“清晨给每朵玫瑰喷上露水，连胡须都香喷喷的喵~”', unlockDesc: '鲜花暖房建造【玫瑰花架拱门】或通关第35关解锁', fishPerMin: 15, defaultX: 960, defaultY: -1125 },
-    { id: 'cat_owl', name: '墨宝', breed: '书卷玳瑁猫', zone: 'library', texture: 'textures/cats/cat_owl', diary: '“烤着暖冬壁炉翻看《一千零一鱼干》，太治愈了~”', unlockDesc: '魔法书屋建造【暖冬猫耳壁炉】或通关第40关解锁', fishPerMin: 16, defaultX: 965, defaultY: -245 },
-    { id: 'cat_melody', name: '音符', breed: '银渐层音乐家', zone: 'music_room', texture: 'textures/cats/cat_melody', diary: '“踩在三角钢琴的白键上即兴一首《喵呜圆舞曲》！”', unlockDesc: '音乐琴房建造【奶油三角钢琴】或通关第45关解锁', fishPerMin: 17, defaultX: -1180, defaultY: 675 },
-    { id: 'cat_palette', name: '颜料', breed: '彩虹三花画家', zone: 'art_studio', texture: 'textures/cats/cat_palette', diary: '“爪爪不小心沾了点樱花粉，印在画布上刚好变成梅花喵~”', unlockDesc: '奶油画室建造【实木猫咪画架】或通关第50关解锁', fishPerMin: 18, defaultX: -460, defaultY: 670 },
-    { id: 'cat_popcorn', name: '爆米花', breed: '奶油卷耳影迷', zone: 'cinema', texture: 'textures/cats/cat_popcorn', diary: '“抱着焦糖爆米花窝在影院卡座看《猫和鱼干》最棒啦！”', unlockDesc: '星空影院建造【双人影院卡座】或通关第55关解锁', fishPerMin: 19, defaultX: 250, defaultY: 675 },
-    { id: 'cat_cosmos', name: '星河', breed: '星空紫罗兰神猫', zone: 'observatory', texture: 'textures/cats/cat_cosmos', diary: '“透过天文望远镜，我看见了一颗长着猫耳朵的许愿星”', unlockDesc: '观星阁楼建造【黄铜天文望远镜】或通关第60关解锁', fishPerMin: 20, defaultX: 970, defaultY: 675 },
+    { id: 'cat_rose', name: '蔷薇', breed: '玫瑰粉波斯', zone: 'flower_shop', texture: 'textures/cats/cat_rose', diary: '给玫瑰洒水，胡须也香啦～', unlockDesc: '鲜花暖房建造【玫瑰花架拱门】或通关第35关解锁', fishPerMin: 15, defaultX: 960, defaultY: -1125 },
+    { id: 'cat_owl', name: '墨宝', breed: '书卷玳瑁猫', zone: 'library', texture: 'textures/cats/cat_owl', diary: '炉边翻翻《一千零一鱼干》。', unlockDesc: '魔法书屋建造【暖冬猫耳壁炉】或通关第40关解锁', fishPerMin: 16, defaultX: 965, defaultY: -245 },
+    { id: 'cat_melody', name: '音符', breed: '银渐层音乐家', zone: 'music_room', texture: 'textures/cats/cat_melody', diary: '踩着琴键，来首《喵呜圆舞曲》！', unlockDesc: '音乐琴房建造【奶油三角钢琴】或通关第45关解锁', fishPerMin: 17, defaultX: -1180, defaultY: 675 },
+    { id: 'cat_palette', name: '颜料', breed: '彩虹三花画家', zone: 'art_studio', texture: 'textures/cats/cat_palette', diary: '粉爪印落在画布上，开出梅花啦！', unlockDesc: '奶油画室建造【实木猫咪画架】或通关第50关解锁', fishPerMin: 18, defaultX: -460, defaultY: 670 },
+    { id: 'cat_popcorn', name: '爆米花', breed: '奶油卷耳影迷', zone: 'cinema', texture: 'textures/cats/cat_popcorn', diary: '抱着爆米花看《猫和鱼干》！', unlockDesc: '星空影院建造【双人影院卡座】或通关第55关解锁', fishPerMin: 19, defaultX: 250, defaultY: 675 },
+    { id: 'cat_cosmos', name: '星河', breed: '星空紫罗兰神猫', zone: 'observatory', texture: 'textures/cats/cat_cosmos', diary: '望远镜里有颗猫耳许愿星！', unlockDesc: '观星阁楼建造【黄铜天文望远镜】或通关第60关解锁', fishPerMin: 20, defaultX: 970, defaultY: 675 },
 ];
 
 export function getSpaCat(level: LevelDef): CatDef {
@@ -308,10 +308,10 @@ export const ROOM_THEMES: RoomThemeDef[] = [
 ];
 
 export const GARDEN_CROPS: GardenCropDef[] = [
-    { id: 'crop_catnip', name: '新鲜猫薄荷', texture: 'textures/garden/crop_catnip', seedCost: 20, levelsToGrow: 1, rewardFish: 55 },
-    { id: 'crop_berry', name: '奶油大草莓', texture: 'textures/garden/crop_berry', seedCost: 45, levelsToGrow: 2, rewardFish: 115, rewardProp: 'undo' },
-    { id: 'crop_sunflower', name: '阳光向日葵', texture: 'textures/garden/crop_sunflower', seedCost: 80, levelsToGrow: 3, rewardFish: 195, rewardProp: 'shuffle' },
-    { id: 'crop_starflower', name: '奇迹星愿花', texture: 'textures/garden/crop_starflower', seedCost: 130, levelsToGrow: 4, rewardFish: 310, rewardProp: 'magnet' },
+    { id: 'crop_catnip', name: '新鲜猫薄荷', texture: 'textures/garden/wish_crop_catnip', seedCost: 20, levelsToGrow: 1, rewardFish: 55 },
+    { id: 'crop_berry', name: '奶油大草莓', texture: 'textures/garden/wish_crop_berry', seedCost: 45, levelsToGrow: 2, rewardFish: 115, rewardProp: 'undo' },
+    { id: 'crop_sunflower', name: '阳光向日葵', texture: 'textures/garden/wish_crop_sunflower', seedCost: 80, levelsToGrow: 3, rewardFish: 195, rewardProp: 'shuffle' },
+    { id: 'crop_starflower', name: '奇迹星愿花', texture: 'textures/garden/wish_crop_starflower', seedCost: 130, levelsToGrow: 4, rewardFish: 310, rewardProp: 'magnet' },
 ];
 
 export const DAILY_TASKS: DailyTaskDef[] = [
@@ -327,12 +327,12 @@ export const DAILY_TASKS: DailyTaskDef[] = [
 
 // ==================== v4 TACTICAL LEVEL BUFFS (3-CHOOSE-1) ====================
 export const LEVEL_BUFFS: LevelBuffDef[] = [
-    { id: 'fever_master', icon: 'textures/ui/icon_star', name: '狂欢大师', desc: '打包充能 +50%，狂欢持续延长至 11 秒', colorHex: '#FFD2B4' },
-    { id: 'vip_gold', icon: 'textures/wardrobe/hat_crown', name: '贵宾小费', desc: 'VIP 猫咪订单奖励翻倍 (+24 鱼干)，连单更丰厚', colorHex: '#FFE49C' },
-    { id: 'golden_feast', icon: 'textures/shopHome/fish', name: '黄金特供', desc: '本关额外出现 2 组闪耀黄金商品，打包各+10 鱼干', colorHex: '#FFF0B4' },
-    { id: 'gentle_paw', icon: 'textures/shopHome/cat', name: '温柔安抚', desc: '猫爪捣乱冷却翻倍，摸头安抚额外 +5 鱼干', colorHex: '#FFD6E0' },
-    { id: 'extra_time', icon: 'textures/walldecor/wall_clock', name: '悠闲营业', desc: '本关营业时间 +35 秒，连击判定更宽松', colorHex: '#CDEEDB' },
-    { id: 'open_luck', icon: 'textures/a2/gift', name: '开门大吉', desc: '开局瞬清 1 组商品并自动解开 1 处胶带/封印', colorHex: '#D6E8FC' },
+    { id: 'fever_master', icon: 'textures/ui/icon_star', name: '狂欢大师', desc: '每组充能 50%，狂欢 11 秒', colorHex: '#FFD2B4' },
+    { id: 'vip_gold', icon: 'textures/wardrobe/hat_crown', name: '贵宾小费', desc: 'VIP 单 24 鱼干起，连单更多', colorHex: '#FFE49C' },
+    { id: 'golden_feast', icon: 'textures/shopHome/fish', name: '黄金特供', desc: '多 2 种黄金商品，每组 +10 鱼干', colorHex: '#FFF0B4' },
+    { id: 'gentle_paw', icon: 'textures/shopHome/cat', name: '温柔安抚', desc: '捣乱间隔翻倍，摸头 +5 鱼干', colorHex: '#FFD6E0' },
+    { id: 'extra_time', icon: 'textures/walldecor/wall_clock', name: '悠闲营业', desc: '加时 35 秒，连击时间更宽裕', colorHex: '#CDEEDB' },
+    { id: 'open_luck', icon: 'textures/a5/goods_gift_box', name: '开门大吉', desc: '开局清 1 组，解 1 处胶带或锁', colorHex: '#FFE1C2' },
 ];
 
 // ==================== v4 PER-ROOM WALLPAPER & FLOOR FINISHES ====================
@@ -352,12 +352,12 @@ export const ROOM_FLOOR_STYLES: RoomFinishStyleDef[] = [
 
 // ==================== v4 COLLECTIBLE GACHA WALL HANGINGS (shifted dx=-360, dy=-460) ====================
 export const WALL_DECORS: WallDecorDef[] = [
-    { id: 'wall_bell', name: '招财金铃挂饰', zone: 'shop', texture: 'textures/walldecor/wall_bell', width: 78, height: 78, x: -605, y: -690, desc: '挂在【杂货铺】墙头，带来满满财运~' },
-    { id: 'wall_clock', name: '猫耳复古挂钟', zone: 'bakery', texture: 'textures/walldecor/wall_clock', width: 82, height: 82, x: -840, y: -685, desc: '挂在【烘焙坊】墙面，精准记录出炉时间！' },
-    { id: 'wall_frame', name: '猫咪全家福画框', zone: 'cafe', texture: 'textures/walldecor/wall_frame', width: 100, height: 84, x: -595, y: 230, desc: '挂在【猫咖馆】墙面，定格最温馨笑容~' },
-    { id: 'wall_dreamcatcher', name: '星月捕梦网', zone: 'terrace', texture: 'textures/walldecor/wall_dreamcatcher', width: 78, height: 94, x: -855, y: 235, desc: '挂在【星空露台】护栏上方，守护甜梦~' },
-    { id: 'wall_windchime', name: '樱花玻璃风铃', zone: 'onsen', texture: 'textures/walldecor/wall_windchime', width: 76, height: 92, x: 118, y: 230, desc: '挂在【温泉屋】窗边，晚风吹来叮咚作响~' },
-    { id: 'wall_bunting', name: '彩虹派对挂旗', zone: 'playground', texture: 'textures/walldecor/wall_bunting', width: 186, height: 72, x: 360, y: -580, desc: '挂在【游乐花园】彩虹下，天天都是派对日！' },
+    { id: 'wall_bell', name: '招财金铃挂饰', zone: 'shop', texture: 'textures/garden/wish_wall_bell', width: 78, height: 78, x: -605, y: -690, desc: '挂在【杂货铺】墙头，带来满满财运~' },
+    { id: 'wall_clock', name: '猫耳复古挂钟', zone: 'bakery', texture: 'textures/garden/wish_wall_clock', width: 82, height: 82, x: -840, y: -685, desc: '挂在【烘焙坊】墙面，精准记录出炉时间！' },
+    { id: 'wall_frame', name: '猫咪全家福画框', zone: 'cafe', texture: 'textures/garden/wish_wall_frame', width: 100, height: 84, x: -595, y: 230, desc: '挂在【猫咖馆】墙面，定格最温馨笑容~' },
+    { id: 'wall_dreamcatcher', name: '星月捕梦网', zone: 'terrace', texture: 'textures/garden/wish_wall_dreamcatcher', width: 78, height: 94, x: -855, y: 235, desc: '挂在【星空露台】护栏上方，守护甜梦~' },
+    { id: 'wall_windchime', name: '樱花玻璃风铃', zone: 'onsen', texture: 'textures/garden/wish_wall_windchime', width: 76, height: 92, x: 118, y: 230, desc: '挂在【温泉屋】窗边，晚风吹来叮咚作响~' },
+    { id: 'wall_bunting', name: '彩虹派对挂旗', zone: 'playground', texture: 'textures/garden/wish_wall_bunting', width: 186, height: 72, x: 360, y: -580, desc: '挂在【游乐花园】彩虹下，天天都是派对日！' },
 ];
 
 // Chest IDs are permanent v3 save keys. Only requiredFurniture sets the threshold.
@@ -707,6 +707,12 @@ export function getTodayDateKey(): string {
     return `${y}-${m < 10 ? '0' : ''}${m}-${day < 10 ? '0' : ''}${day}`;
 }
 
+// The activity preview and settlement use the same base amounts, before play and manor bonuses.
+export const DAILY_CHALLENGE_REWARDS = {
+    first: { fish: 180, stars: 3, gems: 10 },
+    replay: { fish: 45, stars: 0, gems: 0 },
+} as const;
+
 export function getDailyChallengeLevel(dateKey: string = getTodayDateKey()): LevelDef {
     let hash = 0;
     for (let i = 0; i < dateKey.length; i++) {
@@ -718,13 +724,13 @@ export function getDailyChallengeLevel(dateKey: string = getTodayDateKey()): Lev
             id: 9001,
             title: `今日挑战 · 黄金急单甜品狂潮`,
             mode: 'order_rush',
-            rewardFish: 180,
+            rewardFish: DAILY_CHALLENGE_REWARDS.first.fish,
             isDailyChallenge: true,
             orderRush: {
                 targetOrders: 10,
                 timeLimit: 65,
                 maxIngredientsPerOrder: 3,
-                themeLabel: '今日限定词条：黄金皇冠急单概率翻倍！首通 +180 鱼干 +3+10',
+                themeLabel: '黄金急单额外送 15 鱼干和随机道具',
                 ingredientIds: ['coffee_pot', 'milk', 'matcha_cake', 'pudding', 'tuna_can', 'pink_can'],
                 goldenChance: 0.55,
             },
@@ -734,7 +740,7 @@ export function getDailyChallengeLevel(dateKey: string = getTodayDateKey()): Lev
         id: 9002,
         title: `今日挑战 · 全盲盒黄金货架`,
         mode: 'shelf',
-        rewardFish: 180,
+        rewardFish: DAILY_CHALLENGE_REWARDS.first.fish,
         isDailyChallenge: true,
         shelf: {
             rows: 4,

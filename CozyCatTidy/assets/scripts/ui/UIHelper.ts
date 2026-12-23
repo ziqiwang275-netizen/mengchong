@@ -174,7 +174,7 @@ export function drawPaperPanel(node: Node, w: number, h: number, radius = 28): G
     return g;
 }
 
-function drawButtonFace(btn: Node, w: number, h: number, fill: Color, flat: boolean): void {
+export function drawButtonFace(btn: Node, w: number, h: number, fill: Color, flat: boolean): void {
     const radius = Math.min(flat ? 21 : 28, h * 0.46, w * 0.46);
     // Keep navigation labels flush with their continuous paper rail.
     if (flat && fill === COLORS.cream) {
@@ -202,7 +202,7 @@ function drawButtonFace(btn: Node, w: number, h: number, fill: Color, flat: bool
 
 // CozyRound is a subset. Never assign it to arbitrary dialogue or changing counters.
 const roundTitles = new Set([
-    '开始营业', '继续营业', '选择关卡', '今日营业祝福', '扭蛋花圃',
+    '开始营业', '继续营业', '选择关卡', '今日营业祝福', '扭蛋花园',
     '活动', '回家', '庄园导览', '设置', '装扮庄园',
     '装扮工坊', '活动中心', '庄园繁华等级', '开业剧场', '猫咪乐园',
     '玩法指南', '给云朵挑块地毯', '恢复推荐布局？', '使用智能提示？', '欢迎店长回来！',
@@ -279,9 +279,165 @@ export function createLabel(
     return lbl;
 }
 
-// Leave a gutter on both sides even when a long title shrinks to fit.
-export function createLevelHeading(panel: Node, title: string): void {
-    createLabel(panel, title.replace('ASMR', ''), 36, COLORS.textDark, -20, 18, true, 356);
+// Share the shop's wooden sign and paper tags. Keep the top of the crate clear on short screens.
+export function createLevelHeading(
+    parent: Node, title: string, onBack: () => void, right: 'timer' | 'relax' | (() => void)
+): { progress: Label; timer: Label | null } {
+    const bar = createUINode('TopBar', parent);
+    // Preserve the painted board at its native 320:181 ratio. Short screens
+    // reveal less of the hanging cord, never less of the playable area.
+    const signWidth = 408;
+    const signHeight = signWidth * 181 / 320;
+    const sign = createSpriteNode(bar, 'textures/shopHome/sign', signWidth, signHeight, -18, 58);
+    const face = sign.getComponent(Sprite)!;
+    face.type = Sprite.Type.FILLED;
+    face.fillType = Sprite.FillType.VERTICAL;
+    face.fillStart = 0;
+
+    const split = title.indexOf(' · ');
+    const name = (split < 0 ? title : title.slice(split + 3)).replace('ASMR', '').replace('SPA', '');
+    const badge = split > 0 ? createSpriteNode(sign, 'textures/shopHome/pill', 138, 46) : null;
+    if (badge) createLabel(badge, title.slice(0, split), 25, COLORS.textMuted, 0, 0, true, 114);
+
+    // The flowers take up the left side. Centre both lines on the clear wood.
+    const heading = createLabel(sign, name, 31, COLORS.outline, 34, 0, false, 232);
+    const progress = createLabel(sign, '', 35, COLORS.textDark, 34, 0, true, 226);
+    onLayout(bar, ({ spare }) => {
+        const cord = Math.min(86, spare * 0.63);
+        const y = 541 + spare * 0.95 - cord;
+        bar.setPosition(0, y, 0);
+        const top = 640 + spare;
+        face.fillRange = Math.min(1, 0.5 + (top - y - sign.position.y) / signHeight);
+        const space = Math.min(1, cord / 26);
+        badge?.setPosition(12, 16 + 24 * space, 0);
+        heading.node.setPosition(34, -25 + 14 * space, 0);
+        progress.node.setPosition(34, -69 + 8 * space, 0);
+    });
+
+    const back = createUINode('Btn_返回', bar);
+    back.setPosition(-282, 0, 0);
+    createSpriteNode(back, 'textures/shopHome/pill', 134, 80);
+    createLabel(back, '返回', 26, COLORS.textDark);
+    touchTarget(back, 120, 76);
+    bindButtonPress(back, onBack);
+
+    let timer: Label | null = null;
+    if (typeof right === 'function') {
+        createCozyButton(bar, '提示', 124, 68, COLORS.gold, right, 269, 0, 26);
+    } else {
+        const tag = createSpriteNode(bar, 'textures/shopHome/pill', 166, 80, 265, 0);
+        if (right === 'timer') {
+            createSpriteNode(tag, 'textures/walldecor/wall_clock', 36, 36, -46, 1);
+            timer = createLabel(tag, '', 30, COLORS.textDark, 19, 0, true, 92);
+        } else {
+            createLabel(tag, '不限时', 25, COLORS.leafInk);
+        }
+    }
+    return { progress, timer };
+}
+
+// Scale the centre of the paper or wood, leaving the painted corners intact.
+const hudArt = {
+    paper: { name: 'Speech', path: 'textures/shopHome/pill', side: 54, top: 16, bottom: 16 },
+    cedar: { name: 'ToolTray', path: 'textures/a5/cedar', side: 48, top: 50, bottom: 40 },
+    wheat: { name: 'WorkMat', path: 'textures/a5/wheat', side: 46, top: 52, bottom: 32 },
+    shelf: { name: 'Shelf', path: 'textures/a2/cubby', side: 36, top: 22, bottom: 48 },
+};
+
+function paintedHudPanel(parent: Node, kind: keyof typeof hudArt, w: number, h: number, x = 0, y = 0, woodScale = 0.5): void {
+    const { name, path, side, top, bottom } = hudArt[kind];
+    const art = createUINode(name, parent);
+    const scale = kind === 'paper' ? h / 93 : kind === 'shelf' ? h / 198 : woodScale;
+    ensureUITransform(art, w / scale, h / scale);
+    art.setScale(scale, scale, 1);
+    art.setPosition(x, y, 0);
+    const sprite = art.addComponent(Sprite);
+    sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+    sprite.type = Sprite.Type.SLICED;
+    AssetManager.loadSpriteFrame(path, source => {
+        if (!art.isValid || !sprite.isValid) return;
+        if (!source) {
+            const fallback = createUINode('PaperFallback', art);
+            drawPaperPanel(fallback, w / scale, h / scale);
+            return;
+        }
+        const frame = source.clone();
+        frame.insetLeft = frame.insetRight = side;
+        frame.insetTop = top;
+        frame.insetBottom = bottom;
+        sprite.spriteFrame = frame;
+        art.once(Node.EventType.NODE_DESTROYED, () => frame.destroy());
+    });
+}
+
+export function drawResultFrame(card: Node, height: number): void {
+    ensureUITransform(card, 634, height);
+    paintedHudPanel(card, 'cedar', 634, height, 0, 0, 0.9);
+    const paper = createUINode('CreamPaper', card);
+    drawRoundedPanel(paper, 576, height - 66, 22, new Color(255, 249, 237, 238), COLORS.wood, 2, false);
+}
+
+export function drawWorkMat(parent: Node): void {
+    paintedHudPanel(parent, 'wheat', 626, 632, 0, -15);
+}
+
+export function drawModalTray(parent: Node, h: number): void {
+    paintedHudPanel(parent, 'cedar', 604, h, 0, 0, 0.68);
+}
+
+export function drawIngredientShelf(parent: Node, y: number): void {
+    paintedHudPanel(parent, 'shelf', 686, 190, 0, y);
+}
+
+export function drawToolTray(parent: Node, h: number, slotSpacing = 0): void {
+    paintedHudPanel(parent, 'cedar', 690, h);
+    if (!slotSpacing) return;
+    const dividers = createUINode('Dividers', parent).addComponent(Graphics);
+    dividers.fillColor = new Color(169, 103, 49, 72);
+    for (const x of [-slotSpacing, 0, slotSpacing]) {
+        dividers.roundRect(x - 1, -36, 2, 70, 1);
+    }
+    dividers.fill();
+}
+
+export function createPropCount(parent: Node, x: number, y: number): Label {
+    const badge = createUINode('CountBadge', parent);
+    badge.setPosition(x, y, 0);
+    drawRoundedPanel(badge, 49, 39, 19, new Color(133, 73, 36), COLORS.cream, 3, false);
+    return createLabel(badge, '', 24, COLORS.cream, 0, 0, true, 42);
+}
+
+export function drawHintPaper(parent: Node, w: number, h: number, x = 0): void {
+    paintedHudPanel(parent, 'paper', w, h, x);
+}
+
+export function createCatNote(parent: Node, name: string, compact = false): { note: Node; cat: Node } {
+    const note = createUINode(name, parent);
+    if (!compact) {
+        note.setPosition(0, 422, 0);
+        pin(note, 0.24);
+    }
+    drawHintPaper(note, 554, compact ? 90 : 144, 60);
+
+    // Curve the paper toward the cat's face, away from the progress track.
+    const tail = createUINode('SpeechTail', note).addComponent(Graphics);
+    tail.fillColor = new Color(255, 246, 230);
+    tail.strokeColor = new Color(210, 144, 86);
+    tail.lineWidth = 2;
+    tail.moveTo(-203, 17);
+    tail.quadraticCurveTo(-216, 7, -233, 10);
+    tail.quadraticCurveTo(-224, -5, -203, -11);
+    tail.stroke();
+    tail.moveTo(-201, 17);
+    tail.quadraticCurveTo(-216, 6, -231, 9);
+    tail.quadraticCurveTo(-224, -4, -201, -11);
+    tail.fill();
+    const cat = createSpriteNode(note, 'textures/shopHome/orangeHi', 118, 124, -277, 0);
+    if (compact) {
+        cat.setScale(0.68, 0.68, 1);
+        cat.setPosition(-264, 0, 0);
+    }
+    return { note, cat };
 }
 
 export function createSpriteNode(
@@ -328,12 +484,13 @@ export function createCozyButton(
     y = 0,
     fontSize = 26,
     textColor: Color = COLORS.textDark,
-    flat = false
+    flat = false,
+    hitHeight = h
 ): Node {
     const btn = createUINode(`Btn_${text}`, parent);
     btn.setPosition(x, y, 0);
     drawButtonFace(btn, w, h, fillColor, flat);
-    touchTarget(btn, w, h);
+    touchTarget(btn, w, Math.max(h, hitHeight));
     // Legacy calls request white lettering on the pastel action buttons.
     const lightFill = fillColor.r * 0.299 + fillColor.g * 0.587 + fillColor.b * 0.114 > 155;
     const ink = lightFill && textColor === COLORS.white ? COLORS.textDark : textColor;
@@ -389,7 +546,8 @@ export function spawnFloatText(
     x: number,
     y: number,
     color: Color = COLORS.textDark,
-    fontSize = 26
+    fontSize = 26,
+    detail = ''
 ): void {
     const n = createUINode('FloatText', parent);
     const clampedX = Math.max(-160, Math.min(160, x));
@@ -398,24 +556,27 @@ export function spawnFloatText(
     op.opacity = 255;
 
     // Accurately measure mixed CJK + ASCII text width so pill never clips
-    let estW = 0;
-    for (let i = 0; i < text.length; i++) {
-        estW += text.charCodeAt(i) > 255 ? fontSize * 1.06 : fontSize * 0.62;
-    }
+    const widthOf = (line: string, size: number) => {
+        let width = 0;
+        for (let i = 0; i < line.length; i++) width += size * (line.charCodeAt(i) > 255 ? 1.06 : 0.62);
+        return width;
+    };
+    const estW = Math.max(widthOf(text, fontSize), widthOf(detail, 23));
     const pillW = Math.min(640, Math.max(150, Math.ceil(estW) + 56));
-    const pillH = fontSize + 26;
-    drawRoundedPanel(n, pillW, pillH, pillH * 0.45, new Color(255, 252, 244, 240), COLORS.outline, 3, true);
-    createLabel(n, text, fontSize, color, 0, 1, true, pillW - 32);
+    const pillH = fontSize + (detail ? 60 : 26);
+    drawRoundedPanel(n, pillW, pillH, detail ? 26 : pillH * 0.45, new Color(255, 252, 244, 240), COLORS.outline, 3, true);
+    createLabel(n, text, fontSize, color, 0, detail ? 17 : 1, true, pillW - 32);
+    if (detail) createLabel(n, detail, 23, COLORS.textDark, 0, -17, true, pillW - 32);
 
     n.setScale(0.65, 0.65, 1);
     tween(n)
         .to(0.16, { scale: new Vec3(1.06, 1.06, 1) }, { easing: 'backOut' })
-        .to(0.68, { position: new Vec3(clampedX, y + 76, 0), scale: new Vec3(1, 1, 1) })
+        .to(detail ? 1.18 : 0.68, { position: new Vec3(clampedX, y + 76, 0), scale: new Vec3(1, 1, 1) })
         .call(() => {
             if (n.isValid) n.destroy();
         })
         .start();
-    tween(op).delay(0.48).to(0.35, { opacity: 0 }).start();
+    tween(op).delay(detail ? 0.98 : 0.48).to(0.35, { opacity: 0 }).start();
 }
 
 export function spawnSparkles(parent: Node, x: number, y: number, count = 10, colorHex = '#FFD452'): void {
@@ -474,7 +635,7 @@ export function createGuideHand(
     toY: number,
     caption = '',
     captionY?: number,
-    swipeInPlace = false
+    swipeInPlace: boolean | 'strip' = false
 ): Node {
     const holder = createUINode('GuideHandHolder', parent);
 
@@ -498,28 +659,30 @@ export function createGuideHand(
         }
     }
 
-    // Target pulse ring
-    const ring = createUINode('PulseRing', holder);
-    // A scrub is centred on one label. Keep both the stroke and the paw off its text.
-    if (swipeInPlace) ring.setPosition((fromX + toX) / 2, (fromY + toY) / 2, 0);
-    else ring.setPosition(toX, toY, 0);
-    const rg = ring.addComponent(Graphics);
-    rg.strokeColor = new Color(255, 130, 152, 235);
-    rg.lineWidth = 5;
-    rg.circle(0, 0, swipeInPlace ? 41 : 34);
-    rg.stroke();
-    tween(ring)
-        .repeatForever(
-            tween()
-                .to(0.55, { scale: new Vec3(1.28, 1.28, 1) })
-                .to(0.55, { scale: new Vec3(0.92, 0.92, 1) })
-        )
-        .start();
+    // The numbered strip already marks the path. Keep the paw on its own row.
+    if (swipeInPlace !== 'strip') {
+        const ring = createUINode('PulseRing', holder);
+        if (swipeInPlace) ring.setPosition((fromX + toX) / 2, (fromY + toY) / 2, 0);
+        else ring.setPosition(toX, toY, 0);
+        const rg = ring.addComponent(Graphics);
+        rg.strokeColor = swipeInPlace ? new Color(255, 184, 61, 215) : new Color(255, 130, 152, 235);
+        rg.lineWidth = 5;
+        rg.circle(0, 0, swipeInPlace ? 50 : 34);
+        rg.stroke();
+        const peak = swipeInPlace ? 1.12 : 1.28;
+        tween(ring)
+            .repeatForever(
+                tween()
+                    .to(0.55, { scale: new Vec3(peak, peak, 1) })
+                    .to(0.55, { scale: new Vec3(0.92, 0.92, 1) })
+            )
+            .start();
+    }
 
-    // Put the paw below the pulse so the object at its centre stays visible.
+    // For a tap, keep the paw beside the ingredient and clear of its name.
     const hand = createUINode('HandIcon', holder);
-    const gap = swipeInPlace ? 76 : isDrag ? 57 : 12;
-    const handX = isDrag ? fromX : Math.min(310, fromX + 60);
+    const gap = swipeInPlace === 'strip' ? 0 : swipeInPlace ? 76 : isDrag ? 57 : -16;
+    const handX = isDrag ? fromX : Math.min(310, fromX + 68);
     hand.setPosition(handX, fromY - gap, 0);
     drawRoundedPanel(hand, 55, 55, 26, COLORS.cream, COLORS.binding, 2.5, true);
     createSpriteNode(hand, 'textures/ui/cat_paw_overlay', 40, 40, 0, 1);

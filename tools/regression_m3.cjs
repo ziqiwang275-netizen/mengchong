@@ -193,7 +193,8 @@ function kitchen() {
             g.cfg = cfg;
             g.customers = [customer([a, a], 10)];
             g.spawnFirstGuideHand();
-            assert.deepEqual(g.guideHandNode, { x: [-208, 0, 208][i % 3], y: i < 3 ? -320 : -484 });
+            // The paw points at the ingredient illustration, above its shelf label.
+            assert.deepEqual(g.guideHandNode, { x: [-208, 0, 208][i % 3], y: i < 3 ? -67 : -255 });
             for (const b of ids) {
                 if (servesCombo([a, b])) pairs++;
                 for (const c of ids) if (servesCombo([a, b, c])) triples++;
@@ -374,20 +375,25 @@ function puzzle(level) {
     else g.buildLayeredCleaningPuzzle(level.mode === 'asmr_clean' ? 'furniture' : level.mode === 'asmr_onsen' ? 'onsen' : 'spa');
     return g;
 }
-// Only fixed 50/55 move the spots. Each covering shares its own stain's hit area.
+// Wash spots frame the face. The window and pool arcs apply only to fixed 50/55.
 const cleaningPositions = level => puzzle(level).targets.map(t => [t.x, t.y]);
-const original = cleaningPositions(getLevelConfig(45));
-for (const id of [78, 90]) assert.deepEqual(cleaningPositions(getLevelConfig(id)), original);
-for (const id of [50, 55]) {
+const original = [[-120,125],[-128,133],[115,118],[-130,-22],[12,8],[20,16],[125,-35],[117,-27],[-95,-165],[95,-160]];
+for (const id of [11, 21, 78, 90]) assert.deepEqual(cleaningPositions(getLevelConfig(id)), original);
+const wash = cleaningPositions(getLevelConfig(7));
+for (const id of [45, 72]) assert.deepEqual(cleaningPositions(getLevelConfig(id)), wash);
+for (const id of [7, 45, 50, 55]) {
     const level = getLevelConfig(id);
-    assert.deepEqual(cleaningPositions({ ...level, isDailyChallenge: true }), original);
+    const spa = level.mode === 'asmr_spa';
+    assert.deepEqual(cleaningPositions({ ...level, isDailyChallenge: true }), spa ? wash : original);
     const g = puzzle(level);
     const spots = g.targets.filter(t => t.kind === 'mud');
     assert.equal(spots.length, 7);
     assert.deepEqual(spots.filter(t => g.isTargetBlocked(t)).map(t => t.id), ['mud_0', 'mud_3', 'mud_4']);
     assert.equal(g.targets.reduce((n, t) => n + g.countTargetStages(t), 0), 24);
     assert.deepEqual(g.tools.map(t => t.id), ['brush', 'soap', 'shower', 'dryer']);
-    if (id === 50) {
+    if (spa) {
+        assert(g.targets.every(t => Math.abs(t.x) > 100 || t.y <= -60), 'leave the eyes clear');
+    } else if (id === 50) {
         assert.equal(spots.filter(t => t.x < 0).length, 4);
         assert(spots.every(t => Math.abs(t.x) >= 80), 'leave the window divider clear');
     } else {
@@ -455,11 +461,20 @@ for (let id = 1; id <= 96; id++) {
     const g = puzzle(level);
     g.lastSfxTime = 0;
     const expected = g.targets.reduce((n, t) => n + g.countTargetStages(t), 0);
+    g.totalWorkUnits = expected;
+    g.stageTitleLabel = {};
+    g.toolDescLabel = {};
     for (const tool of g.tools) {
         g.selectedTool = tool.id;
         for (let step = 0; step < expected; step++) {
             const t = g.targets.find(t => !t.done && !g.isTargetBlocked(t) && t.requiredTool === tool.id);
             if (!t) break;
+            const available = g.targets.filter(s => !s.done && !g.isTargetBlocked(s));
+            for (const s of available) s.focus = {};
+            AsmrBonusGame.prototype.updateProgressUI.call(g);
+            assert(g.stageTitleLabel.string && g.toolDescLabel.string.includes(tool.name));
+            for (const s of available) assert.equal(s.focus.active, s.requiredTool === tool.id);
+            if (t.kind === 'tape') assert(g.stageTitleLabel.string.includes(String(t.orderBadge)));
             g.stroke = { worked: false };
             const a = { x: t.x - 43, y: t.y }, b = { x: t.x + 43, y: t.y };
             g.scrubAt(a.x, a.y, 10);
@@ -475,9 +490,6 @@ for (let id = 1; id <= 96; id++) {
             if (heard.includes(cue)) assert.equal(heard.filter(x => x === cue).length, n, cue);
         }
     } else assert(heard.length && heard.every(x => x.startsWith('sfx_')));
-    g.totalWorkUnits = expected;
-    g.stageTitleLabel = { string: '还剩 1 处' };
-    g.toolDescLabel = { string: '操作中' };
     AsmrBonusGame.prototype.updateProgressUI.call(g);
     assert.match(g.stageTitleLabel.string, /完成/);
     assert.equal(g.toolDescLabel.string, '');

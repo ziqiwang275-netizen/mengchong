@@ -1,5 +1,5 @@
 import { Color, Graphics, Mask, Node, Sprite, SpriteFrame, Tween, tween, UIOpacity, Vec2, Vec3 } from 'cc';
-import type { ShopMotion } from '../ui/ShopMotion';
+import { ShopMotion, WISH_WIDTH } from '../ui/ShopMotion';
 import { AssetManager } from '../core/AssetManager';
 import { CAT_HATS, FURNITURE_LIST, MANOR_ZONES } from '../core/GameConfig';
 import { SaveManager } from '../core/SaveManager';
@@ -9,7 +9,6 @@ import {
     createLabel,
     createSpriteNode,
     createUINode,
-    drawRoundedPanel,
     ensureUITransform,
     spawnSparkles,
 } from '../ui/UIHelper';
@@ -181,12 +180,20 @@ const MOOD_THOUGHTS = [
 ];
 
 const CAT_WISHES = [
-    '摸摸下巴!',
-    '讨块鱼干!',
-    '陪我玩球!',
+    '摸摸下巴',
+    '讨块鱼干',
+    '陪我玩球',
     '拍张照吧',
     '抱抱我',
 ];
+
+const WISH_ICONS: Record<string, string> = {
+    '陪我玩球': 'a5/goods_yarn_ball',
+    '叫我起床': 'a5/goods_bell',
+    '讨块鱼干': 'shopHome/fish',
+    '拍张照吧': 'ui/icon_star',
+    '看看我': 'ui/icon_star',
+};
 
 const GREET_LINES = ['贴贴~', '嗨呀!', '一起玩!', '喵呜~'];
 
@@ -1199,29 +1206,57 @@ export class CatAgent {
         this.activeWish = text;
 
         const b = createUINode('CatWish', this.node);
-        if (this.shopSeat) {
-            ensureUITransform(b, 156, 86);
-            b.on(Node.EventType.TOUCH_START, () => {});
-            const tag = createUINode('WishTag', b);
-            drawRoundedPanel(tag, 150, 51, 24, COLORS.gold, COLORS.cream, 4, true);
-            createLabel(tag, text, 24, COLORS.textDark, 0, 1, true, 136);
-            this.wishNode = b;
-            return;
-        }
-        const mount = this.activeInteractMode && this.occupiedFurnId ? INTERACTIVE_FURNITURE[this.occupiedFurnId] : null;
-        const baseline = (this.hat ? 112 : 88) + (mount ? Math.max(0, mount.surface - mount.dy + 36) : 0);
-        b.setPosition(0, baseline, 0);
-        const w = Math.max(122, text.length * 16 + 32);
-        drawRoundedPanel(b, w, 38, 17, COLORS.gold, COLORS.outline, 2.8, true);
-        createLabel(b, text, 16, COLORS.textDark, 0, 1, true);
-        tween(b)
-            .repeatForever(
-                tween()
-                    .to(0.55, { position: new Vec3(0, baseline + 8, 0), scale: new Vec3(1.05, 1.05, 1) })
-                    .to(0.55, { position: new Vec3(0, baseline - 2, 0), scale: new Vec3(0.98, 0.98, 1) })
-            )
-            .start();
         this.wishNode = b;
+        ensureUITransform(b, WISH_WIDTH, 86);
+        // Let the existing cat handler handle the tap, including its drag and overview guards.
+        b.on(Node.EventType.TOUCH_START, () => {});
+        const tag = createUINode('WishTag', b);
+        const tail = createUINode('Tail', tag);
+        const g = tail.addComponent(Graphics);
+        g.fillColor = new Color(255, 219, 133);
+        g.strokeColor = new Color(193, 112, 46);
+        g.lineWidth = 2.5;
+        g.moveTo(-16, 0);
+        g.quadraticCurveTo(-5, -20, 0, -20);
+        g.quadraticCurveTo(5, -20, 16, 0);
+        g.fill();
+        g.stroke();
+        tail.setPosition(0, -21, 0);
+        createSpriteNode(tag, 'textures/shopHome/pill', WISH_WIDTH + 8, 76, 0, 0, '#FFE285');
+        const icon = WISH_ICONS[text] || 'ui/cat_paw_overlay';
+        const iconX = text.length === 4 ? -54 : -45;
+        createSpriteNode(tag, 'textures/' + icon, 38, 38, iconX, 0);
+        createLabel(tag, text, 25, COLORS.textDark, 20, 0, true, 106);
+        tag.setScale(0.78, 0.78, 1);
+        tween(tag).to(0.2, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+        if (this.shopSeat) return;
+
+        tween(tag).repeatForever(tween()
+            .by(0.95, { position: new Vec3(0, 5, 0) }, { easing: 'sineInOut' })
+            .by(0.95, { position: new Vec3(0, -5, 0) }, { easing: 'sineInOut' })
+        ).start();
+    }
+
+    // Visitors walk between rooms. Keep the entire tap target inside the visible viewport.
+    public layoutVisitorWish(centerX: number, halfWidth: number, previous: Node | null): Node | null {
+        const bubble = this.wishNode;
+        if (!bubble || this.shopSeat || !this.node.active) return previous;
+        const { x, y } = this.node.position;
+        bubble.active = Math.abs(centerX - x) <= halfWidth;
+        if (!bubble.active) return previous;
+        const limit = halfWidth - WISH_WIDTH / 2 - 8;
+        const tx = Math.max(centerX - limit, Math.min(centerX + limit, x));
+        const mount = this.activeInteractMode && this.occupiedFurnId ? INTERACTIVE_FURNITURE[this.occupiedFurnId] : null;
+        let lift = (this.hat ? 133 : 110) + (mount ? Math.max(0, mount.surface - mount.dy + 36) : 0);
+        if (previous?.parent) {
+            const px = previous.position.x + previous.parent.position.x;
+            const py = previous.position.y + previous.parent.position.y;
+            if (Math.abs(px - tx) < WISH_WIDTH + 6 && Math.abs(py - y - lift) < 90) lift = py + 90 - y;
+        }
+        bubble.setPosition(tx - x, lift, 0);
+        bubble.getChildByName('WishTag')!.getChildByName('Tail')!.setPosition(
+            Math.max(-48, Math.min(48, x - tx)), -21, 0);
+        return bubble;
     }
 
     private clearWish(): void {
@@ -1415,10 +1450,10 @@ export class CatAgent {
         const b = createUINode('CatThought', this.node);
         const mount = this.activeInteractMode && this.occupiedFurnId ? INTERACTIVE_FURNITURE[this.occupiedFurnId] : null;
         const lift = mount ? Math.max(0, mount.surface - mount.dy + 36) : 0;
-        b.setPosition(0, (this.hat ? 100 : 82) + lift, 0);
-        const w = Math.max(106, text.length * 16 + 26);
-        drawRoundedPanel(b, w, 34, 15, new Color(255, 252, 244, 232), COLORS.outline, 2.2, false);
-        createLabel(b, text, 15, COLORS.textDark, 0, 0, true);
+        b.setPosition(0, (this.hat ? 110 : 92) + lift, 0);
+        const w = Math.max(96, text.length * 20 + 52);
+        createSpriteNode(b, 'textures/shopHome/pill', w, 54);
+        createLabel(b, text, 20, COLORS.textMuted, 0, 0, true, w - 30);
         b.setScale(0.5, 0.5, 1);
         tween(b)
             .to(0.16, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' })

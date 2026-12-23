@@ -46,6 +46,7 @@ function settle() {
     }
 }
 const engine = {
+    Label: { HorizontalAlign: { LEFT: 0 } },
     Node: { EventType: {} }, Sprite: { SizeMode: {} }, Color: class { static fromHEX() {} },
     Vec2: Vec, Vec3: Vec, tween, Tween: { stopAllByTarget: n => activeTweens.delete(n) },
     sys: { localStorage: { items: new Map(), getItem(k) { return this.items.get(k); },
@@ -57,9 +58,16 @@ const modules = {
     } } },
     AssetManager: { AssetManager: { loadSpriteFrame: noop } },
     UIHelper: { showPopup: noop, retirePopup: mask => mask.destroy(), bindButtonPress: (n, fn) => n.on('end', fn),
-        COLORS: {}, createUINode: node, createLabel: (_, string) => ({ string }),
+        COLORS: {}, createUINode: node, createLabel: (_, string) => ({ string, node: node('label') }),
         createCozyButton(_, title, w, h, color, action) { buttons.set(title, action); return node(title); },
-        pin: noop, gestureDistance: px => px * 2, drawRoundedPanel: n => n.addComponent(), drawPaperPanel: noop, createLevelHeading: noop,
+        pin: noop, gestureDistance: px => px * 2, drawRoundedPanel: n => n.addComponent(), drawPaperPanel: noop, drawResultFrame: noop,
+        createLevelHeading(_, title, back, right) {
+            buttons.set('返回', back);
+            if (typeof right === 'function') buttons.set('提示', right);
+            return { progress: { string: '' }, timer: right === 'timer' ? { string: '' } : null };
+        },
+        createCatNote: () => ({ note: node('note'), cat: node('cat') }),
+        touchTarget: noop, drawToolTray: noop, createPropCount: () => ({ string: '' }),
         createSpriteNode: (_, texture) => node(texture), ensureUITransform: noop, createGuideHand: () => null,
         spawnSparkles: noop, spawnFloatText: noop,
     },
@@ -413,7 +421,7 @@ assert.deepEqual([rush12.targetOrders, rush12.timeLimit, rush12.maxIngredientsPe
     const g = new ShelfSortGame(node('parent'), config.getLevelConfig(14), {});
     assert(!g.cfg.hasTape && !g.cfg.hasCatPaw && g.cfg.hasLockedCabinet && g.cfg.hasConveyor);
     assert(g.slots.slice(0, 3).every(s => !g.blocked(s)));
-    buttons.get('直接开局（不选祝福）')();
+    buttons.get('跳过祝福')();
     const first = g.slots[0].layers;
     g.update(6.8);
     assert(g.conveyorWarning.active);
@@ -431,7 +439,7 @@ for (const id of [22, 27]) {
     assert.equal(g.cfg.hasConveyor, id === 22);
     assert.equal(g.cfg.hasCatPaw, id === 27);
     assert.equal(g.slots.some(s => s.taped), id === 27);
-    buttons.get('直接开局（不选祝福）')();
+    buttons.get('跳过祝福')();
     const first = g.slots[0].layers;
     g.update(6.8);
     if (id === 22) assert(g.conveyorWarning.active);
@@ -478,7 +486,7 @@ for (const id of [39, 44]) {
     assert.equal(g.slots.some(s => s.mysteryMask.some(Boolean)), id === 39);
     assert.equal(g.slots.some(s => s.lockCount === 2), id === 44);
     if (id === 44) {
-        buttons.get('直接开局（不选祝福）')();
+        buttons.get('跳过祝福')();
         const first = g.slots[0].layers;
         g.update(6.8);
         assert(g.conveyorWarning.active);
@@ -544,8 +552,9 @@ for (const [id, itemTypes] of shelfCycle) {
         save.data.winStreak = 0;
         continue;
     }
-    buttons.get('直接开局（不选祝福）')();
+    buttons.get('跳过祝福')();
     if (id === 79) {
+        assert.equal(g.propLabels.magnet.string, '2');
         const sounds = [];
         const audio = modules.AudioManager.AudioManager.instance;
         audio.playSfx = name => sounds.push(name);
@@ -560,9 +569,11 @@ for (const [id, itemTypes] of shelfCycle) {
         const lock = g.slots.find(s => s.lockCount);
         g.useMagnet();
         assert.equal(lock.lockCount, 1);
+        assert.equal(g.propLabels.magnet.string, '1');
         g.update(0.3);
         g.useMagnet();
         assert.equal(lock.lockCount, 0);
+        assert.equal(g.propLabels.magnet.string, '广告');
         assert.equal(sounds.at(-1), 'shelf_latch');
         assert(!sounds.includes('sfx_win'));
         audio.playSfx = noop;
@@ -624,7 +635,7 @@ for (const level of shelves) {
     game.update(30);
     assert.deepEqual([game.timeLeft, game.orderTimeLeft, game.conveyorTimer], [time, 28, 0]);
     game.currentOrderItem = null;
-    buttons.get('直接开局（不选祝福）')();
+    buttons.get('跳过祝福')();
     assert.equal(game.timerLabel.string, label(time));
     game.update(1);
     assert.equal(game.timerLabel.string, label(time - 1));
