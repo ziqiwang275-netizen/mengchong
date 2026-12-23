@@ -23,11 +23,68 @@ function load(file) {
     return modules[path.basename(file)] = exports;
 }
 const { FURNITURE_LIST } = load('core/GameConfig');
+{
+    const { MANOR_ZONES, roomScale } = modules.GameConfig;
+    assert.equal(MANOR_ZONES.length, 12);
+    assert.equal(new Set(FURNITURE_LIST.map(f => f.id)).size, 60);
+    for (const f of FURNITURE_LIST) {
+        assert.equal(f.styles.length, 3, f.id);
+        if (f.zone === 'shop') continue; // Responsive slots are tested separately below.
+        const room = MANOR_ZONES.find(z => z.id === f.zone);
+        assert(roomScale(f.id) > 0 && f.scale > 0, f.id);
+        assert(Math.abs(f.defaultX - room.centerX) + f.width * f.scale / 2 <= 351, f.id);
+        assert(Math.abs(f.defaultY - room.centerY) + f.height * f.scale / 2 <= 420, f.id);
+    }
+    const width = id => { const f = FURNITURE_LIST.find(x => x.id === id); return f.width * f.scale; };
+    assert(width('furn_cinema_screen') > width('furn_cinema_sofa'));
+    assert(width('furn_grand_piano') > 2 * width('furn_phonograph'));
+    assert(width('furn_bakery_case') > 2 * width('furn_cake_stand'));
+}
 const { SaveManager } = load('core/SaveManager');
+const { ManorFloor, furnitureBase, PAWS } = load('gameplay/ManorFloor');
 const { layoutShop, ShopEdits, useWideCounter, TREE_STOPS, BOOK_LEDGE } = load('ui/FurnishedShop');
 load('ui/ShopMotion');
+load('ui/ActionGuide');
+const { RoomAmbience } = load('ui/RoomAmbience');
 const { renovationOptions, renovationHint, progressHint, residentHint } = load('ui/RenovationGoal');
 const { ShopHomeView } = load('ui/ShopHomeView');
+// Exercise the actual background clock with lightweight render doubles.
+{
+    const ui = modules.UIHelper, cc = modules.cc;
+    const saved = [cc.Color, ui.createUINode, ui.createSpriteNode];
+    let updates = 0, created = 0;
+    cc.Color = class {};
+    ui.createUINode = ui.createSpriteNode = () => {
+        created++;
+        return {
+            active:true, scale:{x:1,y:1},
+            addComponent:()=>new Proxy({}, {get:(o,k)=>o[k] ?? (()=>{})}),
+            setPosition(x,y) { assert(Number.isFinite(x+y)); updates++; },
+            setScale(x,y) { this.scale={x,y}; },
+        };
+    };
+    const fx = new RoomAmbience();
+    const bg = {active:true,getComponent:()=>({height:800})};
+    let firstPass;
+    for (let pass=0; pass<3; pass++) {
+        for (const {id} of modules.GameConfig.MANOR_ZONES) {
+            const before = updates;
+            for (let i=0;i<1200;i++) fx.update(1/60,id,bg,false);
+            assert(updates>before && updates-before<=401*5,id);
+            assert.equal(fx.layer.scale.y,id==='shop'?800/902:1);
+            assert(fx.marks.length<=5 && fx.layer.active);
+            assert.equal(fx.pool.filter(m=>m.node.active).length,fx.marks.length);
+            const time = fx.elapsed;
+            fx.update(1,id,bg,true);
+            fx.update(1,id,undefined,false);
+            assert(!fx.layer.active && fx.elapsed===time);
+        }
+        if (!pass) firstPass=created;
+        assert.equal(created,firstPass);
+    }
+    [cc.Color,ui.createUINode,ui.createSpriteNode]=saved;
+    console.log('PASS room ambience: 12 zones, three tours, 20 Hz budget, pause, overview and node reuse');
+}
 const plant = FURNITURE_LIST.find(f => f.id === 'furn_plant');
 assert(plant);
 const def = { x: plant.defaultX, y: plant.defaultY };
@@ -177,6 +234,58 @@ for (const [w, h, top, bottom] of [[360,640,0,0], [390,844,0,0], [393,852,0,0], 
 }
 console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsule and bottom insets');
 
+// Project the room edges into screen coordinates without loading actual sprites.
+{
+    const ui = modules.UIHelper, cc = modules.cc;
+    const {createUINode, createSpriteNode, ensureUITransform} = ui;
+    const {Node, Sprite} = cc;
+    const assetManager = modules.AssetManager.AssetManager;
+    const nodes = new Map(), paths = [];
+    ui.createUINode = name => {
+        const node = {
+            active: true, once() {}, setScale() {}, addComponent: () => ({}),
+            setPosition(x, y) { this.y = y; },
+        };
+        nodes.set(name, node);
+        return node;
+    };
+    ui.createSpriteNode = parent => ({parent});
+    ui.ensureUITransform = (n, w, h) => { if (n.parent) n.parent.height = h; };
+    cc.Sprite = {SizeMode:{CUSTOM:0}};
+    cc.Node = {EventType:{NODE_DESTROYED:0}};
+    modules.AssetManager.AssetManager = {loadSpriteFrame(path) { paths.push(path); }};
+    const home = Object.assign(Object.create(ShopHomeView.prototype), {
+        activeZone:'shop', safeHalf:780, headerHeight:226, dockHeight:171, playHeight:173,
+        guideHeight:135, MIN_ZOOM:0.24, shopFloor:{active:true}, nextPiece:()=>undefined,
+        mapViewport:{getComponent:()=>({width:720,height:1560})},
+    });
+    const room = {active:true, position:{x:0,y:0},getComponent:()=>({height:902})};
+    home.rooms = new Map([['shop',room],['bakery',room]]);
+    home.mapWorld = {position:{x:0,y:home.openingTop-451*home.openingZoom},scale:{x:home.openingZoom}};
+    home.buildRoomEdges();
+    home.fitRoomEdges();
+    const floor = nodes.get('Floor');
+    assert.equal(floor.parent, room, 'wood must stay behind the rug and yarn');
+    const project = y => home.mapWorld.position.y + y * home.openingZoom;
+    assert(Math.abs(project(floor.y+floor.height/2)-(project(-451)+1)) < 0.01);
+    assert(Math.abs(project(floor.y-floor.height/2)+780) < 0.01);
+    home.activeZone = 'bakery';
+    home.mapWorld.position.y = home.mapCenterY;
+    home.mapWorld.scale.x = home.mapHalfHeight / 451;
+    home.fitRoomEdges();
+    home.fitRoomEdges();
+    assert.equal(floor.parent, nodes.get('RoomEdges'));
+    assert.deepEqual(paths.slice(-2), ['textures/a4/bakery','textures/a4/bakery']);
+    assert.equal(paths.length,4);
+    home.mapWorld.scale.x = home.MIN_ZOOM;
+    home.fitRoomEdges();
+    assert(!nodes.get('RoomEdges').active);
+    Object.assign(ui, {createUINode, createSpriteNode, ensureUITransform});
+    Object.assign(cc, {Node, Sprite});
+    modules.AssetManager.AssetManager = assetManager;
+    console.log('PASS home edges: tall rug clearance, bakery trim, stable frame requests and overview');
+}
+
 // Stage 7: run the same goal actions and reward calculations as the live HUD.
 {
     const home = Object.create(ShopHomeView.prototype);
@@ -239,6 +348,91 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
         assert.equal(home.spins, Math.floor(data.stars / 3));
     }
     console.log('PASS stage 7: next actions, out-of-order, level gate, full shop, alerts, seven actual grants');
+}
+
+// Free furniture is a choice, never an automatic purchase or a second grant.
+{
+    const home = Object.create(ShopHomeView.prototype);
+    const manager = SaveManager.instance;
+    const d = manager.data = manager.createDefault();
+    const before = writes;
+    home.activeZone = 'shop';
+    d.maxUnlockedLevel = d.currentLevel = 2;
+    d.fish = 157;
+    assert.equal(home.currentGoal().key, 'furn_rug');
+    d.ownedFurniture.push('furn_rug');
+    for (const fish of [12, 105, 134, 135, 157]) {
+        d.fish = fish;
+        const goal = home.currentGoal();
+        const target = fish < 135 ? 'furn_plant' : 'furn_cat_tree';
+        assert.equal(goal.key, target);
+        assert.match(goal.detail, /第 3 关.*免费/);
+        assert.equal(renovationOptions(d, 'shop').piece.id, target);
+        if (fish < 135) assert.match(renovationHint(d), /免费获得森系大盆栽/);
+        assert.equal(home.canBuild(plant), fish >= 105);
+    }
+    d.ownedFurniture.push('furn_plant');
+    assert.equal(home.currentGoal().key, 'furn_cat_tree');
+    assert(!home.currentGoal().detail.includes('免费'));
+    assert.equal(writes, before);
+    console.log('PASS gift suggestions: rug first, free route, affordable alternatives, owned and no saves');
+}
+
+{
+    const home = Object.create(ShopHomeView.prototype);
+    const d = SaveManager.instance.data = SaveManager.instance.createDefault();
+    const before = writes;
+    let cards, activePage, play, next, tabs;
+    const ui = modules.UIHelper, original = { ...ui };
+    const noop = () => {};
+    Object.assign(ui, { COLORS: {}, createSpriteNode: noop, createLabel: noop, touchTarget: noop,
+        bindButtonPress: (card, run) => { card.run = run; },
+        createCozyButton: (_, name, w, h, color, run) => { if (name === '继续挑战') next = run; } });
+    Object.assign(home, {
+        cbs: { onPlayLevel: id => play = id },
+        createModalFrame() { cards = []; tabs = []; next = activePage = undefined; return {}; },
+        manorProgress: noop,
+        paperCard(_, name, x, y, w, h, state) {
+            const card = { name, state };
+            if (name.startsWith('Level_')) cards.push(card);
+            return card;
+        },
+        paperTab(_, label, i, count, y, active, run) { tabs.push(run); if (active) activePage = i; },
+    });
+    for (const id of [1, 15, 16, 30, 31, 40, 45, 46, 60, 61, 89]) {
+        d.maxUnlockedLevel = d.currentLevel = id;
+        d.completedLevels = Array.from({length:id-1}, (_,i) => i+1);
+        home.openLevelSelectModal();
+        assert.equal(activePage, Math.min(3, Math.floor((id - 1) / 15)));
+        assert.equal(cards.length, 15);
+        if (id > 60) next();
+        else {
+            assert(!next);
+            const current = cards.find(c => c.state === 'ready');
+            assert.equal(current.name, 'Level_' + id);
+            current.run();
+        }
+        assert.equal(play, id);
+        tabs[0]();
+        assert.equal(activePage, 0);
+        for (let page = 0; page < 4; page++) {
+            tabs[page]();
+            for (const [i, card] of cards.entries()) {
+                const n = page * 15 + i + 1;
+                if (n > id) {
+                    assert.equal(card.state, 'muted');
+                    assert.equal(card.run, undefined);
+                } else {
+                    card.run();
+                    assert.equal(play, n);
+                }
+            }
+        }
+    }
+    for (const key of Object.keys(ui)) if (!(key in original)) delete ui[key];
+    Object.assign(ui, original);
+    assert.equal(writes, before);
+    console.log('PASS level picker: page boundaries, replay, manual tabs, endless and no writes');
 }
 
 // 6D-2: choices use actual ownership, never a scripted purchase order.
@@ -654,6 +848,111 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
     console.log('PASS furniture invitation: local, reachable, single approach, sofa and bath, no save writes');
 }
 
+// Simulate the actual walking controller, including obstacle corners, first
+// invitations, old placements, blocked routes and lazy scenery stacking.
+{
+    const { MANOR_ZONES, CATS } = modules.GameConfig;
+    const { CatAgent } = modules.CatAgent;
+    const before = writes;
+    const pos = f => ({ x: f.defaultX, y: f.defaultY });
+    const room = id => MANOR_ZONES.find(r => r.id === id);
+    const flower = room('flower_shop');
+    const cart = FURNITURE_LIST.find(f => f.id === 'furn_flower_cart');
+    const layout = { x: flower.centerX, y: flower.centerY - 217 };
+    const floor = new ManorFloor([flower], [cart], () => layout);
+    const a = {x:layout.x - 244, y:layout.y}, b = {x:layout.x + 244, y:layout.y};
+    assert(!floor.clear(a,b));
+    assert(!floor.clear(layout,layout));
+    const safe = floor.fit(layout, flower);
+    assert(safe && floor.clear(safe,safe));
+    assert.deepEqual(layout, {x:flower.centerX,y:flower.centerY-217});
+    const actor = (p, field) => Object.assign(Object.create(CatAgent.prototype), {
+        floor: field, currentZone: field.rooms[0].id, def:{id:'cat_rose'}, state:'sit',
+        node:{isValid:true,position:p,setPosition(x,y){this.position={x,y};}},
+        targetPos:{set(x,y){this.x=x;this.y=y;}},walkSpeed:70,walkCycle:0,
+        noticeTime:0,footstepCooldown:500,greetCooldown:500,wishCooldown:500,
+        resetArt(){},showPose(){},visualNode:{setPosition(){},setScale(){}},
+        arriveAtDestination(){this.state='sit';this.arrived=true;},
+    });
+    const walker = actor(a,floor);
+    assert(walker.beginWalk(b.x,b.y) && walker.waypoints.length >= 2);
+    for (let step=0;step<500 && !walker.arrived;step++) {
+        const prev=walker.node.position;
+        walker.update(.05);
+        assert(floor.clear(prev, walker.node.position));
+        assert(Math.abs(walker.node.position.x-layout.x)>70 || Math.abs(walker.node.position.y-layout.y)>22);
+    }
+    assert(walker.arrived);
+    assert.deepEqual(walker.node.position,b);
+    const barrier = new ManorFloor([flower], [{...cart,width:1000}],()=>layout);
+    const blocked = actor({x:layout.x,y:flower.centerY-345},barrier);
+    assert(!blocked.beginWalk(layout.x,flower.centerY-90));
+    assert.equal(blocked.state,'sit');
+    assert(!blocked.pendingFurnInteract);
+    let paths=0, detours=0, invitations=0;
+    for (const z of MANOR_ZONES.slice(1)) {
+        const pieces = FURNITURE_LIST.filter(f => f.zone === z.id);
+        for (let variant=0;variant<3;variant++) {
+            const point = f => variant === 0 ? pos(f) :
+                { x:z.centerX+(variant===1?1:-1)*(f.defaultX-z.centerX)*.85, y:f.defaultY-26 };
+            const field = new ManorFloor([z],pieces,point);
+            for (let i=0;i<60;i++) {
+                const spot = n => field.fit({x:z.centerX-255+(n*97)%510,y:z.centerY-120-(n*53)%235},z);
+                let prev = spot(i);
+                const end = spot(i+13);
+                assert(prev && end);
+                const route = field.route(prev,end);
+                if (!route) continue;
+                paths++;
+                if (route.length>1) detours++;
+                for (const q of route) {
+                    assert(field.clear(prev,q));
+                    assert(Math.abs(q.x-z.centerX)<=312 && q.y>=z.centerY-355 && q.y<=z.centerY-70);
+                    prev=q;
+                }
+                assert.deepEqual(prev,end);
+            }
+            for (const f of pieces.filter(f=>CatAgent.canUseFurniture(f.id))) {
+                const p=point(f);
+                const visitor=actor(field.fit(p,z),field);
+                visitor.def = CATS.find(c=>c.id===f.attractCatId) || CATS.find(c=>c.zone===z.id);
+                if (f.id==='furn_fountain') visitor.def={id:'cat_tabby'};
+                assert(visitor.noticeFurniture(f,p), f.id+' approach '+variant);
+                let prev=visitor.node.position;
+                for (const q of [visitor.targetPos,...visitor.waypoints]) {
+                    assert(field.clear(prev,q), f.id);
+                    prev=q;
+                }
+                invitations++;
+            }
+        }
+    }
+    assert(paths>1500 && detours>250);
+    const row = ['terrace','cafe','onsen','library'].map(room);
+    const across = new ManorFloor(row,FURNITURE_LIST,pos);
+    const cross = across.route(across.fit({x:-1300,y:-330},row[0]),across.fit({x:1290,y:-310},row[3]));
+    assert(cross && cross.length>1);
+    const order = [];
+    const node = y => {
+        const n={position:{x:0,y},getSiblingIndex:()=>order.indexOf(n),
+            setSiblingIndex(i){order.splice(order.indexOf(n),1);order.splice(i,0,n);}};
+        order.push(n);return n;
+    };
+    const shelf=node(0), kitty=node(0);
+    const cat={node:kitty, def:{id:'cat_rose'}};
+    const base=furnitureBase(cart,layout);
+    const home=Object.assign(Object.create(ShopHomeView.prototype),{
+        depths:[{node:shelf,base,piece:cart},{node:kitty,base:0,cat}],bases:new Map([[cart.id,base]])});
+    kitty.position.y=base+PAWS+100;
+    home.sortWorld();
+    assert.deepEqual(order,[kitty,shelf]);
+    kitty.position.y=base+PAWS-20;
+    home.sortWorld();
+    assert.deepEqual(order,[shelf,kitty]);
+    assert.equal(writes,before);
+    console.log('PASS manor routes:',paths,'paths,',detours,'detours,',invitations,'approaches, aisle, blocked fallback, depth and no writes');
+}
+
 // Exercise resident art through the normal invitation, mount and interruption paths.
 {
     const { CatAgent } = modules.CatAgent;
@@ -704,8 +1003,13 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
                 assert(JSON.parse(fs.readFileSync(file+'.meta')).subMetas.f9941.uuid);
             }
         }
-        assert(cat.noticeFurniture(f,pos));
+        cat.floor = new ManorFloor([room], [f], () => pos);
+        cat.targetPos.set = function (x,y) {this.x=x;this.y=y;};
+        cat.settleOnFloor();
+        assert(cat.noticeFurniture(f,pos), id);
         assert(!cat.noticeFurniture(f,pos));
+        const approach = cat.waypoints.at(-1) || cat.targetPos;
+        cat.node.setPosition(approach.x, approach.y);
         cat.arriveAtDestination();
         assert.equal(cat.occupiedFurnId,id);
         if (counter || id === 'furn_fountain') {
@@ -761,6 +1065,10 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
         if (seen.has('hearth') || seen.has('read')) assert.equal(cat.facingSign,moved ? 1 : -1);
         if (id==='furn_fountain') assert(rings>0 && retracted && !cat.pawRipple.active);
         cat.reactToPet();
+        assert.equal(cat.node.position.x,approach.x);
+        assert.equal(cat.node.position.y,approach.y);
+        assert(cat.floor.clear(cat.node.position,cat.node.position));
+        assert(!cat.landing);
         assert(!cat.petal?.active && !cat.page?.active && !cat.pressedKey?.active);
         assert(!cat.tentClip?.active && !cat.bathClip?.active && !cat.waterline?.active && !cat.pawRipple?.active);
         if (cat.tentClip || cat.bathClip) assert.equal(cat.visualNode.parent,cat.node);
@@ -1197,6 +1505,54 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
         assert(!rub.loop && !rub.playing);
         a.clearEffects('view');
         console.log('PASS 6F-6D2: water, petals, berry and independent ribbon/party win');
+        const tickMix = frames => {
+            for (let i=0; i<frames; i++) {
+                now += 20;
+                a.updateMix(0.02);
+            }
+        };
+        prefs.bgmEnabled = true;
+        prefs.asmrPureMode = false;
+        a.setBgmTrack('cozy');
+        tickMix(50);
+        const homeVolume = bgm.volume;
+        assert(homeVolume > 0.2 && homeVolume < 0.28);
+        a.setBgmTrack('nap');
+        tickMix(3);
+        assert(bgm.volume < homeVolume && bgm.clip === 'bgm_cozy');
+        a.setBgmTrack('tidy');
+        tickMix(50);
+        const tidyVolume = bgm.volume;
+        assert(bgm.clip === 'scene_tidy' && tidyVolume < homeVolume);
+        a.prepareLevel('shelf');
+        assert(!queue.size);
+        for (const tone of [6,5,6,4]) {
+            a.playMatchCombo(6);
+            tickMix(4);
+            assert.equal(nodes[2].source.clip, 'sfx_match_'+tone);
+            assert(bgm.volume < tidyVolume && bgm.volume > tidyVolume * 0.8);
+            tickMix(12);
+        }
+        tickMix(160);
+        assert.equal(bgm.volume, tidyVolume);
+        a.playMatchCombo(6);
+        assert.equal(nodes[2].source.clip, 'sfx_match_6');
+        a.playSfx('sfx_btn');
+        const normalTap = nodes[1].source.volume;
+        tickMix(5);
+        a.playSfx('sfx_btn');
+        assert(nodes[1].source.volume < normalTap);
+        a.playSfx('sfx_win');
+        a.clearEffects('popup');
+        tickMix(15);
+        assert(bgm.volume < tidyVolume * 0.8);
+        a.setHidden(true);
+        tickMix(50);
+        assert(nodes.every(n => !n.source.playing));
+        a.setHidden(false);
+        tickMix(50);
+        assert.equal(bgm.volume, tidyVolume);
+        console.log('PASS audio mix: retarget, capped phrase, rapid taps, win ducking and clean resume');
         a.playSfx('sfx_harvest');
         a.dispose();
         finish('sfx_harvest');

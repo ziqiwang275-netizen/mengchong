@@ -3,6 +3,7 @@ import { AssetManager } from '../core/AssetManager';
 import { AudioManager } from '../core/AudioManager';
 import { createSpriteNode, createUINode } from './UIHelper';
 import { ShopSlot, TREE_STOPS } from './FurnishedShop';
+import { Box, intersects } from '../gameplay/ManorFloor';
 
 export const WISH_WIDTH = 176;
 const JUMP_ROUTE = [0, 1, 2, 3, 2, 1, 0];
@@ -15,7 +16,7 @@ const KNEAD = 3.95;
 type Stop = 'furn_plant' | 'furn_counter' | 'furn_shelf' | 'furn_cat_tree';
 const ART = 'textures/shopHome/';
 const POSES: Record<string, string[]> = {
-    cat_orange: ['orangeOffer', 'orangeSit', 'orangeHi', 'orangeLean', 'orangeLoaf', 'wave', 'blink', 'orangeStep', 'orangeSniff', 'orangeLook'],
+    cat_orange: ['orangeOffer', 'orangeSit', 'orangeHi', 'orangeLean', 'orangeLoaf', 'sit', 'happy', 'orangeStep', 'orangeSniff', 'orangeLook'],
     cat_ragdoll: ['cloudSit', 'cloudPress', 'cloudLift', 'cloudHi', 'cloudLean', 'cloudBat', 'cloudCurl'],
     cat_calico: ['calicoRest', 'calicoBlink', 'watch', 'reach', 'crouch', 'rise', 'leap', 'land'],
     cat_blue: ['blueNap', 'bluePeek', 'yawn', 'tuck'],
@@ -94,7 +95,9 @@ class Resident {
     private load(key: string): void {
         if (this.requested.has(key)) return;
         this.requested.add(key);
-        AssetManager.loadSpriteFrame(ART + key, frame => {
+        const path = key === 'sit' ? 'textures/cats/cat_orange'
+            : key === 'happy' ? 'textures/cats/cat_orange_happy' : ART + key;
+        AssetManager.loadSpriteFrame(path, frame => {
             if (frame && this.sprite.isValid) this.frames[key] = frame;
         });
     }
@@ -151,7 +154,9 @@ export class ShopMotion {
     private nextVisit = 4.7;
     private lastStop?: Stop;
     private visit?: { id: string; stop: Stop; start: number };
-    private blinkAt = 2.6;
+    private obstacles: { id: Stop; box: Box }[] = [];
+    private lastLayout?: Record<string, ShopSlot>;
+    private waveAt = 4.6;
     private happyUntil = 0;
     private pairStart = 22.6;
     private kneadStart = -10;
@@ -323,7 +328,40 @@ export class ShopMotion {
         }
     }
 
+    // The shop uses painted poses and different sizes from the other rooms.
+    // Keep the pair together, moving only their resting marks if a dragged
+    // planter or shelf now occupies the rug. Never move the player's furniture.
+    private prepareAisle(slots: Record<string, ShopSlot>): void {
+        this.lastLayout = slots;
+        this.obstacles = [];
+        const add = (id: Stop, radius: number, depth: number) => {
+            const s = slots[id], base = s.y - s.h / 2;
+            const width = s.w * radius + 22;
+            this.obstacles.push({id, box: {left: s.x - width, right: s.x + width,
+                low: base - 10, high: base + s.h * depth}});
+        };
+        if (this.hasShelf) add('furn_shelf', 0.4, 0.2);
+        if (this.treeStyle >= 0) add('furn_cat_tree', 0.39, 0.18);
+        if (this.leaves) add('furn_plant', 0.24, 0.32);
+        if (this.register) add('furn_counter', 0.41, 0.24);
+        const pair = this.residents.cat_ragdoll ? [slots.cat_orange, slots.cat_ragdoll] : [slots.cat_orange];
+        const valid = (dx: number, dy: number) => pair.every(a => {
+            const p = {x: a.x + dx, y: a.y - a.h / 2 + dy};
+            return Math.abs(p.x - slots.furn_counter.x) + a.w / 2 < 350 &&
+                !this.obstacles.some(o => intersects(p, p, o.box));
+        });
+        if (valid(0, 0)) return;
+        for (let r = 16; r <= 192; r += 16) {
+            for (const dx of [0, -r, r]) for (const dy of [0, -r, r]) {
+                if (dy < -32 || !valid(dx, dy)) continue;
+                for (const a of pair) { a.x += dx; a.y += dy; }
+                return;
+            }
+        }
+    }
+
     update(dt: number, slots: Record<string, ShopSlot>): void {
+        if (slots !== this.lastLayout) this.prepareAisle(slots);
         const last = this.clock;
         this.clock += Math.min(dt, 0.08);
         const t = this.clock;
@@ -465,13 +503,21 @@ export class ShopMotion {
         const sniff = pulse(t - WALK, 0.52) + 0.8 * pulse(t - WALK - 0.62, 0.48);
         const h = a.h * (1 - 0.21 * depth);
         // Recompute against current slots after resizing. Stay on the visitor's side of the pair.
-        const pad = plant ? target.w * 0.24 + h * 0.38 : target.w * 0.32 + h * 0.25;
+        const arrivalH = a.h * 0.79;
+        const pad = plant ? target.w * 0.24 + arrivalH * 0.38 : target.w * 0.32 + arrivalH * 0.25;
         let x = target.x + (left ? pad : -pad);
         if (stop === 'furn_counter') x = cx - target.w * 0.21;
         if (this.spool) x = cloud ? Math.max(x, a.x) : Math.min(x, a.x);
-        x = Math.max(cx - 342 + h / 2, Math.min(cx + 342 - h / 2, x));
-        const y = plant ? Math.max(feet, target.y - h * 0.48) :
-            Math.max(feet, Math.min(feet + a.h * 1.25, target.y - target.h / 2 - h * 0.13));
+        x = Math.max(cx - 342 + arrivalH / 2, Math.min(cx + 342 - arrivalH / 2, x));
+        const y = plant ? Math.max(feet, target.y - arrivalH * 0.48) :
+            Math.max(feet, Math.min(feet + a.h * 1.25, target.y - target.h / 2 - arrivalH * 0.13));
+        // A scripted visit cannot take a long detour without missing the
+        // shared animation beat. Skip this stop if another prop is in its way.
+        if (this.obstacles.some(o => o.id !== stop && intersects({x: a.x, y: feet}, {x, y}, o.box))) {
+            this.visit = undefined;
+            this.nextVisit = this.clock + 2;
+            return;
+        }
         const stride = Math.sin(depth * Math.PI * 6);
         if (plant && atStop) {
             // Keep the paws planted through two little sniffs. Both nose poses face right.
@@ -523,11 +569,11 @@ export class ShopMotion {
         if (!this.spool) {
             if (orange && !this.visit && !watch) {
                 const a = s.cat_orange;
-                if (t > this.blinkAt + 0.16) this.blinkAt = t + 2.7 + Math.random() * 2.6;
+                if (t > this.waveAt + 0.72) this.waveAt = t + 7 + Math.random() * 4;
                 const h = a.h * (1 + Math.sin(t * 2.2) * 0.012);
                 const hop = pulse(t - this.happyUntil + 0.65, 0.4) * a.h * 0.075;
-                orange.pose(t >= this.blinkAt || t < this.happyUntil ? 'blink' : 'wave',
-                    a.x, a.y + (h - a.h) / 2 + hop, a.w, h, Math.sin(t * 1.6) * 1.15);
+                orange.pose(t >= this.waveAt || t < this.happyUntil ? 'happy' : 'sit',
+                    a.x, a.y + (h - a.h) / 2 + hop, a.w * 1.06, h, Math.sin(t * 1.6) * 1.15);
             }
             return;
         }
@@ -635,8 +681,14 @@ export class ShopMotion {
                 // Two short strides out from the base, look back, gather to jump up.
                 const walk = Math.min(ground, FLOOR_TIME - ground);
                 const left = tree.x > s.furn_counter.x;
-                const x = tree.x + tree.w * (baseX + (left ? -0.33 : 0.33) * ease(walk / 0.72));
                 const y = tree.y + tree.h * (0.5 - baseY);
+                const start = tree.x + tree.w * baseX;
+                let stride = tree.w * (left ? -0.33 : 0.33);
+                for (const o of this.obstacles) {
+                    if (o.id === 'furn_cat_tree' || !intersects({x: start, y}, {x: start + stride, y}, o.box)) continue;
+                    stride = left ? Math.min(0, o.box.right - start + 2) : Math.max(0, o.box.left - start - 2);
+                }
+                const x = start + stride * ease(walk / 0.72);
                 const gathered = walk > 0.72 || walk < 0.12;
                 const step = Math.floor(walk * 8) % 2 === 0 ? 'step_a' : 'step_b';
                 const h = a.h * 0.819;

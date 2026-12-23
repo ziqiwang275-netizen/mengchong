@@ -234,6 +234,37 @@ export function fadeIn(node: Node, seconds = 0.14): void {
     tween(opacity).to(seconds, { opacity: 255 }, { easing: 'quadOut' }).start();
 }
 
+// Decorative art only. Never animate the balance, input target or payout callback.
+export function rewardBeat(art: Node, delay = 0.1, quick = false): void {
+    const s = art.scale;
+    const peak = quick ? 1.055 : 1.09;
+    tween(art).delay(delay)
+        .to(quick ? 0.09 : 0.14, { scale: new Vec3(s.x * peak, s.y * peak, 1) }, { easing: 'quadOut' })
+        .to(quick ? 0.12 : 0.21, { scale: new Vec3(s.x, s.y, 1) }, { easing: 'sineInOut' })
+        .start();
+}
+
+// Two staggered pairs frame the art, leaving its centre and the copy below clear.
+export function rewardShine(parent: Node, x: number, y: number, radius: number, quick = false): void {
+    for (const side of [-1, 1]) {
+        for (let i = 0; i < (quick ? 1 : 2); i++) {
+            const size = Math.min(i ? 26 : 42, radius * (i ? 0.36 : 0.58));
+            const px = x + side * radius * (i ? 1.06 : 0.76);
+            const py = y + radius * (i ? -0.18 : 0.46);
+            const mark = createSpriteNode(parent, i ? 'textures/ui/icon_star' : 'textures/a2/glint', size, size, px, py);
+            mark.setScale(0, 0, 1);
+            tween(mark).delay((quick ? 0.06 : 0.13) + i * 0.1 + (side > 0 ? 0.045 : 0))
+                .to(quick ? 0.1 : 0.16, {
+                    scale: Vec3.ONE, position: new Vec3(px + side * size * 0.25, py + size * 0.28, 0),
+                }, { easing: 'quadOut' })
+                .to(quick ? 0.18 : 0.31, {
+                    scale: new Vec3(0, 0, 1), position: new Vec3(px + side * size * 0.48, py + size * 0.76, 0),
+                }, { easing: 'quadIn' })
+                .call(() => mark.destroy()).start();
+        }
+    }
+}
+
 export function showPopup(mask: Node, card: Node): void {
     fadeIn(mask);
     card.setScale(0.96, 0.96, 1);
@@ -370,11 +401,13 @@ function paintedHudPanel(parent: Node, kind: keyof typeof hudArt, w: number, h: 
     });
 }
 
-export function drawResultFrame(card: Node, height: number): void {
-    ensureUITransform(card, 634, height);
-    paintedHudPanel(card, 'cedar', 634, height, 0, 0, 0.9);
-    const paper = createUINode('CreamPaper', card);
-    drawRoundedPanel(paper, 576, height - 66, 22, new Color(255, 249, 237, 238), COLORS.wood, 2, false);
+// Outer dimensions include the same ten-unit binding used by the manor dialogs.
+export function drawResultFrame(card: Node, height: number, width = 634): void {
+    const rim = drawRoundedPanel(card, width, height, 42, COLORS.woodDark, COLORS.outline, 4);
+    rim.fillColor = COLORS.wood;
+    rim.roundRect(-width / 2 + 2, -height / 2 + 7, width - 4, height - 10, 38);
+    rim.fill();
+    drawPaperPanel(createUINode('Paper', card), width - 20, height - 20, 32);
 }
 
 export function drawWorkMat(parent: Node): void {
@@ -452,7 +485,8 @@ export function createSpriteNode(
     const n = createUINode('Sprite', parent);
     n.setPosition(x, y, 0);
     ensureUITransform(n, w, h);
-    if (w === 720 && h === 1280) {
+    // Full-height backgrounds include the wider party awning. Crop without stretching.
+    if (w >= 720 && h === 1280 && x === 0 && y === 0) {
         onLayout(n, m => {
             const zoom = Math.max(m.fullW / w, m.fullH / h);
             n.setScale(zoom, zoom, 1);

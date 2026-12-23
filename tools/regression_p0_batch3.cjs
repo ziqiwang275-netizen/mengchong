@@ -7,6 +7,7 @@ const ts = require(process.env.TYPESCRIPT_PATH ||
 let raw, writes = 0;
 const noop = () => {};
 const buttons = new Map(), labels = [], events = [];
+const beats = [];
 function node(name, parent) {
     return { name, parent, isValid: true, addComponent: () => ({}), setScale: noop, setPosition: noop,
         setParent(p) { this.parent = p; }, destroy() { this.isValid = false; } };
@@ -22,8 +23,9 @@ const modules = {
             call(fn) { events.push({ target, fn, time: this.elapsed }); return this; }, start: noop,
         }),
     },
-    AudioManager: { AudioManager: { instance: { playSfx: noop, clearEffects: noop } } },
+    AudioManager: { AudioManager: { instance: { playSfx: noop, clearEffects: noop, updateMix: noop, prepareLevel: noop } } },
     UIHelper: { showPopup: noop, retirePopup: mask => mask.destroy(), drawResultFrame: noop,
+        rewardBeat: (_, delay, quick) => beats.push({delay,quick}), rewardShine: noop,
         bindButtonPress: (n, fn) => n.name.startsWith('Btn_') ? buttons.set(n.name.slice(4), fn) : n.on('end', fn),
         COLORS: {}, createUINode: node, drawRoundedPanel: noop, drawPaperPanel: noop, createSpriteNode: () => node('sprite'),
         createLabel: (_, text) => labels.push(text), createCozyButton: (_, text, w, h, c, fn) => buttons.set(text, fn),
@@ -40,6 +42,60 @@ function load(file) {
 }
 const { CATS, FURNITURE_LIST, getLevelConfig, PARTY_CAT_ID } = load('core/GameConfig');
 const save = load('core/SaveManager').SaveManager.instance;
+const { ActionGuide, guideAction } = load('ui/ActionGuide');
+{
+    const ui = modules.UIHelper;
+    const original = ui.createUINode;
+    let nodes = 0, ticks = 0;
+    ui.createUINode = (name, parent) => {
+        nodes++;
+        const n = { name, parent, active:true, isValid:true,
+            addComponent:()=>({ roundRect:noop, stroke:noop, moveTo:noop,
+                quadraticCurveTo:noop, fill:noop, circle:noop }),
+            setScale:noop, setPosition:()=>ticks++, destroy(){ this.isValid=false; }
+        };
+        parent.child=n;
+        return n;
+    };
+    const guide = new ActionGuide(), page = {}, popup = {};
+    const art = () => ({isValid:true, activeInHierarchy:true, getComponent:()=>({width:516,height:121})});
+    const first=art(), second=art(), primary=art();
+    guideAction(page, first, 130,64);
+    guideAction(page, second, 130,64);
+    guideAction(popup, primary, 0,0,true);
+    function run(frames, scope=page) {
+        for (let i=0;i<frames;i++) guide.update(1/60,scope);
+    }
+    run(108);
+    assert.equal(nodes,0);
+    run(42);
+    assert(first.child.active && !second.child);
+    run(60);
+    assert(!first.child.active && ticks<=33);
+    run(264);
+    assert(first.child.active && nodes===2);
+    const finger = id=>({getID:()=>id});
+    guide.hold(finger(1));
+    guide.hold(finger(2));
+    guide.release(finger(1));
+    run(150);
+    assert(!first.child.active);
+    guide.release(finger(2));
+    run(150,popup);
+    assert(primary.child.active && !first.child.active);
+    run(1,{});
+    assert(!primary.child.active);
+    first.isValid=false;
+    run(150);
+    assert(second.child.active && !first.child.active);
+    run(324*20);
+    assert.equal(nodes,6);
+    guide.reset();
+    assert(!second.child.active);
+    assert.equal(writes,0);
+    ui.createUINode=original;
+    console.log('PASS guide: idle delay, single target, 24Hz, multi-touch, overlays, next claim, reuse and no writes');
+}
 load('ui/LevelResult');
 const { partyGoal, partyGuests, showFirstParty } = load('ui/CakeParty');
 load('ui/RenovationGoal');
@@ -142,12 +198,34 @@ assert(early.firstParty && !early.newPartyCat);
 assert.equal(save.data.unlockedCats.filter(id => id === PARTY_CAT_ID).length, 1);
 console.log('PASS migration, direct 15, daily, endless, missing levels, replay, early fountain, entry to 16');
 
-// Home resumes the furthest endless level, even when a replay is still in progress.
+reset();
+assert(save.canPlayLevel(1));
+for (const n of [0, -1, 1.5, NaN, 2, 60, 61]) assert(!save.canPlayLevel(n));
+for (const [progress, expected] of [
+    [{currentLevel:2, maxUnlockedLevel:8, completedLevels:[1,7]}, 8],
+    [{currentLevel:3, completedLevels:[1,2,3]}, 4],
+    [{currentLevel:1, maxUnlockedLevel:2, completedLevels:[1,4]}, 2],
+]) {
+    const before = writes;
+    raw = JSON.stringify(progress);
+    reload();
+    assert.equal(writes, before);
+    assert.equal(save.data.currentLevel, expected);
+    assert(save.canPlayLevel(expected) && !save.canPlayLevel(expected + 1));
+}
+assert(save.canPlayLevel(4));
+win(4);
+assert(!save.canPlayLevel(3) && !save.canPlayLevel(5));
+win(2);
+assert(save.canPlayLevel(3) && !save.canPlayLevel(5));
+win(3);
+assert.equal(save.data.currentLevel, 5);
+// Home resumes the furthest unlocked level, even after a replay.
 reset();
 for (let i = 1; i < 60; i++) win(i);
 win(3);
 reload();
-assert.deepEqual([save.data.currentLevel, save.data.maxUnlockedLevel], [4, 60]);
+assert.deepEqual([save.data.currentLevel, save.data.maxUnlockedLevel], [60, 60]);
 win(60);
 assert.deepEqual([save.data.currentLevel, save.data.maxUnlockedLevel], [61, 61]);
 win(3);
@@ -195,6 +273,7 @@ Object.assign(modules.UIHelper, { ensureUITransform: noop, cancelButtonPress: no
 modules.AsmrBonusGame = { AsmrBonusGame: class { destroy() {} } };
 modules.ShelfSortGame = { ShelfSortGame: class { destroy() {} } };
 modules.BistroRushGame = { BistroRushGame: modules.ShelfSortGame.ShelfSortGame };
+modules.PackingGame = { PackingGame: modules.ShelfSortGame.ShelfSortGame };
 modules.UIHelper.drawRoundedPanel = () => ({});
 modules.UIHelper.createUINode = (name, parent) => ({
     ...node(name, parent), active: true, walk: noop, on: noop, children: [], destroyAllChildren: noop,
@@ -207,8 +286,18 @@ const { GameApp } = load('GameApp');
 const app = new GameApp();
 app.createPage();
 app.ensureAllLayers = noop;
+reset();
+const lockedWrites = writes;
+app.startLevel(2);
+app.startLevelDef(getLevelConfig(60));
+app.startLevel(61);
+assert(!app.session && !app.activeGame && writes === lockedWrites);
 function settleLevel(level, adoptedCatId) {
+    beats.length = 0;
     labels.length = events.length = 0;
+    if (!level.isDailyChallenge) {
+        save.data.currentLevel = save.data.maxUnlockedLevel = Math.max(save.data.maxUnlockedLevel, level.id);
+    }
     app.startLevelDef(level);
     const session = app.session;
     if (app.transition) {
@@ -231,6 +320,29 @@ assert.equal(save.data.fish, 92);
 assert(events.some(e => e.time > 0 && e.target.name === 'WinMask'));
 assert(buttons.has('回杂货铺选地毯'));
 assert(labels.some(l => l.includes('迎接云朵')));
+assert(events.some(e => e.target.name === 'WinMask' && e.time === 0.62));
+function checkReveal(quick) {
+    assert.equal(beats.length,0);
+    const before = writes;
+    events.find(e => e.target.name === 'WinMask').fn();
+    assert(beats.length >= 2 && beats.every((b,i) => b.quick === quick && (!i || b.delay > beats[i-1].delay)));
+    assert.equal(writes,before);
+}
+checkReveal(false);
+settleLevel(getLevelConfig(2));
+assert(labels.includes('拆箱组装') && labels.some(l => l.includes('免费领森系大盆栽')));
+assert(events.some(e => e.target.name === 'WinMask' && e.time >= 0.39 && e.time < 0.62));
+checkReveal(true);
+save.data.ownedFurniture = ['furn_counter', 'furn_rug', 'furn_plant'];
+save.data.fish = 200;
+settleLevel(getLevelConfig(4));
+assert(labels.some(l => l.includes('梦幻猫爬架') && l.includes('烘焙坊')));
+settleLevel(getLevelConfig(6));
+assert(labels.includes('猫咪洗护') && labels.some(l => l.includes('花卷在等')));
+save.unlockCat('cat_calico');
+settleLevel(getLevelConfig(6));
+assert(!labels.some(l => l.includes('花卷在等')));
+reset();
 settleLevel(getLevelConfig(5));
 assert(labels.some(l => l.includes('钻石 +5')));
 assert.equal(save.data.gems, 25);
@@ -251,6 +363,39 @@ app.showLosePopup(daily, '超时');
 app.showOfflineRewardPopup(12);
 assert.deepEqual([...blocked], ['WinMask', 'TransitionShield', 'LoseMask', 'OfflineMask']);
 console.log('PASS once-only settlement, milestone, daily replay and modal blocker components');
+
+{
+    const play = new GameApp();
+    play.createPage();
+    let ticks = 0, returns = 0, resumed = 0, cancelled = 0;
+    play.showHome = () => { play.exitPrompt = null; returns++; };
+    play.activeGame = {
+        hasProgress: false, update: () => ticks++, cancelGesture: () => cancelled++,
+        resumeAfterExitPrompt: ms => { assert(ms >= 0); resumed++; },
+    };
+    const before = writes;
+    play.requestExit();
+    assert.equal(returns, 1);
+    play.activeGame.hasProgress = true;
+    play.requestExit();
+    const staleExit = buttons.get('返回庄园');
+    const resume = buttons.get('继续游戏');
+    play.requestExit();
+    play.update(10);
+    assert(blocked.has('ExitMask'));
+    assert.deepEqual([cancelled, ticks, returns], [1, 0, 1]);
+    resume();
+    resume();
+    play.update(0.1);
+    play.requestExit();
+    staleExit();
+    assert.deepEqual([resumed, ticks, returns], [1, 1, 1]);
+    buttons.get('返回庄园')();
+    buttons.get('返回庄园')();
+    assert.equal(returns, 2);
+    assert.equal(writes, before);
+    console.log('PASS exit guard: untouched, paused, resume, stale callbacks, double exit and no save writes');
+}
 
 // Exercise the dialog callbacks with the real in-memory save and a paused board.
 {
@@ -369,6 +514,7 @@ settleLevel(getLevelConfig(60), 'cat_cosmos');
 assert(labels.some(l => l.includes('星河已入住') && l.includes('再添 4 件开观星阁楼')));
 assert(buttons.has('带星河回家'));
 assert(buttons.has('继续第 61 关'));
+assert(labels.includes('无限模式 · 货架分拣'));
 buttons.delete('带星河回家');
 settleLevel(getLevelConfig(60));
 assert(!buttons.has('带星河回家'));
@@ -475,3 +621,38 @@ button.down(finger(5));
 button.up(finger(5));
 assert.equal(taps, 2);
 console.log('PASS button ownership, duplicate releases, interrupted touch and retry');
+
+// Actual one-shot art tweens, including a cake whose original scale is not one.
+{
+    const {rewardBeat, rewardShine} = modules.UIHelper;
+    const cc = modules.cc;
+    const ends = [];
+    cc.Node = class {
+        getComponent() { return null; }
+        addComponent() { return { setContentSize:noop }; }
+        setPosition() {}
+        setScale() {}
+        destroy() { this.dead = true; }
+    };
+    cc.Sprite = {SizeMode:{CUSTOM:0}};
+    cc.Vec3 = class { constructor(x,y,z) { Object.assign(this,{x,y,z}); } };
+    const timeline = cc.tween;
+    cc.tween = target => Object.assign(timeline(target), {
+        to(seconds, state) { ends.push(state.scale); return this.delay(seconds); }
+    });
+    AssetManager.loadSpriteFrame = noop;
+    const before = writes;
+    for (const quick of [false,true]) {
+        events.length = 0;
+        const children = [];
+        rewardBeat({scale:{x:0.34,y:0.34}},0.1,quick);
+        assert.equal(ends.at(-1).x,0.34);
+        rewardShine({addChild:n=>children.push(n)},0,325,186,quick);
+        assert.equal(children.length,quick ? 2 : 4);
+        assert(events.every(e=>e.time <= (quick ? 0.4 : 0.76)));
+        events.forEach(e=>e.fn());
+        assert(children.every(n=>n.dead));
+    }
+    assert.equal(writes,before);
+    console.log('PASS result art: delayed shelf reveal, replay timing, original scale, cleanup and no writes');
+}

@@ -14,7 +14,7 @@ import {
 } from 'cc';
 import { AssetManager } from '../core/AssetManager';
 import { AudioManager } from '../core/AudioManager';
-import { CATS, getChapterTheme, openingBackdrop, stageArt, displayGoods, ITEM_MAP, ITEMS, LEVEL_BUFFS, LEVELS } from '../core/GameConfig';
+import { CATS, getChapterTheme, openingBackdrop, rotatingShelfArt, stageArt, displayGoods, ITEM_MAP, ITEMS, LEVEL_BUFFS, LEVELS } from '../core/GameConfig';
 import { SaveManager } from '../core/SaveManager';
 import { ChapterThemeDef, LevelBuffDef, LevelBuffId, LevelDef, ShelfLevelConfig } from '../core/Types';
 import {
@@ -107,6 +107,7 @@ export class ShelfSortGame {
     private cfg: ShelfLevelConfig;
     private theme: ChapterThemeDef;
     private readonly cubbyTexture: string;
+    private readonly rotatingArt?: ReturnType<typeof rotatingShelfArt>;
     private cbs: GameplayCallbacks;
 
     private boardLayer: Node;
@@ -117,6 +118,7 @@ export class ShelfSortGame {
     private slots: SlotData[] = [];
     private history: BoardSnapshot[] = [];
     private selected: { slotIdx: number; posIdx: number } | null = null;
+    private dragHover: { slot: SlotData | null; pos: number } | null = null;
     private draggingNode: Node | null = null;
     private lifted?: { node: Node; y: number };
     private press: { id: number; start: Vec2; slot: SlotData; pos: number; moved: boolean } | null = null;
@@ -131,6 +133,15 @@ export class ShelfSortGame {
     private totalTriples = 0;
     private timeLeft = 0;
     private movesCount = 0;
+    private usedProp = false;
+
+    public get hasProgress(): boolean {
+        return this.movesCount > 0 || this.usedProp || !!this.activeBuff || this.lastMatchTime > 0;
+    }
+
+    public resumeAfterExitPrompt(elapsedMs: number): void {
+        if (this.lastMatchTime) this.lastMatchTime += elapsedMs;
+    }
     private finished = false;
     private extraSlotAdded = false;
     private conveyorTimer = 0;
@@ -181,13 +192,15 @@ export class ShelfSortGame {
 
     constructor(parent: Node, level: LevelDef, cbs: GameplayCallbacks) {
         this.level = level;
-        const backdrop = openingBackdrop(level);
+        const theme = getChapterTheme(level.id);
+        if (level.isDailyChallenge || level.id > LEVELS.length) this.rotatingArt = rotatingShelfArt(theme);
+        const backdrop = this.rotatingArt?.backdrop ?? openingBackdrop(level);
         this.illustrated = !!backdrop;
         this.cfg = level.shelf!;
         const shelf = stageArt(level)?.shelf;
-        const theme = getChapterTheme(level.id);
-        this.cubbyTexture = shelf?.cubby ?? 'textures/a2/cubby';
-        this.theme = shelf ? { ...theme, name: shelf.name, cabinetHex: shelf.frame, cabinetInnerHex: shelf.inset } : theme;
+        const finish = this.rotatingArt ?? shelf;
+        this.cubbyTexture = finish?.cubby ?? 'textures/a2/cubby';
+        this.theme = finish ? { ...theme, name: shelf?.name ?? theme.name, cabinetHex: finish.frame, cabinetInnerHex: finish.inset } : theme;
         this.cbs = cbs;
 
         this.root = createUINode('ShelfSortGame', parent);
@@ -394,43 +407,45 @@ export class ShelfSortGame {
         mask.on(Node.EventType.TOUCH_START, (e: EventTouch) => { e.propagationStopped = true; });
 
         const card = createUINode('BuffPanel', mask);
-        drawResultFrame(card, 954);
+        drawResultFrame(card, 996);
         card.setScale(0.92, 0.92, 1);
         tween(card).to(0.2, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
 
-        createSpriteNode(card, 'textures/shopHome/orangeOffer', 142, 151, -176, 337);
-        createSpriteNode(card, 'textures/a2/glint', 39, 39, -231, 389);
-        const title = createSpriteNode(card, 'textures/shopHome/mission', 346, 84, 70, 371);
-        createLabel(title, '今日营业祝福', 39, COLORS.textDark, 0, 1, true, 292);
-        createLabel(card, '免费选一张，立即开局', 26, COLORS.textMuted, 70, 295, false, 340);
+        createSpriteNode(card, 'textures/shopHome/orangeOffer', 146, 155, -190, 363);
+        createSpriteNode(card, 'textures/a2/glint', 39, 39, -248, 422);
+        const title = createSpriteNode(card, 'textures/shopHome/mission', 364, 86, 77, 395);
+        createLabel(title, '今日营业祝福', 40, COLORS.textDark, 0, 1, true, 300);
+        createLabel(card, '免费选一份，马上开店', 26, COLORS.textMuted, 77, 317, false, 360);
         const sealed = this.slots.some(slot => slot.taped || slot.lockCount > 0);
         choices.forEach((b, idx) => {
             const row = createUINode(`BuffChoice_${b.id}`, card);
-            row.setPosition(0, 163 - idx * 186, 0);
-            drawRoundedPanel(row, 532, 160, 24, new Color(255, 252, 243), COLORS.seam, 2, true);
+            row.setPosition(0, 175 - idx * 192, 0);
+            drawRoundedPanel(row, 550, 168, 30, new Color(255, 252, 242), COLORS.seam, 2, false);
             const medallion = createUINode('BuffIcon', row);
-            medallion.setPosition(-189, 0, 0);
+            medallion.setPosition(-199, 0, 0);
             const tint = new Color();
             Color.fromHEX(tint, b.colorHex);
-            tint.a = 136;
-            drawRoundedPanel(medallion, 110, 110, 55, tint, COLORS.wood, 2, false);
+            tint.a = 182;
+            drawRoundedPanel(medallion, 112, 112, 56, tint, COLORS.cream, 3, false);
             // The hand-painted crown, cat and fish have wider silhouettes.
             const [w, h] = b.id === 'vip_gold' ? [92, 64]
                 : b.id === 'gentle_paw' || b.id === 'golden_feast' ? [92, 72] : [84, 84];
             createSpriteNode(medallion, b.icon, w, h);
 
-            const desc = b.id === 'extra_time' ? `加时 ${this.extraSeconds} 秒，连击时限延至 7 秒`
-                : b.id === 'open_luck' && !sealed ? '开局自动打包 1 组' : b.desc;
-            const name = createLabel(row, b.name, 32, COLORS.textDark, 18, 29, true, 264);
-            const effect = createLabel(row, desc, 25, COLORS.textMuted, 64, -29, false, 356);
+            const desc = b.id === 'extra_time' ? `加时 ${this.extraSeconds} 秒，连击限时 7 秒`
+                : b.id === 'open_luck' ? sealed ? '清 1 组，解 1 处胶带或锁' : '开局自动打包 1 组' : b.desc;
+            const name = createLabel(row, b.name, 33, COLORS.textDark, 23, 31, true, 282);
+            const effect = createLabel(row, desc, 26, COLORS.textMuted, 66, -28, false, 368);
             name.horizontalAlign = effect.horizontalAlign = Label.HorizontalAlign.LEFT;
             name.enableWrapText = effect.enableWrapText = false;
-            const arrow = createUINode('BuffArrow', row).addComponent(Graphics);
-            arrow.strokeColor = COLORS.binding;
+            const arrowNode = createUINode('BuffArrow', row);
+            arrowNode.setPosition(222, 31, 0);
+            const arrow = drawRoundedPanel(arrowNode, 46, 46, 23, COLORS.woodSlot, null, 0, false);
+            arrow.strokeColor = COLORS.cranberry;
             arrow.lineWidth = 5;
-            arrow.moveTo(211, 39);
-            arrow.lineTo(221, 29);
-            arrow.lineTo(211, 19);
+            arrow.moveTo(-4, 9);
+            arrow.lineTo(5, 0);
+            arrow.lineTo(-4, -9);
             arrow.stroke();
             bindButtonPress(row, () => {
                 if (!this.pausedByBuffModal) return;
@@ -439,13 +454,13 @@ export class ShelfSortGame {
             });
         });
 
-        createCozyButton(card, '跳过祝福', 298, 72, COLORS.woodSlot, () => {
+        createCozyButton(card, '跳过祝福', 312, 82, COLORS.woodSlot, () => {
             if (!this.pausedByBuffModal) return;
             retirePopup(mask);
             this.pausedByBuffModal = false;
             this.refreshTimer();
             this.applyWinStreakOpeningBoost();
-        }, 0, -368, 26, COLORS.textMuted, true);
+        }, 0, -395, 27, COLORS.textDark, true);
     }
 
     private applySelectedBuff(b: LevelBuffDef): void {
@@ -700,12 +715,14 @@ export class ShelfSortGame {
 
         if (srcPt && dstPt) {
             this.guideHandNode = createGuideHand(this.fxLayer, srcPt.x, srcPt.y, dstPt.x, dstPt.y);
-            this.notice.string = this.illustrated ? '拖动，或点商品再点空位' : caption;
+            this.notice.string = this.illustrated ? '拖动商品，或选中后点加号' : caption;
         }
     }
 
     private buildHUD(): void {
-        const header = createLevelHeading(this.hudLayer, this.level.title, () => this.cbs.onBackHome(),
+        const header = createLevelHeading(this.hudLayer, this.level.title, () => {
+            if (!this.finished && !this.pausedByBuffModal) this.cbs.onBackHome();
+        },
             this.cfg.timeLimit > 0 ? 'timer' : 'relax');
         this.progressLabel = header.progress;
         this.timerLabel = header.timer;
@@ -1100,7 +1117,7 @@ export class ShelfSortGame {
 
     // Keep the same product identity in the rack, drag ghost and VIP request.
     private displayItem(id: string) {
-        return stageArt(this.level)?.shelf?.goods?.[id] ?? displayGoods(this.level, id);
+        return this.rotatingArt?.goods[id] ?? stageArt(this.level)?.shelf?.goods?.[id] ?? displayGoods(this.level, id);
     }
 
     private renderSlot(slot: SlotData): void {
@@ -1240,9 +1257,34 @@ export class ShelfSortGame {
         }
     }
 
-    private setSlotHighlight(slot: SlotData | null, pos = -1, invalid = false): void {
+    private setSlotHighlight(slot: SlotData | null, pos = -1, invalid = false, source?: SlotData): void {
+        if (this.guideHandNode?.isValid) this.guideHandNode.active = !source;
         for (const s of this.slots) {
             s.highlightGfx.clear();
+            // Only mark legal front-row openings. Never inspect hidden goods or suggest a solution.
+            if (source && s !== source && !this.blocked(s)) {
+                const step = (s.w - 18) / 3;
+                const y = -s.h / 2 + 9 + Math.min(s.h - 14, step + 10) / 2;
+                const g = s.highlightGfx;
+                if (s.layers[0].includes(null)) g.node.setSiblingIndex(s.node.children.length - 1);
+                for (let i = 0; i < 3; i++) {
+                    if (s.layers[0][i] !== null || (s === slot && i === pos)) continue;
+                    const x = (i - 1) * step;
+                    const radius = Math.min(19, step * 0.31, s.h * 0.2);
+                    g.fillColor = new Color(235, 253, 224, 238);
+                    g.circle(x, y, radius);
+                    g.fill();
+                    g.strokeColor = new Color(55, 134, 96);
+                    g.lineWidth = 2;
+                    g.circle(x, y, radius);
+                    g.stroke();
+                    g.lineWidth = 4;
+                    const arm = radius * 0.52;
+                    g.moveTo(x - arm, y); g.lineTo(x + arm, y);
+                    g.moveTo(x, y - arm); g.lineTo(x, y + arm);
+                    g.stroke();
+                }
+            }
             if (slot && s === slot) {
                 const g = s.highlightGfx;
                 const step = (s.w - 18) / 3;
@@ -1252,7 +1294,8 @@ export class ShelfSortGame {
                 const y = pos < 0 ? -height / 2 : -s.h / 2 + 9;
                 g.lineWidth = 5;
                 g.node.setSiblingIndex(s.node.children.length - 1);
-                g.strokeColor = invalid ? new Color(188, 57, 43) : new Color(31, 134, 109);
+                g.strokeColor = invalid ? new Color(188, 57, 43)
+                    : s === source ? new Color(210, 115, 24) : new Color(31, 134, 109);
                 g.roundRect(x - width / 2, y, width, height, 12);
                 g.stroke();
                 if (invalid) {
@@ -1349,7 +1392,7 @@ export class ShelfSortGame {
         this.press = { id: e.getID(), start, slot, pos, moved: false };
         if (this.blocked(slot) || !slot.layers[0][pos]) return;
         AudioManager.instance.playSfx('sfx_pickup', 0.72);
-        this.setSlotHighlight(slot, pos);
+        this.setSlotHighlight(slot, pos, false, slot);
     }
 
     private onTouchMove(e: EventTouch): void {
@@ -1376,12 +1419,12 @@ export class ShelfSortGame {
             tween(goods).to(0.1, { scale: new Vec3(1, 1, 1) }, { easing: 'quadOut' }).start();
         }
         this.draggingNode.setPosition(pt.x, pt.y + gestureDistance(38), 0);
-        const hover = this.findSlotAt(pt);
-        if (!hover || hover === slot) this.setSlotHighlight(null);
-        else {
-            const index = this.dropIndex(hover, pt.x);
-            this.setSlotHighlight(hover, index, index < 0);
-        }
+        const target = this.findSlotAt(pt);
+        const hover = target === slot ? null : target;
+        const index = hover ? this.dropIndex(hover, pt.x) : -1;
+        if (this.dragHover?.slot === hover && this.dragHover.pos === index) return;
+        this.dragHover = { slot: hover, pos: index };
+        this.setSlotHighlight(hover, index, index < 0, slot);
     }
 
     private onTouchEnd(e: EventTouch): void {
@@ -1390,9 +1433,15 @@ export class ShelfSortGame {
         const pt = this.uiPosToLocal(e);
         const { slot, pos } = press;
         const selected = this.selected;
+        const moved = press.moved || Vec2.distance(pt, press.start) >= gestureDistance(7);
+        if (!moved && selected?.slotIdx === slot.index && !slot.layers[0][pos] &&
+            !this.finished && !this.pausedByBuffModal && !this.blocked(slot)) {
+            this.press = null;
+            this.showNotice('选另一格的加号，放下商品', 2);
+            return;
+        }
         this.cancelGesture();
         if (this.finished || this.pausedByBuffModal) return;
-        const moved = press.moved || Vec2.distance(pt, press.start) >= gestureDistance(7);
         if (this.blocked(slot)) {
             if (!moved) this.tapObstacle(slot);
             return;
@@ -1412,11 +1461,14 @@ export class ShelfSortGame {
                 holder.setScale(1, 1, 1);
                 tween(holder).to(0.11, { position: new Vec3(holder.position.x, y + 9, 0) }, { easing: 'quadOut' }).start();
             }
-            this.setSlotHighlight(slot, pos);
+            this.setSlotHighlight(slot, pos, false, slot);
             return;
         }
         const target = this.findSlotAt(pt);
-        if (!target || target === slot) return;
+        if (!target || target === slot) {
+            this.showNotice(target ? '拖到另一格的空位' : '没放进货架，已归位', 2);
+            return;
+        }
         const index = this.dropIndex(target, pt.x);
         if (index < 0) {
             this.showNotice(target.taped ? '先点开胶带' : target.pawBlocked ? '先点猫爪'
@@ -1447,6 +1499,7 @@ export class ShelfSortGame {
         }
         if (this.draggingNode?.isValid) this.draggingNode.destroy();
         this.draggingNode = null;
+        this.dragHover = null;
         this.press = null;
         this.selected = null;
         this.setSlotHighlight(null);
@@ -1873,11 +1926,13 @@ export class ShelfSortGame {
         const props = SaveManager.instance.data.props;
         if (props[key] > 0) {
             props[key]--;
+            this.usedProp = true;
             SaveManager.instance.save();
             this.refreshPropBadges();
             action();
         } else {
             this.cbs.onWatchAd(`免费获取 1 个【${name}】`, () => {
+                this.usedProp = true;
                 action();
             });
         }

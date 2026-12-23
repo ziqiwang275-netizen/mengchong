@@ -4,7 +4,7 @@ import { AudioManager } from '../core/AudioManager';
 import { CATS, FURNITURE_LIST, MANOR_ZONES, PARTY_CAT_ID, PARTY_LEVEL } from '../core/GameConfig';
 import { SaveManager } from '../core/SaveManager';
 import { CatDef, SaveData } from '../core/Types';
-import { COLORS, createCozyButton, createLabel, createSpriteNode, createUINode, drawResultFrame, drawRoundedPanel, spawnSparkles } from './UIHelper';
+import { COLORS, createCozyButton, createLabel, createSpriteNode, createUINode, drawResultFrame, drawRoundedPanel, rewardBeat, rewardShine } from './UIHelper';
 
 export const CAKE_SPOTS: [number, number][] = [[-112, 92], [112, 92], [0, 8], [-108, -108], [108, -108]];
 
@@ -102,11 +102,14 @@ export function showFirstParty(parent: Node, options: PartyOptions): void {
         Tween.stopAllByTarget(cake);
         const card = createUINode('PartySummary', mask);
         drawResultFrame(card, 1160);
-        createLabel(card, '第一次猫咪派对！', 46, COLORS.textDark, 0, 487);
-        createLabel(card, `已完成前 ${PARTY_LEVEL} 个营业关卡`, 25, COLORS.textMuted, 0, 424);
+        createSpriteNode(card, 'textures/shopHome/mission', 468, 86, 0, 497);
+        createLabel(card, '第一次猫咪派对！', 41, COLORS.textDark, 0, 498, true, 414);
+        createLabel(card, `已完成前 ${PARTY_LEVEL} 个营业关卡`, 26, COLORS.textMuted, 0, 422);
         cake.setParent(card);
         cake.setScale(0.39, 0.39, 1);
         cake.setPosition(0, 270, 0);
+        rewardBeat(cake);
+        rewardShine(card, 0, 270, 102);
         guests.forEach((cat, i) => {
             const x = [-186, 188, -200, 200][i];
             createSpriteNode(card, cat.texture, 112, 112, x, i < 2 ? 336 : 214);
@@ -116,14 +119,15 @@ export function showFirstParty(parent: Node, options: PartyOptions): void {
         createLabel(card, greeting, 27, COLORS.cranberry, featured ? 48 : 0, 88, true, 398);
         const stats = createUINode('PartyStats', card);
         stats.setPosition(0, -33, 0);
-        drawRoundedPanel(stats, 528, 106, 24, COLORS.warmPanel, null, 0, false);
+        drawRoundedPanel(stats, 528, 106, 24, COLORS.warmPanel, COLORS.seam, 2, false);
         const counts = [data.unlockedCats.length, data.ownedFurniture.length, save.getUnlockedZoneCount(), data.winStreak];
         ['入住猫咪', '拥有家具', '开放区域', '当前连胜'].forEach((label, i) => {
             const x = (i - 1.5) * 130;
             createLabel(stats, label, 24, COLORS.textMuted, x, 24);
             createLabel(stats, String(counts[i]), 34, COLORS.textDark, x, -19);
         });
-        drawPayout(card, -166, options.fish, options.stars, options.gems);
+        const presentPayout = drawPayout(card, -166, options.fish, options.stars, options.gems);
+        presentPayout();
         createLabel(card, partyGoal(data), 24, COLORS.leafInk, 0, -267, false, 530);
         let claiming = false;
         drawResultActions(card, -362, '回庄园看看大家', options.home, '继续第 16 关', options.next, options.fish, () => {
@@ -156,8 +160,8 @@ export function showFirstParty(parent: Node, options: PartyOptions): void {
     }
     const banner = createUINode('PartyBanner', stage);
     banner.setPosition(0, 481, 0);
-    drawRoundedPanel(banner, 510, 92, 38, COLORS.cream, COLORS.outline, 4);
-    createLabel(banner, '第一次猫咪派对！', 37);
+    createSpriteNode(banner, 'textures/shopHome/mission', 486, 94);
+    createLabel(banner, '第一次猫咪派对！', 40, COLORS.textDark, 0, 1, true, 420);
     guests.forEach((cat, i) => {
         const side = i % 2 === 0 ? -1 : 1;
         const y = i < 2 ? 237 : -322;
@@ -173,8 +177,8 @@ export function showFirstParty(parent: Node, options: PartyOptions): void {
     }
     const note = createUINode('PartyWelcome', stage);
     note.setPosition(0, -445, 0);
-    drawRoundedPanel(note, 484, 76, 30, COLORS.cream);
-    createLabel(note, caption, 28, COLORS.textDark, 0, 0, true, 452);
+    createSpriteNode(note, 'textures/shopHome/pill', 524, 84);
+    createLabel(note, caption, 28, COLORS.textDark, 0, 1, true, 444);
     note.active = false;
     const finish = () => {
         if (closed) return;
@@ -187,9 +191,6 @@ export function showFirstParty(parent: Node, options: PartyOptions): void {
         note.active = true;
         AudioManager.instance.playSfx('sfx_meow');
     }).delay(1).call(() => {
-        for (const x of [-222, 222]) {
-            spawnSparkles(stage, x, 65, 14, '#FFD452');
-            spawnSparkles(stage, x, -105, 10, '#FF879A');
-        }
+        rewardShine(stage, 0, -46, 249);
     }).delay(2.6).call(finish).start();
 }

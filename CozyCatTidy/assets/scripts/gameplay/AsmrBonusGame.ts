@@ -103,10 +103,15 @@ export class AsmrBonusGame {
     private tools: ToolSpec[] = [];
     private selectedTool: ToolId = 'brush';
     private toolButtons: Map<ToolId, Node> = new Map();
+    private toolCounts = new Map<ToolId, Label>();
     private selectedFrame: Node;
     private targets: PuzzleTarget[] = [];
     private totalWorkUnits = 0;
     private completedWorkUnits = 0;
+
+    public get hasProgress(): boolean {
+        return this.completedWorkUnits > 0 || this.targets.some(t => t.hp < t.maxHp);
+    }
 
     private lastSfxTime = 0;
     private lastFinishSound = 0;
@@ -259,6 +264,11 @@ export class AsmrBonusGame {
             slot.setPosition(tx, 14, 0);
             createSpriteNode(slot, t.icon, 74, 74, 0, 20);
             createLabel(slot, t.name, 26, COLORS.textDark, 0, -39, true);
+            const badge = createUINode('AvailableSpots', slot);
+            badge.setPosition(53, 47, 0);
+            drawRoundedPanel(badge, 36, 36, 18, COLORS.leafInk, COLORS.cream, 3, false);
+            this.toolCounts.set(t.id, createLabel(badge, '', 24, COLORS.white, 0, 0, true));
+            badge.active = false;
 
             touchTarget(slot, 144, 134);
             bindButtonPress(slot, () => {
@@ -792,7 +802,8 @@ export class AsmrBonusGame {
             const hit = t.kind === 'tape' ? dx <= 172 && dy <= 30
                 : t.kind === 'ribbon' ? dx <= 84 && dy <= 36 : d <= t.radius + 14;
             if (!hit) continue;
-            const score = d + (this.isTargetBlocked(t) ? 500 : 0);
+            // Prefer the selected tool only along the shared edge of two spots.
+            const score = d + (this.isTargetBlocked(t) ? 500 : t.requiredTool === this.selectedTool ? 0 : 12);
             if (score < best) { target = t; best = score; }
         }
         if (!target) return;
@@ -803,10 +814,10 @@ export class AsmrBonusGame {
             const next = blocked ? this.targets.find(t => target!.blockedByIds.indexOf(t.id) >= 0
                 && !t.done && !this.isTargetBlocked(t)) || this.targets.find(t => !t.done && !this.isTargetBlocked(t)) : target;
             const tool = this.tools.find(s => s.id === next?.requiredTool);
-            const tip = next?.kind === 'tape' ? `请先用拆箱刀划开 ${next.orderBadge} 号胶带`
-                : blocked && target.kind === 'ribbon' ? '先烤好五处装饰，再系丝带'
-                : `${blocked ? '请先用' : '这里需要'}【${tool?.name || '合适工具'}】`;
-            this.showRateLimitedTip(tip, target);
+            const tip = next?.kind === 'tape' ? `用拆箱刀横划 ${next.orderBadge} 号胶带`
+                : blocked && target.kind === 'ribbon' && tool ? `先用${tool.name}完成装饰`
+                : `${blocked ? '请先用' : '这里需要'}${tool?.name || '合适工具'}`;
+            this.showRateLimitedTip(tip, next || target);
             return;
         }
 
@@ -977,6 +988,12 @@ export class AsmrBonusGame {
 
         const activeSpots = this.targets.filter(t => !t.done && !this.isTargetBlocked(t));
         const matching = activeSpots.filter(t => t.requiredTool === this.selectedTool);
+        // The selected tool already has a checkmark and a count in the note.
+        this.toolCounts.forEach((label, id) => {
+            const count = activeSpots.filter(t => t.requiredTool === id).length;
+            label.node.parent!.active = count > 0 && id !== this.selectedTool;
+            label.string = String(count);
+        });
         for (const t of activeSpots) {
             if (t.focus) t.focus.active = t.requiredTool === this.selectedTool;
         }
@@ -989,7 +1006,7 @@ export class AsmrBonusGame {
             return;
         }
 
-        const next = matching[0] || activeSpots[0];
+        const next = matching.find(t => t.hp < t.maxHp) || matching[0] || activeSpots[0];
         if (!next) return;
         const tool = this.tools.find(s => s.id === next.requiredTool)!;
         const tape = next.kind === 'tape';
@@ -1039,8 +1056,10 @@ export class AsmrBonusGame {
         if (now - this.lastHintTime < 1100) return;
         this.lastHintTime = now;
         AudioManager.instance.playSfx('sfx_btn', 0.6);
-        if (this.toolDescLabel) this.toolDescLabel.string = msg;
-        this.tipTime = 1.1;
+        if (this.stageTitleLabel) this.stageTitleLabel.string = msg;
+        const tool = this.tools.find(s => s.id === target.requiredTool);
+        if (this.toolDescLabel && tool) this.toolDescLabel.string = tool.role;
+        this.tipTime = 1.6;
         this.shakeTarget(target);
     }
 

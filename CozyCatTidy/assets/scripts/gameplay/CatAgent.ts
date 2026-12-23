@@ -1,7 +1,8 @@
 import { Color, Graphics, Mask, Node, Sprite, SpriteFrame, Tween, tween, UIOpacity, Vec2, Vec3 } from 'cc';
 import { ShopMotion, WISH_WIDTH } from '../ui/ShopMotion';
+import { furnitureBase, ManorFloor, PAWS, Point, VISITOR_SCALE } from './ManorFloor';
 import { AssetManager } from '../core/AssetManager';
-import { CAT_HATS, FURNITURE_LIST, MANOR_ZONES } from '../core/GameConfig';
+import { CAT_HATS, FURNITURE_LIST, MANOR_ZONES, roomScale } from '../core/GameConfig';
 import { SaveManager } from '../core/SaveManager';
 import { CatDef, FurnitureDef, ManorZoneId } from '../core/Types';
 import {
@@ -242,6 +243,11 @@ export class CatAgent {
     private arrivingAtRug = false;
     private facingSign = 1;
     private targetPos = new Vec2();
+    private floor?: ManorFloor;
+    private waypoints: Point[] = [];
+    private landing?: Point;
+    private dropX = 0;
+    private hints?: Node;
     private zzzCooldown = 0;
     private footstepCooldown = 0;
     private greetCooldown = 4;
@@ -316,15 +322,78 @@ export class CatAgent {
         this.stateTimer = 0.6 + Math.random() * 1.4;
         this.targetPos.set(spawnX, spawnY);
 
-        this.node.on(Node.EventType.TOUCH_END, () => {
-            if (this.activeWish && !this.wishNode?.active) return;
-            const w = this.activeWish;
-            // A drag ending on a cat must not consume its wish.
-            if (this.onPetCallback(this, w) && w) {
-                this.clearWish();
-                if (this.shopSeat) this.wishCooldown = 18 + Math.random() * 16;
+        this.node.on(Node.EventType.TOUCH_END, this.pet, this);
+    }
+
+    private pet(): void {
+        if (this.activeWish && !this.wishNode?.active) return;
+        const w = this.activeWish;
+        if (this.onPetCallback(this, w) && w) {
+            this.clearWish();
+            if (this.shopSeat) this.wishCooldown = 18 + Math.random() * 16;
+        }
+    }
+
+    public placeVisitor(floor: ManorFloor, overlay: Node): void {
+        this.floor = floor;
+        this.node.setScale(VISITOR_SCALE, VISITOR_SCALE, 1);
+        this.hints = createUINode('VisitorHints', overlay);
+        this.settleOnFloor();
+    }
+
+    private settleOnFloor(): void {
+        if (!this.floor) return;
+        const p = this.node.position;
+        const room = this.floor.rooms.reduce((a, b) =>
+            Math.abs(a.centerX - p.x) <= Math.abs(b.centerX - p.x) ? a : b);
+        this.currentZone = room.id;
+        const safe = this.floor.fit(p, room);
+        this.node.active = !!safe;
+        if (safe) this.node.setPosition(safe.x, safe.y, 0);
+    }
+
+    private beginWalk(x: number, y: number): boolean {
+        if (this.floor) {
+            const room = this.floor.rooms.find(r => r.id === this.currentZone);
+            const info = this.pendingFurnInteract;
+            if (info) {
+                const piece = FURNITURE_LIST.find(f => f.id === info.id)!;
+                // Approach the front edge, then let the existing hop and mask own the mount.
+                if (!piece.id.includes('rug') && piece.id !== 'furn_tatami') {
+                    y = furnitureBase(piece, info) + PAWS - 18;
+                    x = info.x + this.mountSide(info) * info.spec.dx * roomScale(info.id);
+                }
             }
-        });
+            const end = room && this.floor.fit({ x, y }, room);
+            const path = end && (!info || Math.hypot(end.x - info.x, end.y - info.y) <= 182)
+                ? this.floor.route(this.node.position, end) : undefined;
+            if (!path) {
+                this.pendingFurnInteract = null;
+                this.tryingNew = undefined;
+                this.noticeTime = 0;
+                this.state = 'sit';
+                this.stateTimer = 1.4;
+                this.settleOnFloor();
+                return false;
+            }
+            this.waypoints = path;
+            const first = path.shift()!;
+            x = first.x;
+            y = first.y;
+        }
+        this.targetPos.set(x, y);
+        this.state = 'walk';
+        return true;
+    }
+
+    private mountSide(info: { id: string; x: number; spec: FurnitureInteractSpec }): number {
+        const center = MANOR_ZONES.find(z => z.id === this.currentZone)!.centerX;
+        const mode = info.spec.mode;
+        if (mode === 'reading' || info.id === 'furn_fireplace') return info.x > center ? -1 : 1;
+        if (mode === 'fish') return info.x < center - 140 ? 1 : -1;
+        if (mode === 'counter') return CatAgent.counterSide(info.id, info.x, this.currentZone);
+        if (mode === 'gaze') return CatAgent.telescopeSide(info.x);
+        return (mode === 'paint' || mode === 'sniff') && info.x > center + 170 ? -1 : 1;
     }
 
     private artRequested = false;
@@ -332,6 +401,10 @@ export class CatAgent {
     // Visitors still make decisions and walk off screen. Only their drawing is suspended.
     public setNearCamera(visible: boolean): void {
         this.node.active = visible;
+        if (this.hints) {
+            this.hints.active = visible;
+            if (visible) this.hints.setPosition(this.node.position);
+        }
         if (visible && !this.artRequested) this.loadActionArt(false);
     }
 
@@ -491,6 +564,7 @@ export class CatAgent {
 
     private resetArt(): void {
         Tween.stopAllByTarget(this.visualNode);
+        if (this.floor) this.node.setScale(VISITOR_SCALE, VISITOR_SCALE, 1);
         this.slideElapsed = 0;
         if (this.petal) this.petal.active = false;
         if (this.page) this.page.active = false;
@@ -918,16 +992,15 @@ export class CatAgent {
                 ? (pos.x < room.centerX ? -1 : 1) : (pos.x < room.centerX ? 1 : -1);
             this.node.setPosition(pos.x + side * 112,
                 Math.max(room.centerY - 340, Math.min(room.centerY - 110, pos.y - 64)), 0);
+            this.settleOnFloor();
         }
         this.facingSign = pos.x >= this.node.position.x ? 1 : -1;
         this.pendingFurnInteract = { id: f.id, x: pos.x, y: pos.y, spec };
         this.tryingNew = pos;
-        this.targetPos.set(Math.max(room.centerX - 275, Math.min(room.centerX + 275, pos.x)),
-            Math.max(room.centerY - 355, Math.min(room.centerY - 70, pos.y - 26)));
         this.noticeTime = 0.62;
         this.greetCooldown = 9;
-        this.state = 'walk';
-        return true;
+        return this.beginWalk(Math.max(room.centerX - 275, Math.min(room.centerX + 275, pos.x)),
+            Math.max(room.centerY - 355, Math.min(room.centerY - 70, pos.y - 26)));
     }
 
     /** Use the real agent so the player can pet the newcomer as soon as it arrives. */
@@ -937,7 +1010,10 @@ export class CatAgent {
             if (other === this || Math.abs(other.node.position.y - y) > 150) continue;
             const dx = other.node.position.x - x;
             if (Math.abs(dx) > 290) continue;
-            if (Math.abs(dx) < 126) other.node.setPosition(x + (dx < 0 ? -140 : 140), y, 0);
+            if (Math.abs(dx) < 126 && other.state === 'sit') {
+                other.node.setPosition(x + (dx < 0 ? -140 : 140), y, 0);
+                other.settleOnFloor();
+            }
             other.stateTimer = 5.5;
             other.greetCooldown = 6;
         }
@@ -950,6 +1026,7 @@ export class CatAgent {
             this.state = 'walk';
         } else {
             this.node.setPosition(x, y, 0);
+            this.settleOnFloor();
             this.reactToPet();
             this.stateTimer = 4;
             this.welcomePiece = piece;
@@ -983,6 +1060,12 @@ export class CatAgent {
         this.stateTimer = 1.25;
         this.clearThought();
         this.resetArt();
+        if (this.landing) {
+            const { x, y } = this.node.position;
+            this.node.setPosition(this.landing.x, this.landing.y, 0);
+            this.visualNode.setPosition((x - this.landing.x) / VISITOR_SCALE, (y - this.landing.y) / VISITOR_SCALE, 0);
+            this.landing = undefined;
+        }
         this.showPose('happy');
         tween(this.visualNode)
             .to(0.1, { scale: new Vec3(this.facingSign * 1.04, 0.95, 1), position: new Vec3(0, -3, 0) })
@@ -1083,20 +1166,32 @@ export class CatAgent {
                 // Hop cleanly back down off furniture before picking next walk!
                 this.occupiedFurnId = null;
                 this.activeInteractMode = null;
-                const lastY = this.node.position.y + this.visualNode.position.y +
-                    (this.bathClip?.active ? this.bathClip.position.y : 0);
+                const lastY = this.node.position.y + (this.node.scale?.y || 1) *
+                    (this.visualNode.position.y + (this.bathClip?.active ? this.bathClip.position.y : 0));
                 this.resetArt();
                 const zDef = MANOR_ZONES.find(z => z.id === this.currentZone) || MANOR_ZONES[0];
                 const safeY = Math.max(zDef.centerY - 345, Math.min(zDef.centerY - 90, this.node.position.y - 36));
-                this.node.setPosition(this.node.position.x, safeY, 0);
-                this.dropHeight = lastY - safeY;
+                const landing = this.landing || { x: this.node.position.x, y: safeY };
+                this.dropX = (this.node.position.x - landing.x) / VISITOR_SCALE;
+                this.node.setPosition(landing.x, landing.y, 0);
+                this.landing = undefined;
+                this.dropHeight = (lastY - landing.y) / VISITOR_SCALE;
                 this.dropTime = 0.28;
                 this.pickNextDecision(afterBath);
+                if (this.dropTime && this.stateTimer <= 0) this.visualNode.setPosition(this.dropX, this.dropHeight, 0);
             }
             return;
         }
 
         if (this.state === 'walk') {
+            if (this.dropTime > 0) {
+                this.dropTime = Math.max(0, this.dropTime - dt);
+                if (!this.dropTime) this.onMotionSound?.(this.node, 'cat_paws');
+                const t = 1 - this.dropTime / 0.28;
+                this.showPose('jump');
+                this.visualNode.setPosition(this.dropX * (1 - t), this.dropHeight * (1 - t * t) + 14 * Math.sin(Math.PI * t), 0);
+                return;
+            }
             if (this.noticeTime > 0) {
                 this.noticeTime = Math.max(0, this.noticeTime - dt);
                 this.showPose(this.noticeTime < 0.34 ? 'happy' : 'sit');
@@ -1111,6 +1206,11 @@ export class CatAgent {
 
             if (dist <= 6) {
                 this.node.setPosition(this.targetPos.x, this.targetPos.y, 0);
+                const next = this.waypoints?.shift();
+                if (next) {
+                    this.targetPos.set(next.x, next.y);
+                    return;
+                }
                 this.resetArt();
                 this.arriveAtDestination();
                 this.showPose(this.mountTime > 0 ? 'jump' : 'sit');
@@ -1126,16 +1226,8 @@ export class CatAgent {
 
             this.walkCycle += step * 0.16;
             this.visualNode.setScale(this.facingSign, 1, 1);
-            if (this.dropTime > 0) {
-                this.dropTime = Math.max(0, this.dropTime - dt);
-                if (!this.dropTime) this.onMotionSound?.(this.node, 'cat_paws');
-                const t = 1 - this.dropTime / 0.28;
-                this.showPose('jump');
-                this.visualNode.setPosition(0, this.dropHeight * (1 - t * t) + 14 * Math.sin(Math.PI * t), 0);
-            } else {
-                this.showPose(Math.sin(this.walkCycle) >= 0 ? 'step_a' : 'step_b');
-                this.visualNode.setPosition(0, 2 * Math.abs(Math.sin(this.walkCycle)), 0);
-            }
+            this.showPose(Math.sin(this.walkCycle) >= 0 ? 'step_a' : 'step_b');
+            this.visualNode.setPosition(0, 2 * Math.abs(Math.sin(this.walkCycle)), 0);
 
             this.footstepCooldown -= dt;
             if (this.footstepCooldown <= 0) {
@@ -1205,11 +1297,12 @@ export class CatAgent {
         const text = this.shopSeat ? this.shopWish() : CAT_WISHES[Math.floor(Math.random() * CAT_WISHES.length)];
         this.activeWish = text;
 
-        const b = createUINode('CatWish', this.node);
+        const b = createUINode('CatWish', this.hints || this.node);
         this.wishNode = b;
         ensureUITransform(b, WISH_WIDTH, 86);
         // Let the existing cat handler handle the tap, including its drag and overview guards.
         b.on(Node.EventType.TOUCH_START, () => {});
+        if (this.hints) b.on(Node.EventType.TOUCH_END, this.pet, this);
         const tag = createUINode('WishTag', b);
         const tail = createUINode('Tail', tag);
         const g = tail.addComponent(Graphics);
@@ -1248,6 +1341,7 @@ export class CatAgent {
         const tx = Math.max(centerX - limit, Math.min(centerX + limit, x));
         const mount = this.activeInteractMode && this.occupiedFurnId ? INTERACTIVE_FURNITURE[this.occupiedFurnId] : null;
         let lift = (this.hat ? 133 : 110) + (mount ? Math.max(0, mount.surface - mount.dy + 36) : 0);
+        lift *= this.node.scale?.y || 1;
         if (previous?.parent) {
             const px = previous.position.x + previous.parent.position.x;
             const py = previous.position.y + previous.parent.position.y;
@@ -1280,6 +1374,7 @@ export class CatAgent {
             this.pendingFurnInteract = null;
             const alreadyTaken = this.getOtherCats().some(c => c !== this && c.occupiedFurnId === info.id);
             if (!alreadyTaken) {
+                if (this.floor) this.landing = { x: this.node.position.x, y: this.node.position.y };
                 this.occupiedFurnId = info.id;
                 this.activeInteractMode = info.spec.mode;
                 this.state = 'interact';
@@ -1296,11 +1391,7 @@ export class CatAgent {
                 const counter = info.spec.mode === 'counter';
                 const fishing = info.spec.mode === 'fish';
                 const book = info.spec.mode === 'reading' || info.id === 'furn_fireplace';
-                const side = book ? (info.x > MANOR_ZONES.find(z => z.id === this.currentZone)!.centerX ? -1 : 1)
-                    : fishing ? (info.x < MANOR_ZONES.find(z => z.id === this.currentZone)!.centerX - 140 ? 1 : -1)
-                    : counter ? CatAgent.counterSide(info.id, info.x, this.currentZone)
-                    : telescope ? CatAgent.telescopeSide(info.x)
-                    : studio && info.x > MANOR_ZONES.find(z => z.id === this.currentZone)!.centerX + 170 ? -1 : 1;
+                const side = this.mountSide(info);
                 if (studio || telescope || counter || fishing || book) this.facingSign = -side;
                 if (info.id === 'furn_ferris_tower' && this.def.id === 'cat_golden') {
                     this.facingSign = info.x > MANOR_ZONES.find(z => z.id === this.currentZone)!.centerX ? -1 : 1;
@@ -1320,10 +1411,12 @@ export class CatAgent {
                         bubble = '这首曲子真好听~';
                     }
                 }
-                const mx = info.x + side * info.spec.dx;
-                const my = info.y + info.spec.dy;
+                // Move the pose, contact shadow and foreground mask in the same local coordinates.
+                const fit = roomScale(info.id);
+                const mx = info.x + side * info.spec.dx * fit;
+                const my = info.y + info.spec.dy * fit;
                 tween(this.node)
-                    .to(0.22, { position: new Vec3(mx, my + 24, 0) }, { easing: 'quadOut' })
+                    .to(0.22, { position: new Vec3(mx, my + 24, 0), scale: new Vec3(fit, fit, 1) }, { easing: 'quadOut' })
                     .to(0.14, { position: new Vec3(mx, my, 0) }, { easing: 'quadIn' })
                     .start();
                 spawnSparkles(this.fxLayer, mx, my + 12, 7, '#FFD452');
@@ -1364,6 +1457,7 @@ export class CatAgent {
         const others = this.getOtherCats();
         const host = others.find(c => c.tryingNew);
         const sameFloorUnlocked = unlockedZones.filter(zid => {
+            if (this.floor && !this.floor.rooms.some(r => r.id === zid)) return false;
             if (host && zid === host.currentZone && zid !== this.currentZone) return false;
             const zd = MANOR_ZONES.find(z => z.id === zid);
             return zd && Math.abs(zd.centerY - curZoneDef.centerY) < 50;
@@ -1435,8 +1529,7 @@ export class CatAgent {
             this.pendingFurnInteract = null;
             tx = space.x + (space.x > zoneDef.centerX ? -160 : 160);
         }
-        this.targetPos.set(tx, ty);
-        this.state = 'walk';
+        this.beginWalk(tx, ty);
     }
 
     private clearThought(): void {
@@ -1447,10 +1540,10 @@ export class CatAgent {
     private showMiniBubble(text: string, duration: number): void {
         if (this.activeWish) return;
         this.clearThought();
-        const b = createUINode('CatThought', this.node);
+        const b = createUINode('CatThought', this.hints || this.node);
         const mount = this.activeInteractMode && this.occupiedFurnId ? INTERACTIVE_FURNITURE[this.occupiedFurnId] : null;
         const lift = mount ? Math.max(0, mount.surface - mount.dy + 36) : 0;
-        b.setPosition(0, (this.hat ? 110 : 92) + lift, 0);
+        b.setPosition(0, ((this.hat ? 110 : 92) + lift) * (this.hints ? this.node.scale?.y || 1 : 1), 0);
         const w = Math.max(96, text.length * 20 + 52);
         createSpriteNode(b, 'textures/shopHome/pill', w, 54);
         createLabel(b, text, 20, COLORS.textMuted, 0, 0, true, w - 30);

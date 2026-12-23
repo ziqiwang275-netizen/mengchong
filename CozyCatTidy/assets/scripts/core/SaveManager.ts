@@ -7,7 +7,6 @@ import {
     FURNITURE_LIST,
     GARDEN_CROPS,
     getTodayDateKey,
-    LEVELS,
     MANOR_ZONES,
     MILESTONE_CHESTS,
     PARTY_CAT_ID,
@@ -22,11 +21,23 @@ import {
 import { DailyTaskDef, MilestoneChestDef, SaveData, SevenDayRewardDef } from './Types';
 
 const SAVE_KEY = 'cozy_cat_tidy_save_v3';
+const AFFECTION_STEP = 20;
+const AFFECTION_MAX_LEVEL = 5;
+const AFFECTION_CAP = 100;
+const OFFLINE_FACTOR = 0.25;
 
-// Settlement continues from the played level. Home resumes the furthest endless level.
-function homeLevel(nextLevel: number, maxUnlockedLevel: number): number {
-    return Number.isSafeInteger(maxUnlockedLevel) && maxUnlockedLevel > LEVELS.length
-        ? maxUnlockedLevel : nextLevel;
+function validLevel(id: number): boolean {
+    return Number.isSafeInteger(id) && id > 0;
+}
+
+// Old saves may point home at a replay. Keep their unlocked range without
+// inventing clears or paying first-clear rewards for gaps in the history.
+function unlockedThrough(start: number, completed: number[]): number {
+    let frontier = validLevel(start) ? start : 1;
+    if (!completed.includes(frontier)) return frontier;
+    const cleared = new Set(completed);
+    while (cleared.has(frontier) && frontier < Number.MAX_SAFE_INTEGER) frontier++;
+    return frontier;
 }
 
 function completedFirstStage(levels: number[]): boolean {
@@ -117,10 +128,13 @@ export class SaveManager {
             const parsed = JSON.parse(raw);
             const def = this.createDefault();
             const completedLevels = Array.isArray(parsed.completedLevels) ? parsed.completedLevels : [];
+            const frontier = unlockedThrough(validLevel(parsed.maxUnlockedLevel)
+                ? parsed.maxUnlockedLevel : parsed.currentLevel, completedLevels);
             return {
                 ...def,
                 ...parsed,
-                currentLevel: homeLevel(parsed.currentLevel ?? def.currentLevel, parsed.maxUnlockedLevel),
+                currentLevel: frontier,
+                maxUnlockedLevel: frontier,
                 completedLevels,
                 firstPartySeen: parsed.firstPartySeen ?? completedFirstStage(completedLevels),
                 // Existing profiles predate this tutorial. Never interrupt a returning player.
@@ -309,6 +323,10 @@ export class SaveManager {
         return Math.min(3, this.data.winStreak);
     }
 
+    public canPlayLevel(id: number): boolean {
+        return validLevel(id) && (id <= this.data.maxUnlockedLevel || this.data.completedLevels.includes(id));
+    }
+
     public completeLevel(levelId: number, rewardFish: number) {
         // Balanced win streak bonus: +10% per tier (up to +30%) + Manor Zone Prosperity bonus (+20% per extra zone, up to +220%!)
         const streakBonus = Math.round(rewardFish * this.getWinStreakTier() * 0.1);
@@ -334,10 +352,10 @@ export class SaveManager {
         const firstParty = firstClear && levelId >= 1 && levelId <= PARTY_LEVEL
             && !this.data.firstPartySeen && completedFirstStage(this.data.completedLevels);
         if (firstParty) this.data.firstPartySeen = true;
-        if (levelId >= this.data.maxUnlockedLevel) {
-            this.data.maxUnlockedLevel = levelId + 1;
+        if (firstClear && levelId >= this.data.maxUnlockedLevel) {
+            this.data.maxUnlockedLevel = unlockedThrough(Math.min(levelId + 1, Number.MAX_SAFE_INTEGER), this.data.completedLevels);
         }
-        this.data.currentLevel = homeLevel(levelId + 1, this.data.maxUnlockedLevel);
+        this.data.currentLevel = this.data.maxUnlockedLevel;
 
         // Every completed level advances all planted Magic Garden crops by +1!
         let gardenMatured = 0;
@@ -539,13 +557,29 @@ export class SaveManager {
     // ==================== v4 CAT AFFECTION & WISHES ====================
     public getCatAffectionLevel(catId: string): number {
         const xp = this.data.catAffection[catId] || 0;
-        return Math.min(5, 1 + Math.floor(xp / 20));
+        return Math.min(AFFECTION_MAX_LEVEL, 1 + Math.floor(xp / AFFECTION_STEP));
+    }
+
+    private catRate(cat: typeof CATS[number], level: number): number {
+        const hatBoost = this.data.catEquippedHat[cat.id] ? 1.2 : 1.0;
+        return cat.fishPerMin * hatBoost * (1 + (level - 1) * 0.15);
+    }
+
+    public catGrowth(cat: typeof CATS[number]) {
+        const xp = this.data.catAffection[cat.id] || 0;
+        const level = this.getCatAffectionLevel(cat.id);
+        const maxLevel = level === AFFECTION_MAX_LEVEL;
+        const remaining = maxLevel ? 0 : level * AFFECTION_STEP - xp;
+        // Per-cat estimate only. Settlement rounds down after pooling all cats.
+        const rate = Math.round((this.catRate(cat, level) * OFFLINE_FACTOR + Number.EPSILON) * 100) / 100;
+        return { level, remaining, rate, maxLevel, full: xp >= AFFECTION_CAP,
+            fraction: maxLevel ? 1 : 1 - remaining / AFFECTION_STEP };
     }
 
     public addCatAffection(catId: string, delta: number): { level: number; leveledUp: boolean } {
         const prevLv = this.getCatAffectionLevel(catId);
         const cur = this.data.catAffection[catId] || 0;
-        this.data.catAffection[catId] = Math.min(100, cur + delta);
+        this.data.catAffection[catId] = Math.min(AFFECTION_CAP, cur + delta);
         const nextLv = this.getCatAffectionLevel(catId);
         this.save();
         return { level: nextLv, leveledUp: nextLv > prevLv };
@@ -692,12 +726,10 @@ export class SaveManager {
         for (const catId of this.data.unlockedCats) {
             const c = CATS.find(x => x.id === catId);
             if (!c) continue;
-            const hatBoost = this.data.catEquippedHat[catId] ? 1.2 : 1.0;
-            const affBoost = 1 + (this.getCatAffectionLevel(catId) - 1) * 0.15;
-            rate += c.fishPerMin * hatBoost * affBoost;
+            rate += this.catRate(c, this.getCatAffectionLevel(catId));
         }
         const cap = this.getOfflineFishCap();
-        const earned = Math.min(cap, Math.floor(elapsedMin * rate * 0.25));
+        const earned = Math.min(cap, Math.floor(elapsedMin * rate * OFFLINE_FACTOR));
         if (earned > 0) {
             this.addFish(earned);
         }

@@ -19,6 +19,18 @@ import {
     ZoneStoryDef,
 } from './Types';
 
+export const MODE_LABELS = {
+    shelf: { full: '货架分拣', icon: 'a5/goods_jam_jar' },
+    packing: { full: '空间装箱', icon: 'asmr/cardboard_box' },
+    order_rush: { full: '甜品出餐', icon: 'a5/goods_pudding' },
+    asmr_spa: { full: '猫咪洗护', icon: 'asmr/tool_shower' },
+    asmr_clean: { full: '深度清洁', icon: 'asmr/tool_brush' },
+    asmr_unbox: { full: '拆箱组装', icon: 'asmr/build_hammer' },
+    asmr_onsen: { full: '樱花温泉', icon: 'furniture/furn_wooden_tub_s0' },
+    asmr_garden: { full: '花房种植', icon: 'a5/starflower' },
+    asmr_cake: { full: '手作蛋糕', icon: 'a5/goods_matcha_cake' },
+};
+
 // v7.0: 4 columns x 3 rows = 12 seamless themed manor rooms (720 x 920 each)
 export const MANOR_WIDTH = 2880;
 export const MANOR_HEIGHT = 2760;
@@ -290,6 +302,36 @@ export const FURNITURE_LIST: FurnitureDef[] = [
     { id: 'furn_crystal_pool', name: '星辉水晶许愿池', zone: 'observatory', width: 250, height: 166, cost: 2620, defaultX: 1215, defaultY: 645, scale: 0.94, draggable: true, styles: make3Styles('furn_crystal_pool') },
 ];
 
+// Painted contact coordinates stay in the original local space. Each entry
+// supplies a uniform art multiplier and the recommended room-relative centre.
+// The shop has its own responsive slots in FurnishedShop.
+const ROOM_LAYOUT: Record<string, [number, number, number]> = {
+    furn_bakery_case: [1.12, 8, -54], furn_oven: [1.1, -220, -49], furn_bakery_sign: [1.06, 0, 255], furn_tea_table: [1.02, 42, -253], furn_cake_stand: [0.74, 222, -92],
+    furn_coffee_bar: [1.21, -38, -68], furn_cafe_rug: [1.17, -8, -286], furn_vinyl: [0.81, -231, -259], furn_sofa: [1.06, 113, -264], furn_bookwall: [1.18, 222, -47],
+    furn_fairy_lantern: [0.92, 0, 215], furn_swing: [1.13, -177, -108], furn_fountain: [0.91, -53, -294], furn_greenhouse: [0.91, 210, -82], furn_tent: [1.1, 190, -281],
+    furn_onsen_pool: [1.23, -48, -69], furn_sakura_lantern: [0.92, 0, 215], furn_wooden_tub: [1.01, -205, -266], furn_tatami: [1.07, 94, -271], furn_bonsai: [0.84, 223, -96],
+    furn_ferris_tower: [1.24, -218, -24], furn_splash_pool: [1.09, -16, -257], furn_rainbow_slide: [1.13, 8, -57], furn_carousel_bed: [0.98, 218, -112],
+    furn_flower_counter: [1.16, 35, -56], furn_rose_arch: [1.13, -213, -33], furn_flower_cart: [0.92, 193, -218], furn_wreath_lamp: [0.93, 0, 260], furn_birdbath: [0.98, -144, -245],
+    furn_arch_bookcase: [1.25, -220, -37], furn_fireplace: [1.13, -4, -66], furn_reading_desk: [1.12, -25, -267], furn_globe_stand: [0.8, 228, -100], furn_stained_lamp: [0.96, 0, 220],
+    furn_grand_piano: [1.25, 30, -62], furn_cello_stand: [1.04, -223, -85], furn_velvet_chair: [1.04, -96, -274], furn_music_lamp: [0.95, 0, 225], furn_phonograph: [0.8, 219, -244],
+    furn_art_easel: [1.19, -15, -66], furn_paint_cart: [0.94, -197, -253], furn_cat_statue: [0.83, -226, -94], furn_gallery_rack: [0.96, 212, -115], furn_skylight_lamp: [1.05, 0, 235],
+    furn_cinema_screen: [1.45, 0, 98], furn_popcorn_cart: [0.95, -222, -124], furn_star_rug: [1.19, 20, -282], furn_cinema_sofa: [1.08, 68, -166], furn_film_lamp: [0.86, 254, 225],
+    furn_telescope: [1.24, -171, -56], furn_orrery_lamp: [0.94, 0, 225], furn_star_table: [0.92, 189, -104], furn_cloud_bed: [1.04, -147, -283], furn_crystal_pool: [0.93, 151, -273],
+};
+
+export function roomScale(id: string): number {
+    return ROOM_LAYOUT[id]?.[0] ?? 1;
+}
+
+for (const piece of FURNITURE_LIST) {
+    const layout = ROOM_LAYOUT[piece.id];
+    if (!layout) continue;
+    const zone = MANOR_ZONES.find(z => z.id === piece.zone)!;
+    piece.scale *= layout[0];
+    piece.defaultX = zone.centerX + layout[1];
+    piece.defaultY = zone.centerY + layout[2];
+}
+
 // ==================== NON-FURNITURE EXPANSION CONTENT ====================
 export const CAT_HATS: CatHatDef[] = [
     { id: 'hat_beret', name: '甜心贝雷帽', texture: 'textures/wardrobe/hat_beret', cost: 140, bonusDesc: '佩戴猫咪离线产鱼干 +20%', offsetY: 46 },
@@ -538,6 +580,20 @@ export function stageArt(level: LevelDef): StageArt | undefined {
 const SMALL_GOODS: Record<string, ItemDef> = {};
 for (const item of ITEMS) {
     SMALL_GOODS[item.id] = { ...item, texture: 'textures/a5/goods_' + item.id };
+}
+
+// Endless and daily shelves rotate chapter scenery, but keep the regular
+// product names and materials (no fixed-stage towel or bathball substitutions).
+export function rotatingShelfArt(theme: ChapterThemeDef) {
+    const room = theme.id === 'bakery' ? STAGE_ART[16]
+        : theme.id === 'cafe' ? STAGE_ART[17] : theme.id === 'onsen' ? STAGE_ART[22] : undefined;
+    return {
+        backdrop: room?.backdrop ?? 'textures/a2/store',
+        cubby: room?.shelf?.cubby ?? 'textures/a2/cubby',
+        frame: room?.shelf?.frame ?? theme.cabinetHex,
+        inset: room?.shelf?.inset ?? theme.cabinetInnerHex,
+        goods: SMALL_GOODS,
+    };
 }
 
 // One set of silhouettes for shelf orders, cold storage and the tea counter.

@@ -135,6 +135,17 @@ function kitchen() {
     });
 }
 {
+    const g = kitchen();
+    g.timerLabel = { string: '0:01' };
+    g.timeLeft = 0.02;
+    g.cbs.onLose = () => assert.equal(g.timerLabel.string, '0:00');
+    g.update(0.04);
+    assert(g.finished);
+    g.updateFeverBar = noop;
+    g.revive();
+    assert.equal(g.timerLabel.string, '0:35');
+}
+{
     const targets = [13, 15, 14, 15, 14, 12, 14, 15];
     const menus = [
         ['milk', 'pudding', 'pink_can'], ['milk', 'tuna_can', 'pink_can'],
@@ -203,6 +214,33 @@ function kitchen() {
         assert.deepEqual([pairs, triples], [6, 84]);
     }
     console.log('PASS five rush menus: assets, first guide and +5 hidden bonuses on 6/36 pairs and 84/216 triples');
+}
+{
+    const g = kitchen();
+    g.ingredientHints = new Map(['milk','pudding','tuna_can','jam_jar'].map(id => [id, {}]));
+    g.trayMessage = {};
+    g.tipTime = 0;
+    const marked = () => {
+        g.refreshOrderMatches();
+        return [...g.ingredientHints].filter(([, node]) => node.active).map(([id]) => id);
+    };
+    assert.deepEqual(marked(), []);
+    g.onPickIngredient('milk');
+    assert.deepEqual(marked(), ['milk','pudding','tuna_can']);
+    g.onPickIngredient('jam_jar');
+    assert.deepEqual(marked(), ['milk','pudding','tuna_can']);
+    assert.deepEqual(g.trayItems, ['milk']);
+    g.customers[2].cat = null;
+    assert.deepEqual(marked(), ['milk']);
+    g.customers = [customer(['milk','pudding','pudding'], 10)];
+    g.tipTime = 0;
+    assert.deepEqual(marked(), ['pudding']);
+    assert.match(g.trayMessage.string, /×2/);
+    g.onPickIngredient('pudding');
+    assert.deepEqual(marked(), ['pudding']);
+    g.onPickIngredient('pudding');
+    assert.deepEqual(marked(), []);
+    console.log('PASS rush cues: partial tray, alternatives, mismatch, departure, duplicate and delivery');
 }
 {
     const g = kitchen();
@@ -462,6 +500,7 @@ for (let id = 1; id <= 96; id++) {
     g.lastSfxTime = 0;
     const expected = g.targets.reduce((n, t) => n + g.countTargetStages(t), 0);
     g.totalWorkUnits = expected;
+    g.toolCounts = new Map(g.tools.map(t => [t.id, { node: { parent: {} } }]));
     g.stageTitleLabel = {};
     g.toolDescLabel = {};
     for (const tool of g.tools) {
@@ -472,6 +511,11 @@ for (let id = 1; id <= 96; id++) {
             const available = g.targets.filter(s => !s.done && !g.isTargetBlocked(s));
             for (const s of available) s.focus = {};
             AsmrBonusGame.prototype.updateProgressUI.call(g);
+            for (const [id, label] of g.toolCounts) {
+                const count = available.filter(s => s.requiredTool === id).length;
+                assert.equal(label.node.parent.active, id !== tool.id && count > 0);
+                assert.equal(label.string, String(count));
+            }
             assert(g.stageTitleLabel.string && g.toolDescLabel.string.includes(tool.name));
             for (const s of available) assert.equal(s.focus.active, s.requiredTool === tool.id);
             if (t.kind === 'tape') assert(g.stageTitleLabel.string.includes(String(t.orderBadge)));
@@ -491,6 +535,7 @@ for (let id = 1; id <= 96; id++) {
         }
     } else assert(heard.length && heard.every(x => x.startsWith('sfx_')));
     AsmrBonusGame.prototype.updateProgressUI.call(g);
+    for (const label of g.toolCounts.values()) assert(!label.node.parent.active);
     assert.match(g.stageTitleLabel.string, /完成/);
     assert.equal(g.toolDescLabel.string, '');
     console.log('PASS interaction', id, expected);

@@ -26,6 +26,7 @@ const initial = {
 const cases = [
     [1, '货架分拣'], [6, '甜品出餐'], [4, '空间装箱'], [7, '猫咪洗护'], [11, '深度清洁'],
     [3, '拆箱组装'], [21, '樱花温泉'], [25, '花房种植'], [15, '手作蛋糕'], [14, '营业祝福'],
+    [61, '无限货架'],
 ];
 
 // Inject only into the served iframe, before Creator initializes sys.localStorage.
@@ -36,8 +37,13 @@ function seed(initial) {
     const key = 'cozy_cat_tidy_save_v3';
     Object.defineProperty(window, 'localStorage', { value: sessionStorage });
     const state = JSON.parse(sessionStorage.getItem(key)) || initial;
+    const level = Number(options.get('level')) || 1;
+    if (state === initial || sessionStorage.getItem('reviewLevel') !== String(level)) {
+        state.currentLevel = state.maxUnlockedLevel = level;
+        state.completedLevels = initial.completedLevels.filter(id => id < level);
+        sessionStorage.setItem('reviewLevel', String(level));
+    }
     Object.assign(state, {
-        currentLevel: Number(options.get('level')) || 1, maxUnlockedLevel: 60,
         asmrPureMode: audio === 1, bgmEnabled: audio === 0 || audio === 3,
         sfxEnabled: audio < 3, lastOnlineTimestamp: Date.now(),
     });

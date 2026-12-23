@@ -84,10 +84,20 @@ export class BistroRushGame {
 
     private customers: CustomerSlot[] = [];
     private trayItems: string[] = [];
+    private readonly ingredientHints = new Map<string, Node>();
     private trayVisualNode: Node | null = null;
     private guideHandNode: Node | null = null;
 
     private servedCount = 0;
+
+    public get hasProgress(): boolean {
+        return this.servedCount > 0 || this.trayItems.length > 0;
+    }
+
+    public resumeAfterExitPrompt(elapsedMs: number): void {
+        if (this.lastServeTime) this.lastServeTime += elapsedMs;
+        if (this.instantReadyAt) this.instantReadyAt += elapsedMs;
+    }
     private combo = 0;
     private lastServeTime = 0;
     private tipBonusFish = 0;
@@ -173,6 +183,7 @@ export class BistroRushGame {
     public revive(): void {
         this.finished = false;
         this.timeLeft = Math.max(this.timeLeft, 0) + 35;
+        this.refreshClock();
         this.feverTimeLeft = 8.0;
         for (const c of this.customers) {
             if (c.cat) {
@@ -194,15 +205,13 @@ export class BistroRushGame {
         }
 
         // Global level timer
-        this.timeLeft -= dt;
-        if (this.timeLeft <= 0) {
-            this.timeLeft = 0;
+        this.timeLeft = Math.max(0, this.timeLeft - dt);
+        this.refreshClock();
+        if (this.timeLeft === 0) {
             this.finished = true;
             this.cbs.onLose(`还差 ${this.cfg.targetOrders - this.servedCount} 单就能打烊啦！`);
             return;
         }
-        this.refreshClock();
-
         // Fever countdown
         if (this.feverTimeLeft > 0) {
             this.feverTimeLeft -= dt;
@@ -369,6 +378,16 @@ export class BistroRushGame {
             const btn = createUINode('IngBtn_' + id, station);
             btn.setPosition(x, y, 0);
             touchTarget(btn, 196, 168);
+            // Reuse one marker per ingredient; the original button remains the only touch target.
+            const hint = createUINode('Needed', btn);
+            hint.setPosition(0, ITEM_Y, 0);
+            drawRoundedPanel(hint, 154, 106, 30, new Color(230, 251, 221, 216), COLORS.leafInk, 4, false);
+            const plus = createUINode('Plus', hint);
+            plus.setPosition(67, 38, 0);
+            drawRoundedPanel(plus, 38, 38, 19, COLORS.leafInk, COLORS.cream, 2, false);
+            createLabel(plus, '+', 31, COLORS.white, 0, 2, true);
+            hint.active = false;
+            this.ingredientHints.set(id, hint);
             const shade = createUINode('Shadow', btn).addComponent(Graphics);
             shade.fillColor = COLORS.shadow;
             shade.ellipse(0, -31, 50, 7);
@@ -572,7 +591,20 @@ export class BistroRushGame {
         this.refreshOrderMatches();
     }
 
+    private neededIngredients(): Set<string> {
+        const needed = new Set<string>();
+        if (!this.trayItems.length || this.servedCount >= this.cfg.targetOrders) return needed;
+        for (const c of this.customers) {
+            if (!c.cat) continue;
+            const remaining = this.remainingIndices(c.recipe, this.trayItems);
+            if (remaining) for (const i of remaining) needed.add(c.recipe[i]);
+        }
+        return needed;
+    }
+
     private refreshOrderMatches(): void {
+        const needed = this.neededIngredients();
+        this.ingredientHints.forEach((hint, id) => { hint.active = needed.has(id); });
         // Only fully compatible orders get ticks. Two identical items consume two entries.
         for (const c of this.customers) {
             if (!c.cat || !c.bubble) continue;
@@ -615,8 +647,9 @@ export class BistroRushGame {
             const order = options[0];
             const needed = this.remainingIndices(order.recipe, this.trayItems)!;
             const names = needed.map(i => displayGoods(this.level, order.recipe[i]).name);
-            this.trayMessage.string = '还差 ' + names.join('、');
-        } else this.trayMessage.string = `可配 ${options.length} 单 · 看绿框补齐食材`;
+            const items = names.length === 2 && names[0] === names[1] ? names[0] + ' ×2' : names.join('、');
+            this.trayMessage.string = `${order.cat!.name}还差 ${items}`;
+        } else this.trayMessage.string = `可配 ${options.length} 单 · 点带加号的食材`;
     }
 
     private trayTip(text: string): void {
@@ -666,7 +699,7 @@ export class BistroRushGame {
                     .to(0.05, { position: new Vec3(TRAY_X, 0, 0) }).start();
             }
             this.trayTip(!this.customers.some(c => c.cat) ? '下一位客人马上到'
-                : this.trayItems.length ? '不匹配，盘中食材已保留' : '订单里没有这份食材');
+                : this.trayItems.length ? '已保留盘中食材，试试加号' : '订单里没有这份食材');
             return;
         }
         this.dismissGuide();

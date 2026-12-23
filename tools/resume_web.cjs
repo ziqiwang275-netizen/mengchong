@@ -14,6 +14,7 @@ const ts = process.env.TYPESCRIPT_PATH || path.resolve(path.dirname(creator),
 const tsc = path.join(ts, 'bin/tsc');
 const python = process.env.PYTHON || (mac ? 'python3' : 'python');
 process.env.TYPESCRIPT_PATH = ts;
+process.env.PYTHONUTF8 ??= '1';
 
 function check(command, ...args) {
     const result = spawnSync(command, args, { cwd: root, stdio: 'inherit' });
@@ -21,10 +22,11 @@ function check(command, ...args) {
     if (result.status !== 0) throw Error(`检查失败 ${command} ${args.join(' ')}`);
 }
 
+if (Number(process.versions.node.split('.')[0]) < 18) throw Error('请使用 Node.js 18 或更新版本');
 if (!fs.existsSync(creator)) throw Error('请将 COCOS_CREATOR 指向 Cocos Creator 3.8.8 的可执行文件');
 if (!fs.existsSync(tsc)) throw Error('请将 TYPESCRIPT_PATH 指向 Creator 自带的 typescript 目录');
-console.log('Creator', creator, 'Node', process.version);
-check(python, '--version');
+console.log('Cozy Cat Tidy v' + require('../CozyCatTidy/package.json').version, 'Creator', creator, 'Node', process.version);
+check(python, '-c', 'import sys; print(sys.version); sys.exit(0 if sys.version_info[0] == 3 else "Python 3 required")');
 for (const file of fs.readdirSync(__dirname).filter(f => /^regression.*\.cjs$/.test(f)).sort()) {
     console.log(file);
     check(process.execPath, path.join(__dirname, file));

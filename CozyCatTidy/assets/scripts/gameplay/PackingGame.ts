@@ -25,10 +25,12 @@ import {
     createUINode,
     createLevelHeading, createCatNote, drawToolTray, bindButtonPress, touchTarget,
     drawRoundedPanel,
+    drawResultFrame,
     ensureUITransform,
     spawnFloatText,
     spawnSparkles,
 } from '../ui/UIHelper';
+import { guideAction } from '../ui/ActionGuide';
 import { GameplayCallbacks } from './ShelfSortGame';
 
 const DRAG_LIFT_PX = 21;
@@ -47,6 +49,7 @@ interface PieceState {
     trayY: number;
     slotWidth: number;
     node: Node;
+    packedMark: Node;
 }
 
 export class PackingGame {
@@ -61,6 +64,8 @@ export class PackingGame {
     private pieceLayer: Node;
     private fxLayer: Node;
     private hudLayer: Node;
+    private tools: Node;
+    private trayLining: Node;
 
     private cellSize = 88;
     private gridOriginX = 0;
@@ -84,13 +89,26 @@ export class PackingGame {
     private timerLabel: Label | null = null;
     private progressLabel: Label | null = null;
     private packingTip: Label | null = null;
+    private tipRemaining = 0;
+
+    private showPackingTip(message?: string, seconds = 0): void {
+        this.tipRemaining = seconds;
+        if (this.packingTip) this.packingTip.string = message || (this.boxArt
+            ? '避开隔柱，填满保温格 · 轻点旋转 90°'
+            : '拖入木箱填满每格 · 轻点旋转 90°');
+    }
     private guideHandNode: Node | null = null;
     private placedHistory: PieceState[] = [];
+    private changedBoard = false;
+
+    public get hasProgress(): boolean {
+        return this.changedBoard || this.hintBusy || this.inSealCeremony;
+    }
     private hintBusy = false;
     private hintTitle: Label;
     private hintCost: Label;
 
-    constructor(parent: Node, level: LevelDef, cbs: GameplayCallbacks) {
+    constructor(private readonly parent: Node, level: LevelDef, cbs: GameplayCallbacks) {
         this.level = level;
         const backdrop = openingBackdrop(level);
         this.illustrated = !!backdrop;
@@ -149,7 +167,11 @@ export class PackingGame {
 
     private updateProgressLabel(): void {
         if (!this.progressLabel) return;
-        const done = this.pieces.filter(p => p.placed).length;
+        let done = 0;
+        for (const piece of this.pieces) {
+            piece.packedMark.active = piece.placed;
+            if (piece.placed) done++;
+        }
         this.progressLabel.string = `已装箱 ${done} / ${this.pieces.length} 件`;
     }
 
@@ -164,21 +186,22 @@ export class PackingGame {
     public revive(): void {
         this.finished = false;
         this.timeLeft = Math.max(this.timeLeft, 0) + 45;
+        this.refreshClock();
         spawnSparkles(this.fxLayer, 0, this.BOX_CENTER_Y, 20, '#FFD452');
         spawnFloatText(this.fxLayer, '保住连胜 · 加时 45 秒', 0, 320, new Color(218, 92, 46, 255), 23);
     }
 
     public update(dt: number): void {
         if (this.finished || this.inSealCeremony || this.hintBusy) return;
+        if (this.tipRemaining > 0 && (this.tipRemaining -= dt) <= 0) this.showPackingTip();
         if (this.cfg.timeLimit > 0) {
-            this.timeLeft -= dt;
-            if (this.timeLeft <= 0) {
-                this.timeLeft = 0;
+            this.timeLeft = Math.max(0, this.timeLeft - dt);
+            this.refreshClock();
+            if (this.timeLeft === 0) {
                 this.cancelGesture();
                 this.finished = true;
                 this.cbs.onLose('快递车要出发啦！');
             }
-            this.refreshClock();
         }
     }
 
@@ -201,11 +224,10 @@ export class PackingGame {
         const { note } = createCatNote(this.hudLayer, 'PackingNote', true);
         note.setPosition(0, -458, 0);
         pin(note, -0.42);
-        this.packingTip = createLabel(note, this.boxArt
-            ? '避开隔柱，填满保温格 · 轻点旋转 90°'
-            : '拖入木箱填满每格 · 轻点旋转 90°', 26, COLORS.textDark, 60, 0, true, 494);
+        this.packingTip = createLabel(note, '', 26, COLORS.textDark, 60, 0, true, 494);
+        this.showPackingTip();
 
-        const bar = createUINode('BottomBar', this.hudLayer);
+        const bar = this.tools = createUINode('BottomBar', this.hudLayer);
         bar.setPosition(0, -569, 0);
         pin(bar, -0.85);
         drawToolTray(bar, 132);
@@ -334,7 +356,8 @@ export class PackingGame {
         drawToolTray(tray, 328);
 
         // Keep the chapter decorations on the seam, clear of all four columns.
-        const seam = createUINode('TrayLining', tray).addComponent(Graphics);
+        this.trayLining = createUINode('TrayLining', tray);
+        const seam = this.trayLining.addComponent(Graphics);
         seam.strokeColor = new Color(171, 99, 53, 116);
         seam.lineWidth = 2;
         for (let x = -264; x < 264; x += 24) {
@@ -354,7 +377,7 @@ export class PackingGame {
                 : !this.boxArt ? ['a2/bow', 'a2/bow'] : [];
             trim.forEach((texture, i) => {
                 const side = i === 0 ? -1 : 1;
-                const deco = createSpriteNode(tray, 'textures/' + texture, 34, 34, 302 * side, 0);
+                const deco = createSpriteNode(this.trayLining, 'textures/' + texture, 34, 34, 302 * side, 0);
                 if (art?.flowerShop) deco.angle = -side * 25;
             });
         }
@@ -371,6 +394,21 @@ export class PackingGame {
 
             const pNode = createUINode(`Piece_${pDef.id}`, this.pieceLayer);
             pNode.setPosition(tx, ty, 0);
+            // Preserve the other pieces' tap positions as the tray empties.
+            const packedMark = createUINode('Packed_' + pDef.id, tray);
+            packedMark.setPosition(tx, ty - TRAY_Y, 0);
+            packedMark.active = false;
+            const stamp = packedMark.addComponent(Graphics);
+            stamp.strokeColor = new Color(145, 84, 43, 102);
+            stamp.lineWidth = 2;
+            stamp.circle(0, 0, 32);
+            stamp.stroke();
+            stamp.strokeColor = new Color(122, 74, 34, 142);
+            stamp.lineWidth = 5;
+            stamp.moveTo(-14, 0);
+            stamp.lineTo(-4, -10);
+            stamp.lineTo(14, 11);
+            stamp.stroke();
 
             const state: PieceState = {
                 def: pDef,
@@ -382,6 +420,7 @@ export class PackingGame {
                 trayY: ty,
                 slotWidth: spacingX,
                 node: pNode,
+                packedMark,
             };
             this.pieces.push(state);
             this.renderPieceVisual(state, this.getTrayScale(state));
@@ -409,70 +448,69 @@ export class PackingGame {
         const g = gNode.addComponent(Graphics);
         const fillCol = new Color();
         Color.fromHEX(fillCol, piece.def.colorHex);
-        const edge = new Color(fillCol.r * 0.36 + 56, fillCol.g * 0.36 + 29, fillCol.b * 0.36 + 18);
-        const thread = new Color(255, 251, 222, 240);
-        fillCol.r = fillCol.r * 0.88 + 30;
-        fillCol.g = fillCol.g * 0.88 + 25;
-        fillCol.b = fillCol.b * 0.88 + 19;
-
-        let sumX = 0;
-        let sumY = 0;
-        let cellCount = 0;
-        const occupied: [number, number][] = [];
-
+        const edge = new Color(fillCol.r * 0.52 + 43, fillCol.g * 0.48 + 25, fillCol.b * 0.45 + 21);
+        const face = new Color(fillCol.r * 0.73 + 68, fillCol.g * 0.73 + 65, fillCol.b * 0.73 + 58);
+        // Unite the occupied cells before drawing the seams. A rectangle spans
+        // each shared edge, including the junction in a solid two-by-two block.
+        const blocks: number[][] = [];
+        const cells: number[][] = [];
+        let sumX = 0, sumY = 0;
         for (let r = 0; r < rows; r++) {
             for (let c = 0; c < cols; c++) {
-                if (piece.shape[r][c] !== 1) continue;
+                if (!piece.shape[r][c]) continue;
                 const x = -totalW / 2 + c * cs;
                 const y = totalH / 2 - (r + 1) * cs;
+                cells.push([x, y, r, c]);
                 sumX += x + cs / 2;
                 sumY += y + cs / 2;
-                cellCount++;
-                if (this.illustrated) occupied.push([x + cs / 2, y + cs / 2]);
-
-                // Join adjacent cells into one padded parcel. Only its outside edges
-                // get thread, so a turn never changes which cells look connected.
-                const left = piece.shape[r][c - 1], right = piece.shape[r][c + 1];
-                const above = piece.shape[r - 1]?.[c], below = piece.shape[r + 1]?.[c];
-                const x0 = x + (left ? 0 : 4), x1 = x + cs - (right ? 0 : 4);
-                const y0 = y + (below ? 0 : 4), y1 = y + cs - (above ? 0 : 4);
-                const radius = cs * 0.15;
-                g.fillColor = COLORS.shadow;
-                g.roundRect(x0, y0 - 4, x1 - x0, y1 - y0, radius);
-                g.fill();
-                g.fillColor = fillCol;
-                g.roundRect(x0, y0, x1 - x0, y1 - y0, radius);
-                g.fill();
-                g.strokeColor = edge;
-                g.lineWidth = 3.6;
-                g.roundRect(x0, y0, x1 - x0, y1 - y0, radius);
-                g.stroke();
-
-                g.strokeColor = thread;
-                g.lineWidth = 3;
-                for (let i = 0; i < 4; ++i) {
-                    const a = cs * (0.19 + 0.17 * i), b = a + cs * 0.11;
-                    if (!above) { g.moveTo(x + a, y1 - 8); g.lineTo(x + b, y1 - 8); }
-                    if (!below) { g.moveTo(x + a, y0 + 8); g.lineTo(x + b, y0 + 8); }
-                    if (!left) { g.moveTo(x0 + 8, y + a); g.lineTo(x0 + 8, y + b); }
-                    if (!right) { g.moveTo(x1 - 8, y + a); g.lineTo(x1 - 8, y + b); }
-                }
-                g.stroke();
+                const right = piece.shape[r][c + 1], above = piece.shape[r - 1]?.[c];
+                blocks.push([x, y, cs, cs]);
+                if (right) blocks.push([x, y, cs * 2, cs]);
+                if (above) blocks.push([x, y, cs, cs * 2]);
+                if (right && above && piece.shape[r - 1][c + 1]) blocks.push([x, y, cs * 2, cs * 2]);
             }
         }
-
-        // Item icon centered on piece centroid
-        const item = displayGoods(this.level, piece.def.itemId);
-        if (item && cellCount > 0) {
-            const cx = sumX / cellCount, cy = sumY / cellCount;
-            if (this.illustrated) {
-                // Keep the icon inside a real cell even for concave pieces.
-                const distance = ([x, y]: [number, number]) => (x - cx) ** 2 + (y - cy) ** 2;
-                const [x, y] = occupied.reduce((a, b) => distance(a) <= distance(b) ? a : b);
-                createSpriteNode(piece.node, item.texture, cs * 0.85, cs * 0.85, x, y);
-            } else {
-                createSpriteNode(piece.node, item.texture, cs * 0.78, cs * 0.78, cx, cy);
+        const quilt = (color: Color, inset: number, lift: number) => {
+            g.fillColor = color;
+            for (const [x, y, w, h] of blocks) {
+                g.roundRect(x + inset, y + inset + lift, w - inset * 2, h - inset * 2, cs * 0.19 - inset / 2);
+                g.fill();
             }
+        };
+        quilt(edge, 2, -2);
+        quilt(fillCol, 5, -2);
+        quilt(face, 5, 2);
+        g.lineWidth = 2;
+        g.strokeColor = new Color(edge.r, edge.g, edge.b, 86);
+        for (const [x, y, r, c] of cells) {
+            if (piece.shape[r][c + 1]) { g.moveTo(x + cs, y + 9); g.lineTo(x + cs, y + cs - 9); }
+            if (piece.shape[r - 1]?.[c]) { g.moveTo(x + 9, y + cs); g.lineTo(x + cs - 9, y + cs); }
+        }
+        if (cells.length > 1) g.stroke();
+        g.strokeColor = new Color(255, 253, 234, 240);
+        g.lineWidth = 3;
+        for (const [x, y, r, c] of cells) {
+            for (let i = 0; i < 4; ++i) {
+                const a = cs * (0.19 + 0.17 * i), b = a + cs * 0.11;
+                if (!piece.shape[r - 1]?.[c]) { g.moveTo(x + a, y + cs - 11); g.lineTo(x + b, y + cs - 11); }
+                if (!piece.shape[r + 1]?.[c]) { g.moveTo(x + a, y + 14); g.lineTo(x + b, y + 14); }
+                if (!piece.shape[r][c - 1]) { g.moveTo(x + 12, y + a); g.lineTo(x + 12, y + b); }
+                if (!piece.shape[r][c + 1]) { g.moveTo(x + cs - 12, y + a); g.lineTo(x + cs - 12, y + b); }
+            }
+        }
+        g.stroke();
+
+        const item = displayGoods(this.level, piece.def.itemId);
+        if (item && cells.length) {
+            const cx = sumX / cells.length, cy = sumY / cells.length;
+            // Centre the motif on solid parcels. On an L or T, stay inside
+            // the fabric instead of covering a neighbouring empty slot.
+            const solid = cells.length === rows * cols;
+            const distance = ([x, y]: number[]) => (x + cs / 2 - cx) ** 2 + (y + cs / 2 - cy) ** 2;
+            const [x, y] = cells.reduce((a, b) => distance(a) <= distance(b) ? a : b);
+            const size = cs * (solid && Math.min(rows, cols) > 1 ? 1.32 : 0.82);
+            createSpriteNode(piece.node, item.texture, size, size,
+                solid ? cx : x + cs / 2, (solid ? cy : y + cs / 2) + 2);
         }
 
         piece.node.setScale(scaleFactor, scaleFactor, 1);
@@ -546,6 +584,7 @@ export class PackingGame {
 
         this.hintGfx.clear();
         this.dragging = hit;
+        this.showPackingTip(hit.placed ? '拖动换位置 · 轻点旋转并取出' : '拖进箱内 · 轻点旋转 90°');
         this.touchId = e.getID();
         this.touchStartPt.set(pt);
         this.didDragMove = false;
@@ -578,6 +617,7 @@ export class PackingGame {
         this.dragging = null;
         this.touchId = null;
         this.previewGfx.clear();
+        this.showPackingTip();
         this.restorePiece(piece);
     }
 
@@ -601,6 +641,7 @@ export class PackingGame {
         this.previewGfx.clear();
 
         if (!this.didDragMove && Vec2.distance(pt, this.touchStartPt) < gestureDistance(7)) {
+            this.showPackingTip(piece.placed ? '已旋转，物品放回托盘啦' : '已旋转 90° · 拖进箱内试试', 1.4);
             if (piece.placed) {
                 piece.placed = false;
                 piece.gridCol = piece.gridRow = -1;
@@ -608,6 +649,7 @@ export class PackingGame {
             }
             // Short tap -> Rotate 90 degrees & neatly return to tray
             piece.shape = this.rotateMatrix(piece.shape);
+            this.changedBoard = true;
             AudioManager.instance.playSfx('box_turn');
             const scale = this.getTrayScale(piece);
             this.renderPieceVisual(piece, scale);
@@ -619,9 +661,12 @@ export class PackingGame {
         }
 
         const snap = this.computeGridSnap(piece, pt.x, pt.y + gestureDistance(DRAG_LIFT_PX));
-        if (snap && this.canPlace(piece, snap.col, snap.row)) {
+        const issue = snap ? this.placementIssue(piece, snap.col, snap.row) : '请把物品拖进箱内';
+        if (snap && !issue) {
+            this.showPackingTip();
             this.placePieceOnGrid(piece, snap.col, snap.row);
         } else {
+            this.showPackingTip(issue, 1.6);
             AudioManager.instance.playSfx('box_return');
             this.restorePiece(piece);
         }
@@ -640,29 +685,38 @@ export class PackingGame {
         if (!this.canPlace(piece, col, row)) {
             const dx = gx - col, dy = gy - row;
             const edge = 0.35;
-            if (Math.abs(dx) >= edge && Math.abs(dx) > Math.abs(dy)
-                && this.canPlace(piece, col + Math.sign(dx), row)) return { col: col + Math.sign(dx), row };
-            if (Math.abs(dy) >= edge && Math.abs(dy) > Math.abs(dx)
-                && this.canPlace(piece, col, row + Math.sign(dy))) return { col, row: row + Math.sign(dy) };
+            const horizontal = { col: col + Math.sign(dx), row, distance: Math.abs(dx) };
+            const vertical = { col, row: row + Math.sign(dy), distance: Math.abs(dy) };
+            const sides = horizontal.distance >= vertical.distance ? [horizontal, vertical] : [vertical, horizontal];
+            for (const side of sides) {
+                if (side.distance >= edge && this.canPlace(piece, side.col, side.row)) {
+                    return { col: side.col, row: side.row };
+                }
+            }
         }
         return { col, row };
     }
 
     private canPlace(piece: PieceState, col: number, row: number): boolean {
+        return !this.placementIssue(piece, col, row);
+    }
+
+    private placementIssue(piece: PieceState, col: number, row: number): string {
         const rows = piece.shape.length;
         const cols = piece.shape[0].length;
         if (col < 0 || row < 0 || col + cols > this.cfg.gridCols || row + rows > this.cfg.gridRows) {
-            return false;
+            return '超出箱边啦，往里挪一点';
         }
         const occ = this.buildOccupiedGrid(piece);
         for (let r = 0; r < rows; r++) {
             for (let c = 0; c < cols; c++) {
                 if (piece.shape[r][c] === 1 && occ[row + r][col + c]) {
-                    return false;
+                    return this.cfg.blockedCells?.some(([br, bc]) => br === row + r && bc === col + c)
+                        ? '碰到隔柱啦，换个位置试试' : '这里有物品，挪到空格试试';
                 }
             }
         }
-        return true;
+        return '';
     }
 
     private buildOccupiedGrid(exclude?: PieceState): boolean[][] {
@@ -694,8 +748,10 @@ export class PackingGame {
     private updateDropPreview(piece: PieceState, cx: number, cy: number): void {
         this.previewGfx.clear();
         const snap = this.computeGridSnap(piece, cx, cy);
+        const issue = snap ? this.placementIssue(piece, snap.col, snap.row) : '请把物品拖进箱内';
+        this.showPackingTip(issue || '位置合适，松手放下');
         if (!snap) return;
-        const ok = this.canPlace(piece, snap.col, snap.row);
+        const ok = !issue;
         this.previewGfx.strokeColor = ok ? new Color(27, 132, 96) : new Color(190, 50, 44);
         this.previewGfx.lineWidth = 5;
         this.previewGfx.fillColor = ok ? new Color(138, 218, 168, 104) : new Color(242, 118, 118, 88);
@@ -755,6 +811,7 @@ export class PackingGame {
         const land = () => {
             if (this.finished) return;
             piece.placed = true;
+            this.changedBoard = true;
             piece.gridCol = col;
             piece.gridRow = row;
             this.placedHistory = this.placedHistory.filter(p => p !== piece);
@@ -799,7 +856,8 @@ export class PackingGame {
         this.hintGfx.clear();
 
         if (this.progressLabel) this.progressLabel.string = '全部装好啦！';
-        if (this.packingTip) this.packingTip.string = '最后一步，贴好封箱胶带';
+        if (this.packingTip) this.packingTip.string = '轻划或点一下红色封条，就好啦！';
+        this.tools.active = false;
         // The timer has stopped. Let the final piece settle before covering the grid.
         const playFold = AudioManager.instance.delayedEffect('box_fold');
         tween(this.root).delay(0.38).call(() => {
@@ -809,8 +867,31 @@ export class PackingGame {
         }).start();
     }
 
+    private showPackedTray(): void {
+        this.trayLining.active = false;
+        const list = createUINode('PackedList', this.gridLayer);
+        list.setPosition(0, TRAY_Y, 0);
+        const count = this.pieces.length;
+        const spacing = Math.min(110, 566 / count);
+        const size = spacing * 0.84;
+        const heading = createSpriteNode(list, 'textures/shopHome/pill', 326, 82, 0, 72);
+        createLabel(heading, `已装好 ${count} 件物品`, 28, COLORS.leafInk, 0, 1, true, 266);
+        for (const sign of [-1, 1]) {
+            createSpriteNode(list, 'textures/a2/bow', 46, 46, sign * 190, 72);
+        }
+        this.pieces.forEach((piece, i) => {
+            piece.packedMark.active = false;
+            const x = (i - (count - 1) / 2) * spacing;
+            const spot = createUINode('PackedItem', list);
+            spot.setPosition(x, -43, 0);
+            drawRoundedPanel(spot, size, size, size / 2, COLORS.cream, COLORS.binding, 2, true);
+            createSpriteNode(spot, displayGoods(this.level, piece.def.itemId).texture, size * 0.8, size * 0.8);
+        });
+    }
+
     private foldFlaps(): void {
         if (this.progressLabel) this.progressLabel.string = '准备封箱';
+        this.showPackedTray();
 
         const overlay = createUINode('SealCeremony', this.fxLayer);
         overlay.setPosition(0, this.BOX_CENTER_Y, 0);
@@ -821,26 +902,39 @@ export class PackingGame {
         // Top & bottom cardboard flaps fold shut smoothly!
         const topFlap = createUINode('TopFlap', overlay);
         topFlap.setPosition(0, flapH * 0.925 - 2, 0);
-        drawRoundedPanel(topFlap, flapW, flapH, 16, new Color(236, 198, 152, 230), COLORS.outline, 4, false);
+        drawRoundedPanel(topFlap, flapW, flapH, 16, new Color(244, 208, 163), COLORS.binding, 4, false);
+        createSpriteNode(topFlap, 'textures/ui/cat_paw_overlay', 76, 76, 0, 12);
         topFlap.setScale(1, 0.15, 1);
         tween(topFlap).to(0.28, { position: new Vec3(0, flapH / 2 - 2, 0), scale: new Vec3(1, 1, 1) }, { easing: 'quadOut' }).start();
 
         const botFlap = createUINode('BotFlap', overlay);
         botFlap.setPosition(0, -flapH * 0.925 + 2, 0);
-        drawRoundedPanel(botFlap, flapW, flapH, 16, new Color(228, 188, 142, 230), COLORS.outline, 4, false);
+        drawRoundedPanel(botFlap, flapW, flapH, 16, new Color(237, 194, 146), COLORS.binding, 4, false);
+        for (const flap of [topFlap, botFlap]) {
+            const seamEdge = createUINode('LidStitch', flap).addComponent(Graphics);
+            seamEdge.strokeColor = new Color(166, 91, 40, 118);
+            seamEdge.lineWidth = 2;
+            const y = (flap === topFlap ? 1 : -1) * (flapH / 2 - 15);
+            for (let x = -flapW / 2 + 18; x < flapW / 2 - 23; x += 18) {
+                seamEdge.moveTo(x, y);
+                seamEdge.lineTo(x + 10, y);
+            }
+            seamEdge.stroke();
+        }
         botFlap.setScale(1, 0.15, 1);
         tween(botFlap).to(0.28, { position: new Vec3(0, -flapH / 2 + 2, 0), scale: new Vec3(1, 1, 1) }, { easing: 'quadOut' }).start();
 
-        // Interactive golden tape seam button across center of box!
+        // Keep the whole seam touchable, even beyond the painted label.
         const seam = createUINode('TapeSeam', overlay);
         // Request the lid while the flaps close so the stamp and lid appear together.
         const lid = this.boxArt ? createSpriteNode(overlay, this.boxArt.lid, this.boxW + 80, this.boxH + 80) : null;
         if (lid) lid.active = false;
-        drawRoundedPanel(seam, flapW + 18, 66, 22, COLORS.gold, COLORS.outline, 4, true);
-        createLabel(seam, this.illustrated ? '轻划或点击胶带封箱' : '轻划或点击封箱胶带 · 贴猫爪认证！', 21, COLORS.textDark, 0, 1, true, flapW);
-        tween(seam)
-            .repeatForever(tween().to(0.5, { scale: new Vec3(1.04, 1.04, 1) }).to(0.5, { scale: new Vec3(0.97, 0.97, 1) }))
-            .start();
+        ensureUITransform(seam, flapW + 18, 102);
+        const band = Math.min(384, flapW - 8);
+        createSpriteNode(seam, 'textures/asmr/tape_strip', flapW + 24, 62);
+        const seal = createSpriteNode(seam, 'textures/shopHome/play', band, 92);
+        createLabel(seal, '贴好封条', 30, COLORS.cream, band * 0.048, 3, true, band * 0.49);
+        guideAction(this.parent, seal, band, 92, true);
 
         const completeSeal = () => {
             if (this.sealCompleted) return;
@@ -921,6 +1015,7 @@ export class PackingGame {
     private undoLast(): void {
         if (this.inSealCeremony || this.finished || this.hintBusy || this.dragging) return;
         const last = this.placedHistory.pop();
+        this.showPackingTip();
         if (!last) {
             spawnFloatText(this.fxLayer, '箱子还是空的喵', 0, -430, COLORS.textMuted, 22);
             return;
@@ -932,6 +1027,7 @@ export class PackingGame {
 
     private resetAll(): void {
         if (this.inSealCeremony || this.finished || this.hintBusy || this.dragging) return;
+        this.showPackingTip();
         this.hintGfx.clear();
         if (this.placedHistory.length) AudioManager.instance.playSfx('box_return');
         this.placedHistory = [];
@@ -945,11 +1041,12 @@ export class PackingGame {
         mask.addComponent(BlockInputEvents);
         const card = createUINode('HintConfirm', mask);
         showPopup(mask, card);
-        drawRoundedPanel(card, 596, 376, 32, COLORS.cream, COLORS.outline, 4);
-        createLabel(card, '使用智能提示？', 33, COLORS.textDark, 0, 124);
-        createLabel(card, '自动放入 1 件，冲突拼块会退回', 24, COLORS.textDark, 0, 52, false, 540);
-        createLabel(card, '消耗 1 次逗猫洗牌（与货架共用）', 25, COLORS.textDark, 0, 6, true, 540);
-        createLabel(card, `现有 ${left} 次`, 23, COLORS.textMuted, 0, -39);
+        drawResultFrame(card, 434, 596);
+        createSpriteNode(card, 'textures/shopHome/mission', 384, 78, 0, 138);
+        createLabel(card, '使用智能提示？', 35, COLORS.textDark, 0, 139);
+        createLabel(card, '自动放入 1 件，冲突拼块会退回', 25, COLORS.textMuted, 0, 59, false, 530);
+        createLabel(card, '消耗 1 次逗猫洗牌（与货架共用）', 26, COLORS.textDark, 0, 9, true, 530);
+        createLabel(card, `现有 ${left} 次`, 24, COLORS.leafInk, 0, -39);
         let decided = false;
         const close = (accepted: boolean) => {
             if (decided) return;
@@ -957,12 +1054,13 @@ export class PackingGame {
             retirePopup(mask);
             decide(accepted);
         };
-        createCozyButton(card, '暂不使用', 226, 72, COLORS.warmPanel, () => close(false), -130, -113, 25);
-        createCozyButton(card, '确认使用', 226, 72, COLORS.mint, () => close(true), 130, -113, 25);
+        createCozyButton(card, '暂不使用', 232, 86, COLORS.woodSlot, () => close(false), -130, -127, 27);
+        createCozyButton(card, '确认使用', 232, 86, COLORS.cranberry, () => close(true), 130, -127, 28, COLORS.cream);
     }
 
     private showHint(): void {
         if (this.finished || this.inSealCeremony || this.hintBusy || this.dragging) return;
+        this.showPackingTip();
         const solution = this.solveBoard(true) || this.solveBoard(false);
         if (!solution) {
             spawnFloatText(this.fxLayer, '暂时找不到解法，未消耗洗牌', 0, -430, COLORS.textDark, 22);

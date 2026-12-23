@@ -1,8 +1,9 @@
 import { _decorator, BlockInputEvents, Camera, director, Game, game, Color, Component, Graphics, Layers, Node, ResolutionPolicy, screen, Tween, tween, UIOpacity, Vec3, view } from 'cc';
 import { readLayout } from './ui/MobileLayout';
+import { ActionGuide, guideAction } from './ui/ActionGuide';
 import { AssetManager } from './core/AssetManager';
 import { AudioManager } from './core/AudioManager';
-import { CATS, DAILY_CHALLENGE_REWARDS, FURNITURE_LIST, getDailyChallengeLevel, getLevelConfig, getSpaCat, openingBackdrop, stageArt, PARTY_CAT_ID, PARTY_LEVEL } from './core/GameConfig';
+import { CATS, DAILY_CHALLENGE_REWARDS, FURNITURE_LIST, getDailyChallengeLevel, getLevelConfig, getSpaCat, LEVELS, MODE_LABELS, openingBackdrop, stageArt, PARTY_CAT_ID, PARTY_LEVEL } from './core/GameConfig';
 import { SaveManager } from './core/SaveManager';
 import { LevelDef } from './core/Types';
 import { AsmrBonusGame } from './gameplay/AsmrBonusGame';
@@ -27,13 +28,16 @@ import {
     onLayout,
     setLayerRecursive,
     spawnFloatText,
-    spawnSparkles,
+    rewardBeat,
+    rewardShine,
     UI_LAYER,
 } from './ui/UIHelper';
 
 const { ccclass } = _decorator;
 
 interface ActiveGameInstance {
+    readonly hasProgress: boolean;
+    resumeAfterExitPrompt?: (elapsedMs: number) => void;
     cancelGesture?: () => void;
     destroy: () => void;
     update: (dt: number) => void;
@@ -43,6 +47,7 @@ interface ActiveGameInstance {
 @ccclass('GameApp')
 export class GameApp extends Component {
     private page: Node;
+    private readonly guide = new ActionGuide();
     private transition: {
         previous: Node; owner: ShopHomeView | ActiveGameInstance;
         shield: Node; fade: UIOpacity; waiting: number; progress: number;
@@ -52,10 +57,15 @@ export class GameApp extends Component {
 
     private homeView: ShopHomeView | null = null;
     private returnLocation?: HomeLocation;
+    private readonly rugDraft = { style: 0 };
+    private exitPrompt: Node | null = null;
     private activeGame: ActiveGameInstance | null = null;
     private session: GameplayCallbacks | null = null;
 
     protected start(): void {
+        this.node.on(Node.EventType.TOUCH_START, this.guide.hold, this.guide, true);
+        this.node.on(Node.EventType.TOUCH_END, this.guide.release, this.guide, true);
+        this.node.on(Node.EventType.TOUCH_CANCEL, this.guide.release, this.guide, true);
         screen.on('window-resize', this.refreshLayout, this);
         game.on(Game.EVENT_SHOW, this.refreshLayout, this);
         game.on(Game.EVENT_HIDE, this.cancelGesture, this);
@@ -93,6 +103,10 @@ export class GameApp extends Component {
     }
 
     protected onDestroy(): void {
+        this.guide.reset();
+        this.node.off(Node.EventType.TOUCH_START, this.guide.hold, this.guide, true);
+        this.node.off(Node.EventType.TOUCH_END, this.guide.release, this.guide, true);
+        this.node.off(Node.EventType.TOUCH_CANCEL, this.guide.release, this.guide, true);
         cancelButtonPress();
         screen.off('window-resize', this.refreshLayout, this);
         game.off(Game.EVENT_SHOW, this.refreshLayout, this);
@@ -111,6 +125,7 @@ export class GameApp extends Component {
     }
 
     private cancelGesture(): void {
+        this.guide.reset();
         cancelButtonPress();
         this.homeView?.cancelGesture();
         this.activeGame?.cancelGesture?.();
@@ -139,6 +154,7 @@ export class GameApp extends Component {
     }
 
     protected update(dt: number): void {
+        AudioManager.instance.updateMix(dt);
         if (this.transition) {
             this.advanceTransition(dt);
             return;
@@ -146,9 +162,13 @@ export class GameApp extends Component {
         if (this.homeView) {
             this.homeView.update(dt, !!this.popupRoot?.children.length);
         }
-        if (this.activeGame) {
+        if (this.activeGame && !this.exitPrompt) {
             this.activeGame.update(dt);
         }
+        const overlays = this.popupRoot?.children;
+        const page = overlays?.length ? overlays[overlays.length - 1]
+            : this.homeView ? this.homeView.guidePage : this.contentRoot;
+        this.guide.update(dt, page ?? undefined);
     }
 
     private ensureAllLayers(): void {
@@ -166,6 +186,7 @@ export class GameApp extends Component {
     }
 
     private beginView(): void {
+        this.exitPrompt = null;
         this.cancelGesture();
         this.session = null;
         this.homeView?.stopPendingReactions();
@@ -228,17 +249,18 @@ export class GameApp extends Component {
             onPlayLevel: (levelId: number) => this.startLevel(levelId),
             onPlayDailyChallenge: () => this.startLevelDef(getDailyChallengeLevel()),
             onWatchAd: (desc, onReward) => this.showSimulatedAdModal(desc, onReward),
-        }, welcomeCatId || SaveManager.instance.needsFirstRug ? undefined : this.returnLocation);
+        }, welcomeCatId || SaveManager.instance.needsFirstRug ? undefined : this.returnLocation, this.rugDraft);
         if (welcomeCatId) this.homeView.welcomeCat(welcomeCatId);
         this.ensureAllLayers();
     }
 
     public startLevel(levelId: number): void {
+        if (!SaveManager.instance.canPlayLevel(levelId)) return;
         this.startLevelDef(getLevelConfig(levelId));
     }
 
     public startLevelDef(level: LevelDef): void {
-        if (this.transition) return;
+        if (this.transition || (!level.isDailyChallenge && !SaveManager.instance.canPlayLevel(level.id))) return;
         if (this.homeView) this.returnLocation = this.homeView.location;
         // Leaving a pending invitation to play is an explicit skip. Closing the shop is not.
         SaveManager.instance.skipFirstRug();
@@ -257,7 +279,7 @@ export class GameApp extends Component {
                 this.ensureAllLayers();
             },
             onBackHome: () => {
-                if (!won && this.session === cbs) this.showHome();
+                if (!won && this.session === cbs) this.requestExit();
             },
             onWatchAd: (desc, onReward, onCancel) => {
                 if (won || this.session !== cbs) return;
@@ -267,6 +289,7 @@ export class GameApp extends Component {
         };
 
         this.session = cbs;
+        AudioManager.instance.prepareLevel(level.mode);
         if (level.mode === 'shelf') {
             AudioManager.instance.setBgmTrack(level.isDailyChallenge ? 'rush' : 'tidy');
             this.activeGame = new ShelfSortGame(this.contentRoot!, level, cbs);
@@ -294,6 +317,7 @@ export class GameApp extends Component {
         let earnedGems = 0;
         let firstToday = false;
         const cake = this.activeGame instanceof AsmrBonusGame ? this.activeGame.finishedCake : undefined;
+        const replay = !level.isDailyChallenge && SaveManager.instance.data.completedLevels.includes(level.id);
 
         if (level.isDailyChallenge) {
             const dc = SaveManager.instance.completeDailyChallenge(bonusFish);
@@ -325,6 +349,10 @@ export class GameApp extends Component {
         }
         const curStreak = SaveManager.instance.data.winStreak;
         const firstRug = !level.isDailyChallenge && level.id === 1 && SaveManager.instance.needsFirstRug;
+        const nextId = SaveManager.instance.canPlayLevel(level.id + 1) ? level.id + 1 : SaveManager.instance.data.currentLevel;
+        const upcoming = level.isDailyChallenge ? undefined : getLevelConfig(nextId);
+        const quickResult = !firstRug && !adoptedCatId && !level.isDailyChallenge &&
+            (replay || (curStreak > 1 && !level.asmr));
         const spaCat = level.mode === 'asmr_spa' ? getSpaCat(level) : null;
         const art = stageArt(level);
         const bathCat = art && level.mode === 'asmr_onsen' ? getSpaCat(level) : null;
@@ -390,20 +418,9 @@ export class GameApp extends Component {
             else if (art?.rainbowCake) createSpriteNode(keepsake, 'textures/a5/knot', 88, 88);
             else if (firstRug || level.mode !== 'shelf') createSpriteNode(keepsake, 'textures/a2/' + badge, 97, 97);
         }
-        card.setScale(0.75, 0.75, 1);
-        const reveal = () => {
-            shade.enabled = card.active = true;
-            tween(card).to(0.24, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
-            spawnSparkles(mask, 0, portraitY, 20, '#FFD452');
-        };
-        // The win is already saved. Block input immediately, leaving the last trio visible.
-        if (level.mode === 'shelf') {
-            shade.enabled = card.active = false;
-            tween(mask).delay(0.62).call(reveal).start();
-        } else {
-            reveal();
-        }
+        let hero: Node;
         if (cake) {
+            hero = cake;
             cake.setParent(card);
             cake.setScale(0.34, 0.34, 1);
             cake.setPosition(0, portraitY + 1, 0);
@@ -411,7 +428,7 @@ export class GameApp extends Component {
             const portrait = firstRug ? 'textures/cats/cat_ragdoll'
                 : resident ? resident.texture : flowers ? 'textures/a5/starflower'
                 : bathCat?.texture || spaCat?.texture || 'textures/cats/cat_orange_happy';
-            createSpriteNode(card, portrait, 178, 178, 0, portraitY - 3);
+            hero = createSpriteNode(card, portrait, 178, 178, 0, portraitY - 3);
         }
         let title = level.isDailyChallenge ? '今日挑战完成！'
             : level.mode === 'order_rush' ? '出餐完成！'
@@ -473,7 +490,7 @@ export class GameApp extends Component {
                 if (room) hint = room;
                 else if (cat && !bathCat && !resident && !spaCat && !cake) hint = `新伙伴 · ${cat.name}，欢迎回家！`;
             } else if (!level.asmr) {
-                hint = renovationHint(data, this.returnLocation?.zone) || hint;
+                hint = renovationHint(data, this.returnLocation?.zone, upcoming) || hint;
             }
         }
         const extraTags: string[] = [];
@@ -485,18 +502,34 @@ export class GameApp extends Component {
         if (zoneBonus > 0) extraTags.push(`庄园+${zoneBonus}`);
         const result = !level.isDailyChallenge && !firstRug && curStreak > 1
             ? `${subInfo}  ·  ${curStreak} 连胜` : subInfo;
-        createLabel(card, title, 42, COLORS.textDark, 0, 180, true, 514);
+        createLabel(card, title, 42, COLORS.textDark, 0, 182, true, 514);
         const welcome = adoptedCatId && !firstRug;
-        if (welcome) createSpriteNode(card, 'textures/shopHome/mission', 510, 72, 0, 121);
         if (level.isDailyChallenge) {
             const ribbon = createSpriteNode(card, 'textures/shopHome/mission', 258, 64, 0, 121);
             createSpriteNode(ribbon, 'textures/ui/cat_paw_overlay', 37, 37, -69, 0);
             createLabel(ribbon, result, 26, COLORS.leafInk, 22, 1, true, 148);
         } else {
-            createLabel(card, result, 26, COLORS.textMuted, 0, 122, false, welcome ? 458 : 516);
+            const width = welcome || spaCat ? 510 : Math.min(510, Math.max(280, result.length * 21 + 56));
+            const ribbon = createSpriteNode(card, 'textures/shopHome/mission', width, 62, 0, 121);
+            createLabel(ribbon, result, 26, COLORS.textDark, 0, 1, true, width - 44);
         }
-        drawPayout(card, -6, totalFish, earnedStars, earnedGems, extraTags);
-        createLabel(card, hint, 25, COLORS.leafInk, 0, -134, false, 520);
+        const presentPayout = drawPayout(card, -6, totalFish, earnedStars, earnedGems, extraTags);
+        createLabel(card, hint, 26, COLORS.leafInk, 0, -134, false, 530);
+
+        const startScale = quickResult ? 0.96 : 0.89;
+        card.setScale(startScale, startScale, 1);
+        const reveal = () => {
+            shade.enabled = card.active = true;
+            tween(card).to(quickResult ? 0.15 : 0.24, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+            rewardBeat(hero, quickResult ? 0.04 : 0.11, quickResult);
+            rewardShine(card, 0, portraitY, 186, quickResult);
+            presentPayout(quickResult);
+        };
+        // Preserve the final shelf match and its original input shield.
+        if (level.mode === 'shelf') {
+            shade.enabled = card.active = false;
+            tween(mask).delay(quickResult ? 0.44 : 0.62).call(reveal).start();
+        } else reveal();
 
         const home = () => {
             this.showHome(adopted ? adoptedCatId : newResident?.id);
@@ -504,12 +537,12 @@ export class GameApp extends Component {
         };
         const next = () => {
             if (level.isDailyChallenge) this.startLevelDef(getDailyChallengeLevel());
-            else this.startLevel(level.id + 1);
+            else this.startLevel(nextId);
         };
         const visitFirst = firstRug || !!spaCat;
         const homeText = level.isDailyChallenge ? '回庄园' : firstRug ? '回杂货铺选地毯' : adopted ? `带${spaCat!.name}回庄园`
             : newResident ? `带${newResident.name}回家` : spaCat || level.mode === 'shelf' ? '回庄园' : '回庄园翻新';
-        const nextText = visitFirst ? '继续营业' : level.isDailyChallenge ? '再挑战一次' : `继续第 ${level.id + 1} 关`;
+        const nextText = visitFirst ? '继续营业' : level.isDailyChallenge ? '再挑战一次' : `继续第 ${nextId} 关`;
         let claiming = false;
         const watch = () => {
             if (claiming) return;
@@ -523,7 +556,10 @@ export class GameApp extends Component {
             });
         };
         if (visitFirst) drawResultActions(card, -239, homeText, home, nextText, next, totalFish, watch);
-        else drawResultActions(card, -239, nextText, next, homeText, home, totalFish, watch);
+        else {
+            const preview = upcoming && ((upcoming.id > LEVELS.length ? '无限模式 · ' : '') + MODE_LABELS[upcoming.mode].full);
+            drawResultActions(card, -239, nextText, next, homeText, home, totalFish, watch, preview);
+        }
     }
 
     private showLosePopup(level: LevelDef, reason: string): void {
@@ -545,13 +581,14 @@ export class GameApp extends Component {
         const portraitY = canRevive ? 305 : 159;
         createSpriteNode(card, 'textures/shopHome/orangeLook', 140, 168, -30, portraitY);
         createSpriteNode(card, 'textures/walldecor/wall_clock', 84, 84, 82, portraitY + 30);
-        createLabel(card, '差一点就完成了', 41, COLORS.textDark, 0, portraitY - 135, true, 510);
-        createLabel(card, reason, 27, COLORS.textMuted, 0, portraitY - 193, false, 510);
+        createSpriteNode(card, 'textures/shopHome/mission', 410, 76, 0, portraitY - 132);
+        createLabel(card, '差一点就完成了', 38, COLORS.textDark, 0, portraitY - 131, true, 360);
+        createLabel(card, reason, 27, COLORS.textMuted, 0, portraitY - 199, false, 510);
 
         if (canRevive) {
             const offer = createUINode('ExtraTime', card);
             offer.setPosition(0, 8, 0);
-            drawRoundedPanel(offer, 516, 122, 26, new Color(255, 235, 194), COLORS.wood, 2, false);
+            drawRoundedPanel(offer, 516, 122, 26, COLORS.warmPanel, COLORS.seam, 2, false);
             createLabel(offer, `续关加时 ${reviveSeconds} 秒`, 35, COLORS.cranberry, 0, 21);
             const benefit = hadStreak && !level.isDailyChallenge ? `保住 ${hadStreak} 连胜`
                 : level.mode === 'order_rush' ? '顾客耐心回满'
@@ -580,16 +617,51 @@ export class GameApp extends Component {
         }
 
         const btnY = canRevive ? -343 : -185;
-        createCozyButton(card, '放弃并重来', 248, 82, canRevive ? COLORS.woodSlot : COLORS.gold, () => {
+        const retry = createCozyButton(card, '放弃并重来', 248, 82, canRevive ? COLORS.woodSlot : COLORS.gold, () => {
             if (!level.isDailyChallenge) SaveManager.instance.failLevel();
             if (level.isDailyChallenge) this.startLevelDef(getDailyChallengeLevel());
             else this.startLevel(level.id);
         }, 134, btnY, 26);
+        if (!canRevive) guideAction(mask, retry, 248, 82);
 
         createCozyButton(card, '返回庄园', 248, 82, COLORS.woodSlot, () => {
             if (!level.isDailyChallenge) SaveManager.instance.failLevel();
             this.showHome();
         }, -134, btnY, 26);
+    }
+
+    private requestExit(): void {
+        const board = this.activeGame;
+        if (!board || this.transition || this.exitPrompt || !this.popupRoot || this.popupRoot.children.length) return;
+        if (!board.hasProgress) {
+            this.showHome();
+            return;
+        }
+        this.cancelGesture();
+        const openedAt = Date.now();
+        // Packing hints and sealing also advance through tween callbacks outside update().
+        this.contentRoot!.walk(node => Tween.pauseAllByTarget(node));
+        const mask = this.exitPrompt = createUINode('ExitMask', this.popupRoot);
+        drawRoundedPanel(mask, 720, 1280, 0, new Color(40, 26, 18, 155), null, 0, false);
+        mask.addComponent(BlockInputEvents);
+        const card = createUINode('ExitCard', mask);
+        drawResultFrame(card, 524);
+        showPopup(mask, card);
+        createSpriteNode(card, 'textures/shopHome/orangeOffer', 126, 132, 0, 161);
+        createSpriteNode(card, 'textures/shopHome/mission', 404, 80, 0, 49);
+        createLabel(card, '要先回庄园吗？', 37, COLORS.textDark, 0, 50, true);
+        createLabel(card, '退出后，本关需要重新开始', 27, COLORS.textMuted, 0, -27);
+        createCozyButton(card, '返回庄园', 224, 94, COLORS.woodSlot, () => {
+            if (this.exitPrompt === mask) this.showHome();
+        }, -140, -132, 28);
+        const keepPlaying = createCozyButton(card, '继续游戏', 254, 94, COLORS.cranberry, () => {
+            if (this.exitPrompt !== mask) return;
+            this.exitPrompt = null;
+            board.resumeAfterExitPrompt?.(Math.max(0, Date.now() - openedAt));
+            this.contentRoot!.walk(node => Tween.resumeAllByTarget(node));
+            retirePopup(mask);
+        }, 121, -132, 31, COLORS.cream);
+        guideAction(mask, keepPlaying, 254, 94);
     }
 
     private showOfflineRewardPopup(fish: number): void {
@@ -603,20 +675,23 @@ export class GameApp extends Component {
         drawResultFrame(card, 700);
         showPopup(mask, card);
 
-        createSpriteNode(card, 'textures/shopHome/orangeOffer', 174, 182, 0, 206);
+        rewardBeat(createSpriteNode(card, 'textures/shopHome/orangeOffer', 174, 182, 0, 206));
         for (const side of [-1, 1]) {
             createSpriteNode(card, 'textures/a2/glint', 56, 56, 125 * side, 206 + 25 * side);
         }
-        createLabel(card, '欢迎店长回来！', 40, COLORS.textDark, 0, 68, true);
-        createLabel(card, '你不在时，猫咪也在认真看店', 26, COLORS.textMuted, 0, 6, false);
+        createSpriteNode(card, 'textures/shopHome/mission', 404, 80, 0, 67);
+        createLabel(card, '欢迎店长回来！', 38, COLORS.textDark, 0, 68, true);
+        createLabel(card, '你不在时，猫咪也在认真看店', 26, COLORS.textMuted, 0, -4, false);
         const income = createSpriteNode(card, 'textures/shopHome/pill', 420, 112, 0, -88);
-        createSpriteNode(income, 'textures/shopHome/fish', 78, 62, -127, 0);
+        rewardBeat(createSpriteNode(income, 'textures/shopHome/fish', 78, 62, -127, 0), 0.25);
+        rewardShine(income, -127, 0, 49);
         createLabel(income, `+${fish} 鱼干`, 44, COLORS.cranberry, 46, 0, true, 264);
-        createCozyButton(card, '开心收下', 420, 86, COLORS.cranberry, () => {
+        const collect = createCozyButton(card, '开心收下', 420, 86, COLORS.cranberry, () => {
             retirePopup(mask);
             if (this.homeView) this.homeView.refreshCurrency();
             spawnFloatText(this.popupRoot!, `+${fish} 小鱼干！`, 0, 120, COLORS.textDark, 28);
         }, 0, -228, 30, COLORS.cream);
+        guideAction(mask, collect, 420, 86);
     }
 
     /**
@@ -641,8 +716,9 @@ export class GameApp extends Component {
         const y = onCancel ? 50 : 0;
         createSpriteNode(card, 'textures/shopHome/gift', 110, 110, 0, y + 102);
         for (const side of [-1, 1]) createSpriteNode(card, 'textures/a2/glint', 42, 42, side * 101, y + 98);
-        createLabel(card, '激励广告演示', 29, COLORS.textMuted, 0, y + 8, true);
-        createLabel(card, desc, 34, COLORS.textDark, 0, y - 54, true, 498);
+        createSpriteNode(card, 'textures/shopHome/mission', 346, 70, 0, y + 6);
+        createLabel(card, '激励广告演示', 32, COLORS.textDark, 0, y + 7, true);
+        createLabel(card, desc, 30, COLORS.textDark, 0, y - 64, true, 498);
         const cdLbl = createLabel(card, '2 秒后发放奖励', 25, COLORS.leafInk, 0, y - 126);
 
         const countdown = tween(card)

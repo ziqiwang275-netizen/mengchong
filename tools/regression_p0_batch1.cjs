@@ -84,6 +84,7 @@ function load(file) {
 }
 const config = load('core/GameConfig');
 const { SaveManager } = load('core/SaveManager');
+load('ui/ActionGuide');
 const { PackingGame } = load('gameplay/PackingGame');
 const { ShelfSortGame } = load('gameplay/ShelfSortGame');
 const save = SaveManager.instance;
@@ -184,6 +185,17 @@ function pointer(game, x, y, id = 1) {
     }
     const [br, bc] = g.cfg.blockedCells[0];
     const bx = x + bc * cs, by = y - br * cs;
+    assert.match(g.placementIssue(single, bc, br), /隔柱/);
+    assert.match(g.placementIssue(single, -1, 0), /箱边/);
+    assert.match(g.placementIssue(piece, 0, 0), /物品/);
+    assert.equal(g.placementIssue(single, 0, 0), '');
+    assert.deepEqual(g.computeGridSnap(single, x - 0.59 * cs, y - 0.47 * cs), { col: 0, row: 0 });
+    assert.equal(g.computeGridSnap(single, x - 0.8 * cs, y - 0.47 * cs).col, -1);
+    g.packingTip = {};
+    g.updateDropPreview(single, bx, by);
+    assert.match(g.packingTip.string, /隔柱/);
+    g.updateDropPreview(single, x, y);
+    assert.match(g.packingTip.string, /松手/);
     assert.deepEqual(g.computeGridSnap(single, bx, by), { col: bc, row: br });
     assert(!g.canPlace(single, bc, br));
     assert.deepEqual(g.computeGridSnap(single, bx - 0.45 * cs, by), { col: bc - 1, row: br });
@@ -191,13 +203,16 @@ function pointer(game, x, y, id = 1) {
     settle();
     assert.deepEqual(sounds.splice(0), ['box_return']);
     checkBoard(g);
-    g.cbs.onLose = noop;
+    g.timerLabel = { string: '0:01' };
+    g.cbs.onLose = () => assert.equal(g.timerLabel.string, '0:00');
     g.onTouchStart(drag);
     g.onTouchMove(pointer(g, x, y - 42));
     g.update(g.timeLeft + 1);
     g.onTouchEnd(pointer(g, x, y - 42));
     settle();
     assert(g.finished && !g.dragging && !single.placed);
+    g.revive();
+    assert.equal(g.timerLabel.string, '0:45');
     assert.deepEqual(sounds, ['sfx_pickup']);
     audio.playSfx = noop;
     checkBoard(g);
@@ -214,6 +229,33 @@ function pointer(game, x, y, id = 1) {
     }));
     const src = pointer(g, 0, 0), dst = pointer(g, 278, 0);
     const tap = e => { g.onTouchStart(e); g.onTouchEnd(e); };
+    const marks = [[], []];
+    g.slots.forEach((s, i) => {
+        s.highlightGfx.clear = () => marks[i] = [];
+        s.highlightGfx.circle = x => marks[i].push(x);
+    });
+    g.guideHandNode = node('guide');
+    g.notice = {};
+    g.feedbackTime = 0;
+    g.noticeCooldown = new Map();
+    for (const key of ['taped', 'pawBlocked', 'lockCount']) {
+        g.slots[1][key] = 1;
+        tap(src);
+        assert.deepEqual(marks, [[], []]);
+        g.cancelGesture();
+        g.slots[1][key] = 0;
+    }
+    g.slots[1].layers[0][1] = 'coffee_pot';
+    tap(src);
+    assert.deepEqual([...new Set(marks[1])], [-60, 60]);
+    assert(!g.guideHandNode.active);
+    tap(pointer(g, 60, 0));
+    assert(g.selected && !moves.length && g.notice.string.includes('另一格'));
+    tap(src);
+    assert(!g.selected && g.guideHandNode.active);
+    assert.deepEqual(marks, [[], []]);
+    g.slots[1].layers[0][1] = null;
+    console.log('PASS shelf cues: legal openings only, blocked rows, same shelf retry, cancel and guide');
     tap(src);
     assert(g.selected);
     tap(src);
@@ -331,6 +373,7 @@ console.log('PASS 12 packing boards through final hint and seal trigger');
     const before = save.data.totalMatches;
     for (let i=0; i<g.pieces.length; i++) { g.showHint(); settle(); }
     assert.deepEqual(heard.splice(0), ['box_drop_tin','box_drop_soft','box_drop_glass','box_drop_soft','box_drop_ceramic','box_fold']);
+    assert(!g.tools.active && !g.trayLining.active && g.pieces.every(p => !p.packedMark.active));
     events.get('move')();
     events.get('end')();
     assert.deepEqual(heard, ['box_tape']);
@@ -537,6 +580,15 @@ console.log('PASS 540 endless shelves: 12 configurations, stable retries, cadenc
 for (const [id, itemTypes] of shelfCycle) {
     const g = new ShelfSortGame(node('parent'), config.getLevelConfig(id), {});
     assert.equal(g.remainingTriples, itemTypes * 2);
+    assert(g.illustrated && g.rotatingArt.backdrop.startsWith('textures/a'));
+    if (id === 61) {
+        assert.equal(g.rotatingArt.backdrop, 'textures/a2/cafe');
+        assert.equal(g.cubbyTexture, 'textures/a5/walnut');
+    }
+    for (const item of config.ITEMS) {
+        assert.equal(g.displayItem(item.id).name, item.name);
+        assert.equal(g.displayItem(item.id).texture, 'textures/a5/goods_' + item.id);
+    }
     assert.equal(g.slots.length, 12);
     assert(g.currentOrderItem && g.goldenItemIds.size === 1);
     assert.equal(g.slots.some(s => s.taped), g.cfg.hasTape);

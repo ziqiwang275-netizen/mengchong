@@ -48,22 +48,22 @@ export function layoutShop(cx: number, top: number, height: number, data: ShopDa
     const scale = Math.min(1, height / 880);
     const tree = TREE_STOPS[styles.furn_cat_tree] ? styles.furn_cat_tree : 0;
     const shelf = BOOK_LEDGE[styles.furn_shelf] ? styles.furn_shelf : 0;
-    const treeH = (tree ? 309 : 392) * scale;
+    const treeH = (tree ? 321 : 404) * scale;
     const treeW = treeH * (tree ? 252 / 324 : 419 / 812);
-    const treeX = tree ? -225 : -244;
+    const treeX = tree ? -220 : -240;
     const [perchX, perchY] = TREE_STOPS[tree][0];
-    const shelfH = (shelf ? 293 : 421) * scale;
+    const shelfH = (shelf ? 300 : 407) * scale;
     const blueW = shelf ? 146 * scale : shelfH * 0.302;
     const treeTop = height * 0.666 - treeH;
     const shelfTop = height * 0.615 - shelfH;
-    const tillH = wide ? (styles.furn_counter ? 244 : 236) * Math.min(1, height / 810)
-        : (styles.furn_counter ? 148 : 183) * scale;
-    const plantH = (overview ? 193 : styles.furn_plant ? 209 : 262) * scale;
-    const lampH = 140 * scale;
-    const rugW = 570 * scale;
+    const tillH = wide ? (styles.furn_counter ? 240 : 232) * Math.min(1, height / 810)
+        : (styles.furn_counter ? 154 : 190) * scale;
+    const plantH = (overview ? 182 : styles.furn_plant ? 187 : 228) * scale;
+    const lampH = 128 * scale;
+    const rugW = 552 * scale;
     const rugH = rugW * (styles.furn_rug ? 0.375 : 478 / 1244);
     const rugCenter = height - rugH / 2 - 10;
-    const catH = Math.min(241, height * 0.245);
+    const catH = Math.min(224, height * 0.24);
     const pairCenter = rugCenter - rugH * 0.12 - catH * 0.46;
     const slots: Record<string, ShopSlot> = {
         furn_counter: slot(0, wide ? height * (paired ? 0.47 : 0.554) : height * 0.612 - tillH / 2,
@@ -106,7 +106,7 @@ export function layoutShop(cx: number, top: number, height: number, data: ShopDa
         }
     }
     if (!paired) {
-        const size = Math.min(2.56, height / 326);
+        const size = Math.min(2.32, height / 342);
         slots.cat_orange = slot(-15, height - 56 * size - 23, 104 * size, 120 * size);
         slots.yarn = slot(217, height - 87, 147, 106);
     }

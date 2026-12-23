@@ -1,13 +1,19 @@
 import { AudioClip, AudioSource, Node, resources, sys } from 'cc';
 import { SaveManager } from './SaveManager';
 import { ManorAudio } from './ManorAudio';
-import type { ManorZoneId } from './Types';
+import type { LevelMode, ManorZoneId } from './Types';
 
 const tracks = {
     cozy: 'bgm_cozy', rush: 'bgm_rush', tidy: 'scene_tidy',
     nap: 'scene_nap', stars: 'scene_stars', welcome: 'scene_home',
 } as const;
 type Track = keyof typeof tracks;
+// Match the six Poto masters by ear, leaving more headroom for timed play and ASMR.
+const musicGain: Record<typeof tracks[Track], number> = {
+    bgm_cozy: 0.265, scene_stars: 0.26, scene_home: 0.223,
+    scene_tidy: 0.234, bgm_rush: 0.212, scene_nap: 0.205,
+};
+const topPhrase = [6, 5, 6, 4, 6, 5];
 const nightRooms = new Set<ManorZoneId>(['terrace', 'library', 'music_room', 'observatory']);
 
 interface Cue {
@@ -52,19 +58,19 @@ const mix: Record<string, number> = {
     asmr_loop_spade: 0.55, asmr_loop_soil: 0.52, asmr_loop_sprinkle: 0.48,
     asmr_loop_sun: 0.39, asmr_bloom: 0.56,
     asmr_loop_pipe: 0.53, asmr_loop_smooth: 0.48, asmr_berry: 0.62,
-    asmr_loop_bake: 0.43, asmr_loop_satin: 0.51, asmr_knot: 0.56,
-    asmr_loop_comb: 0.57, asmr_loop_suds: 0.59, asmr_loop_rinse: 0.46, asmr_loop_air: 0.40,
-    asmr_loop_wipe: 0.54, asmr_loop_slice: 0.53, asmr_loop_wax: 0.56, asmr_loop_buff: 0.48,
+    asmr_loop_bake: 0.37, asmr_loop_satin: 0.51, asmr_knot: 0.53,
+    asmr_loop_comb: 0.45, asmr_loop_suds: 0.47, asmr_loop_rinse: 0.46, asmr_loop_air: 0.34,
+    asmr_loop_wipe: 0.45, asmr_loop_slice: 0.53, asmr_loop_wax: 0.56, asmr_loop_buff: 0.48,
     asmr_peel: 0.63, asmr_clear: 0.55, asmr_knock: 0.58, asmr_lock: 0.66,
-    box_drop_soft: 0.64, box_drop_paper: 0.67, box_drop_wood: 0.58,
+    box_drop_soft: 0.64, box_drop_paper: 0.54, box_drop_wood: 0.58,
     box_drop_ceramic: 0.70, box_drop_glass: 0.76, box_drop_tin: 0.68,
     box_turn: 0.65, box_return: 0.48, box_fold: 0.69, box_tape: 0.62, box_clasp: 0.74,
     tray_cup: 0.72, tray_bottle: 0.68, tray_plate: 0.64, tray_paper: 0.54, tray_tin: 0.62,
-    tray_serve: 0.65, tray_streak: 0.63, tray_fever: 0.60, tray_gold: 0.72,
-    shelf_glass: 0.76, shelf_ceramic: 0.72, shelf_wood: 0.61, shelf_paper: 0.60,
-    shelf_soft: 0.69, shelf_tin: 0.69, shelf_pack: 0.49, shelf_peel: 0.61, shelf_latch: 0.68,
+    tray_serve: 0.60, tray_streak: 0.48, tray_fever: 0.53, tray_gold: 0.56,
+    shelf_glass: 0.57, shelf_ceramic: 0.62, shelf_wood: 0.61, shelf_paper: 0.60,
+    shelf_soft: 0.50, shelf_tin: 0.72, shelf_pack: 0.49, shelf_peel: 0.61, shelf_latch: 0.68,
     sfx_btn: 0.67, sfx_place: 0.82, sfx_paper: 0.50, sfx_hammer: 0.68,
-    sfx_harvest: 0.72, sfx_win: 0.78, sfx_tape: 0.82,
+    sfx_harvest: 0.69, sfx_win: 0.70, sfx_tape: 0.74, sfx_pickup: 0.77, sfx_meow: 0.75,
 };
 const gaps: Record<string, number> = {
     asmr_drop: 145, asmr_bloom: 160, asmr_berry: 130, asmr_knot: 200,
@@ -89,6 +95,12 @@ export class AudioManager {
     private waitingForGesture = false;
     private context = 0;
     private musicRequested = false;
+    private switching = false;
+    private musicLevel = musicGain.bgm_cozy;
+    private duck = 1;
+    private duckTime = 0;
+    private phraseStep = 0;
+    private lastTop = 0;
 
     public static get instance(): AudioManager {
         if (!this._instance) this._instance = new AudioManager();
@@ -111,7 +123,10 @@ export class AudioManager {
         this._bgmSource = makeSource('AudioBGM');
         this._bgmSource.node?.on(AudioSource.EventType.ENDED, this.finishWelcome, this);
         this._bgmSource.loop = true;
-        this._bgmSource.volume = 0.28;
+        this._bgmSource.volume = 0.002;
+        this.switching = false;
+        this.duck = 1;
+        this.duckTime = this.phraseStep = 0;
         for (const layer of ['action', 'reward', 'detail'] as const) {
             this.voices.set(layer, { source: makeSource('AudioSFX-' + layer) });
         }
@@ -135,6 +150,18 @@ export class AudioManager {
     private preloadHomeAudio(): void {
         this.refreshBgm();
         if (SaveManager.instance.data.sfxEnabled) this.loadClip('sfx_btn');
+    }
+
+    public prepareLevel(mode: LevelMode): void {
+        if (!SaveManager.instance.data.sfxEnabled || this.hidden) return;
+        if (mode === 'shelf' || mode === 'order_rush') {
+            this.loadClip('sfx_pickup');
+            this.loadClip('sfx_match_1');
+            this.loadClip(mode === 'shelf' ? 'shelf_pack' : 'tray_serve');
+        } else if (mode === 'packing') {
+            this.loadClip('sfx_pickup');
+            this.loadClip('box_turn');
+        }
     }
 
     // A preload and any number of taps share one request. Only the latest
@@ -176,12 +203,16 @@ export class AudioManager {
     public refreshBgm(): void {
         const source = this._bgmSource;
         if (!source || this.hidden) return;
+        this.switching = false;
         const save = SaveManager.instance.data;
         if (!save.sfxEnabled) this.clearEffects('all');
         if (save.asmrPureMode) this.manor?.silence();
         if (!save.bgmEnabled || save.asmrPureMode) {
             if (this._activeBgmName === tracks.welcome) this._activeBgmName = tracks[this.roomTrack];
             if (source.clip) source.stop();
+            source.volume = 0.002;
+            this.duck = 1;
+            this.duckTime = 0;
             this.musicRequested = false;
             return;
         }
@@ -190,7 +221,15 @@ export class AudioManager {
         const clip = this._clips.get(this._activeBgmName) || (this.musicRequested && source.playing ? source.clip : this._clips.get(tracks.cozy));
         if (!clip) return;
         if (source.clip !== clip) {
+            // Fade only once the replacement has loaded. A newer request can
+            // cancel the fade without ever starting the intermediate track.
+            if (this.musicRequested && source.playing && source.volume > 0.003) {
+                this.switching = true;
+                return;
+            }
             if (source.clip) source.stop();
+            this.musicLevel = musicGain[clip === this._clips.get(tracks.cozy) ? tracks.cozy : this._activeBgmName];
+            source.volume = 0.002;
             source.loop = clip !== this._clips.get(tracks.welcome);
             source.clip = clip;
             source.play();
@@ -202,12 +241,37 @@ export class AudioManager {
         this.musicRequested = true;
     }
 
+    public updateMix(dt: number): void {
+        const source = this._bgmSource;
+        if (!source || this.hidden || !this.musicRequested || (this.waitingForGesture && !source.playing)) return;
+        const step = Math.min(dt, 0.08);
+        const volume = source.volume;
+        if (this.switching) {
+            source.volume = Math.max(0, volume - step * 1.55);
+            if (source.volume <= 0.003) this.refreshBgm();
+            return;
+        }
+        if (this.duckTime > 0) {
+            this.duckTime -= step;
+            if (this.duckTime <= 0) this.duck = 1;
+        }
+        const target = this.musicLevel * this.duck;
+        if (Math.abs(volume - target) < 0.0001) return;
+        // Fast, shallow attack. Recover more slowly so successive matches
+        // share one dip instead of pumping the soundtrack on every tap.
+        const speed = volume > target ? 0.84 : volume < this.musicLevel * 0.68 ? 0.72 : 0.18;
+        source.volume = volume + Math.sign(target - volume) * Math.min(Math.abs(target - volume), step * speed);
+    }
+
     public setHidden(hidden: boolean): void {
         if (this.hidden === hidden) return;
         this.hidden = hidden;
         if (hidden) {
             this.clearEffects('all');
-            if (this._bgmSource?.clip) this._bgmSource.pause();
+            if (this._bgmSource?.clip) {
+                this._bgmSource.pause();
+                this._bgmSource.volume = 0.002;
+            }
             this.musicRequested = false;
         } else {
             this.refreshBgm();
@@ -252,6 +316,10 @@ export class AudioManager {
     public clearEffects(scope: 'view' | 'popup' | 'all'): void {
         this.stopStroke();
         this.context++;
+        if (scope !== 'popup') {
+            this.duck = 1;
+            this.duckTime = this.phraseStep = 0;
+        }
         if (scope === 'all') this.manor?.silence();
         for (const voice of this.voices.values()) {
             // Let the button that opened the next page finish. A result panel
@@ -363,17 +431,31 @@ export class AudioManager {
         const { source } = voice;
         const reward = this.voices.get('reward')?.last;
         const softer = this.catVoice(cue.name) && reward && now - reward.time < 350;
-        const level = cue.scale * (mix[cue.name] ?? 1) * (softer ? 0.55 : 1);
+        const rapid = !loop && voice.last?.name === cue.name && now - voice.last.time < 240;
+        const level = cue.scale * (mix[cue.name] ?? 1) * (softer ? 0.55 : rapid ? 0.82 : 1);
         if (source.clip && source.clip !== clip) source.stop();
         source.clip = clip;
         source.loop = loop;
         source.volume = 0.85 * Math.max(0, Math.min(1, level)) * (loop ? contactGain(age) : 1);
         source.play();
         voice.last = loop ? cue : { ...cue, time: now };
+        if (!this.musicRequested || !source.volume) return;
+        if (cue.name === 'sfx_win') {
+            this.duck = 0.72;
+            this.duckTime = 0.65;
+        } else if (cue.name.startsWith('sfx_match_') || cue.name === 'box_clasp' || cue.name === 'sfx_harvest') {
+            this.duck = Math.min(this.duck, 0.85);
+            this.duckTime = Math.max(this.duckTime, 0.23);
+        }
     }
 
     public playMatchCombo(combo: number, volumeScale = 0.95): void {
-        const idx = Math.max(1, Math.min(6, combo));
-        this.playSfx(`sfx_match_${idx}`, volumeScale);
+        const now = Date.now();
+        if (combo < 6 || now - this.lastTop > 3000) this.phraseStep = 0;
+        const idx = combo >= 6 ? topPhrase[this.phraseStep] : Math.max(1, combo);
+        if (this.requestSfx(`sfx_match_${idx}`, volumeScale, false) && combo >= 6) {
+            this.phraseStep = (this.phraseStep + 1) % topPhrase.length;
+            this.lastTop = now;
+        }
     }
 }

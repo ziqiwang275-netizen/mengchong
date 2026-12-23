@@ -346,6 +346,27 @@ function legacyMilestones() {
 // 6D-3B: exercise the real v3 load and claim path, including the furniture count
 // on either side of every cap change. A cap limits the payout, never the balance.
 function offlineEarnings() {
+    const cat = CATS.find(c => c.id === 'cat_orange');
+    const pet = fresh(1);
+    for (const [xp, level, remaining, fraction, rate] of [
+        [0, 1, 20, 0, 0.5], [10, 1, 10, 0.5, 0.5], [19, 1, 1, 0.95, 0.5],
+        [20, 2, 20, 0, 0.58], [40, 3, 20, 0, 0.65], [60, 4, 20, 0, 0.73],
+        [79, 4, 1, 0.95, 0.73], [80, 5, 0, 1, 0.8], [100, 5, 0, 1, 0.8],
+    ]) {
+        pet.data.catAffection[cat.id] = xp;
+        assert.deepEqual(pet.catGrowth(cat), { level, remaining, fraction, rate, maxLevel: xp >= 80, full: xp === 100 });
+    }
+    pet.data.catAffection[cat.id] = 18;
+    assert.deepEqual(pet.addCatAffection(cat.id, 2), {level: 2, leveledUp: true});
+    pet.data.catAffection[cat.id] = 74;
+    assert.deepEqual(pet.recordWishFulfilled(cat.id, 10), {level: 5, leveledUp: true});
+    assert.equal(pet.data.catAffection[cat.id], 84);
+    pet.data.catAffection[cat.id] = 99;
+    assert.equal(pet.recordWishFulfilled(cat.id, 10).leveledUp, false);
+    assert.equal(new SaveManager().data.catAffection[cat.id], 100);
+    pet.data.catEquippedHat[cat.id] = 'hat_beret';
+    assert.equal(pet.catGrowth(cat).rate, 0.96);
+    console.log('[PASS] Album: affection tiers, pet, wish, level cap vs XP cap, v3 reload and hat');
     const caps = [160, 260, 400, 580, 800, 1000, 1200, 1400, 1600, 1800, 2000, 2200];
     assert.deepEqual(CATS.map(c => c.fishPerMin), [2, 3, 4, 4, 5, 6, 7, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 19, 20]);
     for (let n = 0; n <= furniture.length; n++) {
