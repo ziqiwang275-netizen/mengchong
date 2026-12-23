@@ -2,8 +2,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
-const ts = require(process.env.TYPESCRIPT_PATH ||
-    'C:/ProgramData/cocos/editors/Creator/3.8.8/resources/app.asar.unpacked/node_modules/typescript');
+const ts = require(process.env.TYPESCRIPT_PATH || (process.platform === 'darwin'
+    ? '/Applications/Cocos/Creator/3.8.8/CocosCreator.app/Contents/Resources/app.asar.unpacked/node_modules/typescript'
+    : 'C:/ProgramData/cocos/editors/Creator/3.8.8/resources/app.asar.unpacked/node_modules/typescript'));
 
 const project = path.resolve(__dirname, '../CozyCatTidy');
 const root = path.resolve(process.argv[2] || path.join(project, 'build/web-mobile'));
@@ -116,7 +117,7 @@ const types = {
     '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm',
     '.png': 'image/png', '.jpg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ttf': 'font/ttf',
 };
-http.createServer((req, res) => {
+const server = http.createServer((req, res) => {
     let pathname;
     try {
         pathname = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
@@ -135,4 +136,11 @@ http.createServer((req, res) => {
     }
     res.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream');
     fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
-}).listen(port, '127.0.0.1', () => console.log('猫咪整理屋 UI 验收 http://127.0.0.1:' + port + '/'));
+});
+server.once('error', error => {
+    if (error.code !== 'EADDRINUSE' || process.argv[3]) throw error;
+    console.log('默认端口已占用，改用系统分配的空闲端口');
+    server.listen(0, '127.0.0.1');
+});
+server.once('listening', () => console.log('猫咪整理屋 UI 验收 http://127.0.0.1:' + server.address().port + '/'));
+server.listen(port, '127.0.0.1');

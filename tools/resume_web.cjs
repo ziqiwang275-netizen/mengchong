@@ -1,0 +1,56 @@
+// Cross-machine Web Mobile check. Only the ignored build directory is written.
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const root = path.resolve(__dirname, '..');
+const project = path.join(root, 'CozyCatTidy');
+const mac = process.platform === 'darwin';
+const creator = process.env.COCOS_CREATOR || (mac
+    ? '/Applications/Cocos/Creator/3.8.8/CocosCreator.app/Contents/MacOS/CocosCreator'
+    : 'C:/ProgramData/cocos/editors/Creator/3.8.8/CocosCreator.exe');
+const ts = process.env.TYPESCRIPT_PATH || path.resolve(path.dirname(creator),
+    mac ? '../Resources' : 'resources', 'app.asar.unpacked/node_modules/typescript');
+const tsc = path.join(ts, 'bin/tsc');
+const python = process.env.PYTHON || (mac ? 'python3' : 'python');
+process.env.TYPESCRIPT_PATH = ts;
+
+function check(command, ...args) {
+    const result = spawnSync(command, args, { cwd: root, stdio: 'inherit' });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw Error(`检查失败 ${command} ${args.join(' ')}`);
+}
+
+if (!fs.existsSync(creator)) throw Error('请将 COCOS_CREATOR 指向 Cocos Creator 3.8.8 的可执行文件');
+if (!fs.existsSync(tsc)) throw Error('请将 TYPESCRIPT_PATH 指向 Creator 自带的 typescript 目录');
+console.log('Creator', creator, 'Node', process.version);
+check(python, '--version');
+for (const file of fs.readdirSync(__dirname).filter(f => /^regression.*\.cjs$/.test(f)).sort()) {
+    console.log(file);
+    check(process.execPath, path.join(__dirname, file));
+}
+check(python, path.join(__dirname, 'stress_test_v7.py'));
+
+// A fresh import catches missing metadata and cannot accidentally serve an old build.
+const builds = path.join(project, 'build');
+fs.mkdirSync(builds, { recursive: true });
+const work = fs.mkdtempSync(path.join(builds, 'resume-'));
+const copy = path.join(work, 'CozyCatTidy');
+fs.mkdirSync(copy);
+for (const entry of ['assets', 'settings', 'package.json', 'tsconfig.json', 'build-config-web.json']) {
+    fs.cpSync(path.join(project, entry), path.join(copy, entry), { recursive: true });
+}
+const log = path.join(work, 'creator.log');
+const output = path.join(copy, 'build/web-mobile');
+console.log('正在构建 Web Mobile，日志位于', log);
+const fd = fs.openSync(log, 'w');
+const build = spawnSync(creator, ['--project', copy, '--build', 'configPath=' + path.join(copy, 'build-config-web.json')],
+    { cwd: root, stdio: ['ignore', fd, fd] });
+fs.closeSync(fd);
+if (build.error) throw build.error;
+if (![0, 36].includes(build.status) || !/build Task \(web-mobile\) Finished/i.test(fs.readFileSync(log, 'utf8'))
+    || !fs.existsSync(path.join(output, 'index.html'))) {
+    throw Error(`Web Mobile 构建未确认完成，退出码 ${build.status}，请检查 ${log}`);
+}
+check(process.execPath, tsc, '-p', copy, '--noEmit', '--skipLibCheck', '--lib', 'es2020,dom');
+check(process.execPath, path.join(__dirname, 'preview_ui.cjs'), output);

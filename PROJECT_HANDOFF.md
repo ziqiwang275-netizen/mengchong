@@ -4,19 +4,37 @@
 
 ## 接手时先看
 
-**当前代码基线为 [4c44cd2](https://github.com/ziqiwang275-netizen/mengchong/commit/4c44cd2c2fae094a020cd461afc9944f40068c07)，包含 Poto 全量音频、移动端 UI 精修和可跨机器使用的验收脚本。** 拉取分支最新提交以同时取得本交接记录。用户已确认整体品质升级第一至第六阶段，含 6F-7。此后的 Poto 与 UI 版本已完成本地 Web 抽测，用户最终听感和视觉确认待补。7B 尚未启动，微信开发者工具和 iOS、Android 真机均待验。激励广告仍为模拟，未正式发行。
+**最新进度以 `origin/mengchong` 上包含本交接和 `tools/resume_web.cjs` 的版本为准。** 本轮从 `d2d555c` 继续，已完成到活动中心里程碑宝箱，待用户体验确认。此前的 `4c44cd2` 是 Poto 全量音频和前一版 UI 的基线。用户已确认整体品质升级第一至第六阶段，含 6F-7。7A 已归档，7B 尚未启动，微信开发者工具和 iOS、Android 真机均待验。激励广告仍为模拟，未正式发行。
 
 - 仓库为 [mengchong](https://github.com/ziqiwang275-netizen/mengchong)，分支为 `mengchong`。工作目录可能有外层旧工程和内层 `cat/`，先用 `git rev-parse --show-toplevel`、`git remote -v` 和 `git status -sb` 核对。保护本地修改，确认可快进时才用 `git pull --ff-only origin mengchong`。
 - 上一归档点为 `99654bc8a9e78e071610534bb79112adeb0cecdf`（7A）。可用 `git diff --stat 99654bc..4c44cd2` 查看此次替换范围。下文 7A 和第十一阶段的资源数量、端口和包体数据仅供历史对照。
 - 产品交接口径为 **v0.0.2**，[package.json](CozyCatTidy/package.json) 仍为 **0.0.1**。本轮未改版本或打发布标签。[README](README.md) 和[制作清单](art-source/A5/杂货铺首页/制作清单.md)中的杂货铺首页十一阶段独立于整体品质升级编号。测试脚本中的 v7 是历史命名。
 - 保留本地 `cozy_cat_tidy_save_v3` 兼容、非顺序购买、自由摆设、猫咪入住防重和已验收经济数值。关卡与经济以 `GameConfig.ts`、`SaveManager.ts` 为准。[策划案](游戏策划案_猫咪整理屋.md)仅供设计参考。
 
-## 公司电脑接续
+## 换机接续
+
+游戏代码与美术基线为 [1b2b28e](https://github.com/ziqiwang275-netizen/mengchong/commit/1b2b28ef64373aa7c102cbb3736269123a6f774c)。请拉取 `mengchong` 分支最新提交以同时取得启动脚本和本交接。运行 `git merge-base --is-ancestor 1b2b28e HEAD` 返回 0 表示已包含这批游戏改动。
 
 1. 若尚无仓库，在空闲目录执行 `git clone --branch mengchong https://github.com/ziqiwang275-netizen/mengchong.git cat`，进入 `cat`。已有仓库先核对根目录、远端、分支和改动。若存在本地修改或分叉，保留现场，避免覆盖、强推或重置。两个同名仓库可能指向同一远程，重点核对提交历史。
-2. 同步后执行 `git log -2 --oneline` 和 `git merge-base --is-ancestor 4c44cd2 HEAD`。后者退出码应为 0。确认存在 `tools/preview_ui.cjs`、`CozyCatTidy/assets/resources/CozyRound.ttf` 和 6 个 MP3。工程目录是仓库内的 `CozyCatTidy/`。
-3. 按下方[构建与回归](#构建与回归)用 Creator 3.8.8 重建 Web Mobile，并启动 [UI 验收脚本](tools/preview_ui.cjs)。新电脑需要 Node.js 和 Creator 自带 TypeScript。播放正式音频无需安装 Poto、音频模型或本机字体。执行压力测试另需 Python。
-4. 打开新机器的验收页，轻点画面开启声音。先验首页和弹窗，再进入代表关卡。仅在用户确认后进入 7B。若有问题，记录视口、操作、实际表现和复现频率。
+2. 确认在 `mengchong` 上且能安全快进后，执行 `git pull --ff-only origin mengchong`。用 `git log -3 --oneline` 和 `git rev-list --left-right --count HEAD...origin/mengchong` 核对，完全同步时为 `0 0`。若本地另有提交，不要自动推送。检查 `tools/resume_web.cjs`、`CozyCatTidy/assets/scripts/ui/LevelResult.ts` 和 `art-source/A8/` 均存在。
+3. 准备 Creator 3.8.8、Node.js 18 或更新版本、Python 3。先在 Creator 中完成首次启动所需的登录或授权。无需安装 npm 依赖、Poto 或系统字体。在仓库根目录运行 `node tools/resume_web.cjs`，保持终端运行。自定义路径见[构建与回归](#构建与回归)。
+4. 打开终端打印的本机地址。轻点画面开启声音，检查首页、活动中心 → 任务、宝箱和扭蛋花园，在 393 × 852 与 360 × 640 下看排版和操作。默认满装修临时档可直接试开两页宝箱。侧栏重置只影响这个标签页的临时档。公司电脑上的专用测试端口和临时进度不随 Git 迁移。
+
+### 本轮界面更新
+
+- 首页的资源、入口、猫咪心愿、家具互动和庄园全景，以及装扮、猫咪乐园、活动中心、设置和指南，统一了奶油原木手绘风格。关卡木牌、提示、工具栏、营业祝福、四大玩法及通关、失败、复活弹窗均有调整。共用结算界面见 `assets/scripts/ui/LevelResult.ts`。
+- [A8 原画](art-source/A8/)包含扭蛋花园和里程碑宝箱两张图集。运行时使用 `textures/garden/wish_*` 和 `textures/milestones/` 各 12 张 PNG 及其 .meta。保留原有音频、字体和共享图标。
+- 庄园任务按累计进度一次领取。12 档宝箱按实际家具件数开放，依次为 4、9、14、19、23、28、31、34、37、41、45、60。旧存档 ID 中的数字不等于门槛。任务和宝箱共用限时到账反馈，切页或连续领取时检查数量、红点、奖励防重和最后一档长文案。
+- 公司 Mac 已完成两种竖屏 Web 抽测，覆盖连续开箱、最后一档、翻页、重复点击、任务、花园和扭蛋。自动回归与本机预览不代表用户已验收。Creator 日志有时记录打包子进程 SIGTERM，需同时核对构建结束标记、实际产物和浏览器运行情况。下一步先复核最新版 UI 和听感，按用户反馈继续迭代。
+
+### 家里电脑接续提示词
+
+```text
+继续《猫咪整理屋 Cozy Cat Tidy》，用中文协作。仓库 https://github.com/ziqiwang275-netizen/mengchong.git ，分支 mengchong，工程 CozyCatTidy，Cocos Creator 3.8.8，目标为微信小游戏手机竖屏。
+先查本机是否已有同一仓库，核对 Git 根目录、远端、分支、提交和工作区。已有仓库仅在安全时 git pull --ff-only origin mengchong，没有则在空目录克隆指定分支。保护本地修改，不强制覆盖或重置。
+确认 HEAD 已包含 1b2b28e 且存在 tools/resume_web.cjs。读 PROJECT_HANDOFF.md、README.md、游戏策划案_猫咪整理屋.md 和 art-source 相关规范，以最新交接和源码为准。进度已到活动中心里程碑宝箱，暂不进入 7B。
+检查 Creator、Node、Python、115 个音频、字体和 A8 图标。在仓库根目录运行 node tools/resume_web.cjs，等检查与 Web Mobile 重建完成，打开终端打印的本机地址，用独立临时档进入活动中心的宝箱页给我验收。汇报检查结果和遗留问题，等我指定下一批。保持奶油原木手绘风格和已验收的玩法、经济与存档。未经新授权不加功能、不提交、不推送、不发布。
+```
 
 ### 新配乐与拟音
 
@@ -115,6 +133,12 @@
 动态界面沿用 `createUINode` 和 `UI_2D`。注册触摸事件前确保节点有 `UITransform`，使用 `touchTarget` 时检查相邻区域。圆角绘制沿用 `drawRoundedPanel` 的半径限制与圆角连接。修改布局或动效前先看[手机端适配规范](art-source/美术规范与替换顺序.md#微信小游戏手机端适配规范)。
 
 ## 构建与回归
+
+### 换机启动命令
+
+`node tools/resume_web.cjs` 依次运行 6 个回归脚本、v7 压力测试，在忽略目录 `CozyCatTidy/build/resume-*/` 下复制源码、资源与配置进行全新导入和 Web Mobile 构建，再执行 TypeScript 检查并启动 `tools/preview_ui.cjs`。默认只监听 `127.0.0.1:18664`，被占用时自动分配空闲端口。按 Ctrl+C 结束服务。后续编辑原工程，副本仅供本次验证。构建日志保存在副本旁的 `creator.log`。
+
+默认使用下方 Windows 安装位置或 macOS 的 `/Applications/Cocos/Creator/3.8.8/CocosCreator.app/Contents/MacOS/CocosCreator`。如有不同，仅在本机当前终端设置 `COCOS_CREATOR` 为可执行文件路径。Windows 用 `$env:COCOS_CREATOR = 'D:/实际目录/CocosCreator.exe'`，macOS 用 `export COCOS_CREATOR='/实际目录/CocosCreator.app/Contents/MacOS/CocosCreator'`。可选 `TYPESCRIPT_PATH` 指向 Creator 自带的 typescript 目录，`PYTHON` 指向 Python 3 可执行文件。不要将个人路径、账号凭据或缓存写入 Git。
 
 ### 可从源码运行的检查
 
