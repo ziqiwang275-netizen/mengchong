@@ -689,7 +689,7 @@ export function createGuideHand(
     toY: number,
     caption = '',
     captionY?: number,
-    swipeInPlace: boolean | 'strip' = false,
+    swipeInPlace: boolean | 'strip' | 'circle' | 'scrub' = false,
     trailInset = 0
 ): Node {
     const holder = createUINode('GuideHandHolder', parent);
@@ -739,13 +739,27 @@ export function createGuideHand(
 
     // For a tap, keep the paw beside the ingredient and clear of its name.
     const hand = createUINode('HandIcon', holder);
-    const gap = swipeInPlace === 'strip' ? 0 : swipeInPlace ? 76 : isDrag ? 57 : -16;
+    const gap = swipeInPlace === 'scrub' ? 26 : typeof swipeInPlace === 'string' ? 0
+        : swipeInPlace ? 76 : isDrag ? 57 : -16;
     const handX = isDrag ? fromX : Math.min(310, fromX + 68);
     hand.setPosition(handX, fromY - gap, 0);
     drawRoundedPanel(hand, 55, 55, 26, COLORS.cream, COLORS.binding, 2.5, true);
     createSpriteNode(hand, 'textures/ui/cat_paw_overlay', 40, 40, 0, 1);
 
-    if (isDrag) {
+    if (swipeInPlace === 'circle') {
+        const loop = tween<Node>();
+        const cx = (fromX + toX) / 2, radius = (toX - fromX) / 2;
+        for (let i = 1; i <= 16; i++) {
+            const angle = Math.PI - i * Math.PI / 8;
+            loop.to(0.085, { position: new Vec3(cx + radius * Math.cos(angle), fromY + radius * Math.sin(angle), 0) });
+        }
+        tween(hand).repeatForever(loop.delay(0.45)).start();
+    } else if (swipeInPlace === 'scrub') {
+        tween(hand).repeatForever(tween<Node>()
+            .to(0.48, { position: new Vec3(toX, toY - gap, 0) }, { easing: 'sineInOut' })
+            .to(0.48, { position: new Vec3(handX, fromY - gap, 0) }, { easing: 'sineInOut' })
+            .delay(0.62)).start();
+    } else if (isDrag) {
         tween(hand)
             .repeatForever(
                 tween()

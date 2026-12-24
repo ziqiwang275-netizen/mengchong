@@ -36,6 +36,7 @@ import { guideAction } from '../ui/ActionGuide';
 import { GameplayCallbacks } from './ShelfSortGame';
 
 const DRAG_LIFT_PX = 21;
+const REMOVE_CONFIRM_SECONDS = 1.6;
 const TRAY_Y = -246;
 const ROW_OFFSET = 67;
 const TRAY_WIDTH = 624;
@@ -84,6 +85,7 @@ export class PackingGame {
     private pieces: PieceState[] = [];
     private dragging: PieceState | null = null;
     private touchStartPt = new Vec2();
+    private dragOffset = new Vec2();
     private didDragMove = false;
     private touchId: number | null = null;
     private finished = false;
@@ -100,12 +102,15 @@ export class PackingGame {
     private progressLabel: Label | null = null;
     private packingTip: Label | null = null;
     private tipRemaining = 0;
+    private pendingRemoval: PieceState | null = null;
 
     private showPackingTip(message?: string, seconds = 0): void {
+        // Confirmation is valid only while its prompt is still visible.
+        this.pendingRemoval = null;
         this.tipRemaining = seconds;
         if (this.packingTip) this.packingTip.string = tr(message || (this.boxArt
-            ? '拖入空格，避开隔柱 · 轻点旋转'
-            : '拖进木箱填满空格 · 轻点旋转'));
+            ? '拖入空格，避开隔柱 · 轻点托盘物品旋转'
+            : '拖进木箱填满空格 · 轻点托盘物品旋转'));
     }
     private guideHandNode: Node | null = null;
     private placedHistory: PieceState[] = [];
@@ -612,7 +617,10 @@ export class PackingGame {
         if (this.finished || this.inSealCeremony || this.hintBusy || this.dragging || e.target !== this.root) return;
         const pt = this.toLocal(e);
         const hit = this.hitTestPiece(pt);
-        if (!hit) return;
+        if (!hit) {
+            if (this.pendingRemoval) this.showPackingTip();
+            return;
+        }
 
         if (this.guideHandNode && this.guideHandNode.isValid) {
             this.guideHandNode.destroy();
@@ -621,10 +629,23 @@ export class PackingGame {
 
         this.hintGfx.clear();
         this.dragging = hit;
-        this.showPackingTip(hit.placed ? '拖动换位置 · 轻点旋转并取出' : '拖进箱内 · 轻点旋转 90°');
+        if (hit !== this.pendingRemoval) {
+            this.showPackingTip(hit.placed ? '拖动换位置 · 连点两次取出' : '拖进箱内 · 轻点旋转 90°');
+        }
         this.touchId = e.getID();
         this.touchStartPt.set(pt);
         this.didDragMove = false;
+        // Keep the grabbed point fixed when repositioning. In the tray, convert
+        // the miniature to board units without magnifying its padded hit area.
+        const { position, scale } = hit.node;
+        const offset = (delta: number, zoom: number, cells: number) => {
+            if (hit.placed) return delta;
+            const limit = (cells - 1) * this.cellSize / 2;
+            return Math.max(-limit, Math.min(limit, delta / zoom));
+        };
+        this.dragOffset.x = offset(position.x - pt.x, scale.x, hit.shape[0].length);
+        this.dragOffset.y = offset(position.y - pt.y, scale.y, hit.shape.length)
+            + (hit.placed ? 0 : gestureDistance(DRAG_LIFT_PX));
 
         // Bring to front
         Tween.stopAllByTarget(hit.node);
@@ -639,10 +660,10 @@ export class PackingGame {
         if (!this.didDragMove && Vec2.distance(pt, this.touchStartPt) < gestureDistance(7)) return;
         if (!this.didDragMove) this.setTrayAppearance(this.dragging, false);
         this.didDragMove = true;
-        const y = pt.y + gestureDistance(DRAG_LIFT_PX);
+        const x = pt.x + this.dragOffset.x, y = pt.y + this.dragOffset.y;
         this.dragging.node.setScale(1, 1, 1);
-        this.dragging.node.setPosition(pt.x, y, 0);
-        this.updateDropPreview(this.dragging, pt.x, y);
+        this.dragging.node.setPosition(x, y, 0);
+        this.updateDropPreview(this.dragging, x, y);
     }
 
     private onTouchCancel(e: EventTouch): void {
@@ -651,6 +672,7 @@ export class PackingGame {
 
     public cancelGesture(): void {
         this.sealTouch = null;
+        if (this.pendingRemoval) this.showPackingTip();
         const piece = this.dragging;
         if (!piece) return;
         this.dragging = null;
@@ -680,14 +702,24 @@ export class PackingGame {
         this.previewGfx.clear();
 
         if (!this.didDragMove && Vec2.distance(pt, this.touchStartPt) < gestureDistance(7)) {
-            this.showPackingTip(piece.placed ? '顺时针转了 90°，已放回托盘' : '顺时针转了 90° · 拖进箱内试试', 1.4);
+            const rotated = this.rotateMatrix(piece.shape);
             if (piece.placed) {
+                const turns = rotated.length !== piece.shape.length ||
+                    rotated.some((row, r) => row.some((cell, c) => cell !== piece.shape[r][c]));
+                if (this.pendingRemoval !== piece) {
+                    this.restorePiece(piece);
+                    this.showPackingTip(turns ? '再点这件，旋转并取出' : '再点这件，放回托盘', REMOVE_CONFIRM_SECONDS);
+                    this.pendingRemoval = piece;
+                    return;
+                }
+                this.showPackingTip(turns ? '顺时针转了 90°，已放回托盘' : '已放回托盘', 1.4);
                 piece.placed = false;
                 piece.gridCol = piece.gridRow = -1;
                 this.placedHistory = this.placedHistory.filter(p => p !== piece);
+            } else {
+                this.showPackingTip('顺时针转了 90° · 拖进箱内试试', 1.4);
             }
-            // Short tap -> Rotate 90 degrees & neatly return to tray
-            piece.shape = this.rotateMatrix(piece.shape);
+            piece.shape = rotated;
             this.changedBoard = true;
             AudioManager.instance.playSfx('box_turn');
             const scale = this.getTrayScale(piece);
@@ -699,7 +731,12 @@ export class PackingGame {
             return;
         }
 
-        const snap = this.computeGridSnap(piece, pt.x, pt.y + gestureDistance(DRAG_LIFT_PX));
+        const snap = this.computeGridSnap(piece, pt.x + this.dragOffset.x, pt.y + this.dragOffset.y);
+        if (snap && piece.placed && snap.col === piece.gridCol && snap.row === piece.gridRow) {
+            this.showPackingTip();
+            this.restorePiece(piece);
+            return;
+        }
         const issue = snap ? this.placementIssue(piece, snap.col, snap.row) : '请把物品拖进箱内';
         if (snap && !issue) {
             this.showPackingTip(piece.placed ? '位置已调整' : '放好啦，继续装下一件', 1.2);

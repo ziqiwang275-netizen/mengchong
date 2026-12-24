@@ -9,10 +9,11 @@ const tracks = {
     nap: 'scene_nap', stars: 'scene_stars', welcome: 'scene_home',
 } as const;
 type Track = keyof typeof tracks;
-// Match the six Poto masters by ear, leaving more headroom for timed play and ASMR.
+// Linear gains for the six masters: about -28 to -30 LUFS in normal play.
+// Keep the softer nap track near -33 LUFS so touch textures stay in front.
 const musicGain: Record<typeof tracks[Track], number> = {
-    bgm_cozy: 0.265, scene_stars: 0.26, scene_home: 0.223,
-    scene_tidy: 0.234, bgm_rush: 0.212, scene_nap: 0.205,
+    bgm_cozy: 0.83, scene_stars: 0.80, scene_home: 0.65,
+    scene_tidy: 0.72, bgm_rush: 0.65, scene_nap: 0.62,
 };
 const topPhrase = [6, 5, 6, 4, 6, 5];
 const nightRooms = new Set<ManorZoneId>(['terrace', 'library', 'music_room', 'observatory']);
@@ -56,22 +57,23 @@ function layerOf(name: string): Layer {
 
 const mix: Record<string, number> = {
     asmr_loop_ripple: 0.50, asmr_drop: 0.53,
-    asmr_loop_spade: 0.55, asmr_loop_soil: 0.52, asmr_loop_sprinkle: 0.48,
+    asmr_loop_spade: 0.55, asmr_loop_soil: 0.45, asmr_loop_sprinkle: 0.48,
     asmr_loop_sun: 0.39, asmr_bloom: 0.56,
     asmr_loop_pipe: 0.53, asmr_loop_smooth: 0.48, asmr_berry: 0.62,
-    asmr_loop_bake: 0.37, asmr_loop_satin: 0.51, asmr_knot: 0.53,
+    asmr_loop_bake: 0.45, asmr_loop_satin: 0.45, asmr_knot: 0.53,
     asmr_loop_comb: 0.45, asmr_loop_suds: 0.47, asmr_loop_rinse: 0.46, asmr_loop_air: 0.34,
-    asmr_loop_wipe: 0.45, asmr_loop_slice: 0.53, asmr_loop_wax: 0.56, asmr_loop_buff: 0.48,
+    asmr_loop_wipe: 0.45, asmr_loop_slice: 0.46, asmr_loop_wax: 0.56, asmr_loop_buff: 0.48,
     asmr_peel: 0.63, asmr_clear: 0.55, asmr_knock: 0.58, asmr_lock: 0.66,
     box_drop_soft: 0.64, box_drop_paper: 0.54, box_drop_wood: 0.58,
     box_drop_ceramic: 0.70, box_drop_glass: 0.76, box_drop_tin: 0.68,
-    box_turn: 0.65, box_return: 0.48, box_fold: 0.69, box_tape: 0.62, box_clasp: 0.74,
-    tray_cup: 0.72, tray_bottle: 0.68, tray_plate: 0.64, tray_paper: 0.54, tray_tin: 0.62,
+    box_turn: 0.65, box_return: 0.48, box_fold: 0.69, box_tape: 0.73, box_clasp: 0.74,
+    tray_cup: 0.68, tray_bottle: 0.76, tray_plate: 0.64, tray_paper: 0.65, tray_tin: 0.62,
     tray_serve: 0.60, tray_streak: 0.48, tray_fever: 0.53, tray_gold: 0.56,
     shelf_glass: 0.57, shelf_ceramic: 0.62, shelf_wood: 0.61, shelf_paper: 0.60,
-    shelf_soft: 0.50, shelf_tin: 0.72, shelf_pack: 0.49, shelf_peel: 0.61, shelf_latch: 0.68,
-    sfx_btn: 0.67, sfx_place: 0.82, sfx_paper: 0.50, sfx_hammer: 0.68,
-    sfx_harvest: 0.69, sfx_win: 0.70, sfx_tape: 0.74, sfx_pickup: 0.77, sfx_meow: 0.75,
+    shelf_soft: 0.50, shelf_tin: 0.72, shelf_pack: 0.49, shelf_peel: 0.73, shelf_latch: 0.62,
+    sfx_btn: 0.76, sfx_place: 0.82, sfx_paper: 0.50, sfx_hammer: 0.68,
+    sfx_harvest: 0.69, sfx_win: 0.70, sfx_tape: 0.74, sfx_pickup: 0.77, sfx_meow: 0.62,
+    cat_chirp: 0.85, cat_sleepy: 0.86, room_crystal: 0.85,
 };
 const gaps: Record<string, number> = {
     asmr_drop: 145, asmr_bloom: 160, asmr_berry: 130, asmr_knot: 200,
@@ -267,8 +269,10 @@ export class AudioManager {
         if (!this.musicRequested || (this.waitingForGesture && !source.playing)) return;
         const step = Math.min(dt, 0.08);
         const volume = source.volume;
+        // Scale ramps with the current track so a louder mix doesn't delay switches.
+        const ramp = step * this.musicLevel;
         if (this.switching) {
-            source.volume = Math.max(0, volume - step * 1.55);
+            source.volume = Math.max(0, volume - ramp / 0.15);
             if (source.volume <= 0.003) this.refreshBgm();
             return;
         }
@@ -280,8 +284,8 @@ export class AudioManager {
         if (Math.abs(volume - target) < 0.0001) return;
         // Fast, shallow attack. Recover more slowly so successive matches
         // share one dip instead of pumping the soundtrack on every tap.
-        const speed = volume > target ? 0.84 : volume < this.musicLevel * 0.68 ? 0.72 : 0.18;
-        source.volume = volume + Math.sign(target - volume) * Math.min(Math.abs(target - volume), step * speed);
+        const speed = volume > target ? 3.6 : volume < this.musicLevel * 0.68 ? 3 : 0.8;
+        source.volume = volume + Math.sign(target - volume) * Math.min(Math.abs(target - volume), ramp * speed);
     }
 
     public setHidden(hidden: boolean): void {
@@ -462,10 +466,10 @@ export class AudioManager {
         voice.last = loop ? cue : { ...cue, time: now };
         if (!this.musicRequested || !source.volume) return;
         if (cue.name === 'sfx_win') {
-            this.duck = 0.72;
+            this.duck = 0.78;
             this.duckTime = 0.65;
         } else if (cue.name.startsWith('sfx_match_') || cue.name === 'box_clasp' || cue.name === 'sfx_harvest') {
-            this.duck = Math.min(this.duck, 0.85);
+            this.duck = Math.min(this.duck, 0.90);
             this.duckTime = Math.max(this.duckTime, 0.23);
         }
     }

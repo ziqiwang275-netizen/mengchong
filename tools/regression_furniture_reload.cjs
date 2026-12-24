@@ -1787,10 +1787,25 @@ console.log('PASS panorama: twelve rooms, five portrait sizes, simulated capsule
         };
         prefs.bgmEnabled = true;
         prefs.asmrPureMode = false;
-        a.setBgmTrack('cozy');
-        tickMix(50);
+        // Integrated LUFS measured on the current v0.0.5 MP3s before linear gain.
+        for (const [track, clip, master] of [
+            ['rush','bgm_rush',-25.9], ['nap','scene_nap',-29.2],
+            ['welcome','scene_home',-25.2], ['stars','scene_stars',-26.9],
+            ['tidy','scene_tidy',-26.3], ['cozy','bgm_cozy',-26.5],
+        ]) {
+            a.setBgmTrack(track);
+            tickMix(8);
+            assert.equal(bgm.clip, clip, 'switch within 160 ms');
+            tickMix(34);
+            const level = master + 20 * Math.log10(bgm.volume);
+            const [min, max] = track === 'nap' ? [-33.8,-32.8] : [-30,-27.8];
+            assert(bgm.playing && level >= min && level <= max, clip + ' estimated LUFS ' + level);
+            const settled = bgm.volume;
+            tickMix(10);
+            assert.equal(bgm.volume, settled, 'fade should be complete');
+        }
         const homeVolume = bgm.volume;
-        assert(homeVolume > 0.2 && homeVolume < 0.28);
+        assert(homeVolume >= 0.81 && homeVolume <= 0.85);
         a.setBgmTrack('nap');
         tickMix(3);
         assert(bgm.volume < homeVolume && bgm.clip === 'bgm_cozy');
@@ -1804,7 +1819,7 @@ console.log('PASS panorama: twelve rooms, five portrait sizes, simulated capsule
             a.playMatchCombo(6);
             tickMix(4);
             assert.equal(nodes[2].source.clip, 'sfx_match_'+tone);
-            assert(bgm.volume < tidyVolume && bgm.volume > tidyVolume * 0.8);
+            assert(Math.abs(bgm.volume / tidyVolume - 0.90) < 0.001);
             tickMix(12);
         }
         tickMix(160);
@@ -1819,7 +1834,9 @@ console.log('PASS panorama: twelve rooms, five portrait sizes, simulated capsule
         a.playSfx('sfx_win');
         a.clearEffects('popup');
         tickMix(15);
-        assert(bgm.volume < tidyVolume * 0.8);
+        assert(Math.abs(bgm.volume / tidyVolume - 0.78) < 0.001);
+        tickMix(34);
+        assert.equal(bgm.volume, tidyVolume, 'win duck releases within one second');
         a.setHidden(true);
         tickMix(50);
         assert(nodes.every(n => !n.source.playing));

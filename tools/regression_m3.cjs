@@ -7,7 +7,8 @@ const ts = require(process.env.TYPESCRIPT_PATH ||
 const noop = () => {};
 const save = { data: { props: { magnet: 2 } }, recordRushOrderServed: noop, save: noop };
 const modules = {
-    cc: { Color: class {}, Vec2: { distance: (a, b) => Math.hypot(b.x - a.x, b.y - a.y) } },
+    cc: { Color: class {}, Vec2: { distance: (a, b) => Math.hypot(b.x - a.x, b.y - a.y) },
+        Tween: { stopAllByTarget: noop } },
     AudioManager: { AudioManager: { instance: {
         playSfx: noop, playMatchCombo: noop, delayedEffect(name) { return () => this.playSfx(name); },
         playStroke: noop, updateStroke: noop,
@@ -495,14 +496,24 @@ function puzzle(level) {
 for (const id of [3, 7, 11, 15, 21, 25]) {
     const g = puzzle(getLevelConfig(id));
     const gfx = { moveTo: noop, lineTo: noop, stroke: noop, fill: noop, close: noop, circle: noop,
-        ellipse: noop, clear: noop, arc: noop };
-    for (const kind of ({3:['tape','screw'],7:['mud','fur'],11:['foam'],15:['cream','petal'],21:['water','foam'],25:['foam','water']})[id]) {
+        ellipse: noop, clear: noop, arc: noop, quadraticCurveTo: noop };
+    for (const kind of ({3:['tape','screw'],7:['mud','fur','water'],11:['mud','foam'],15:['cream','petal'],21:['water','foam'],25:['fur','mud','foam','water']})[id]) {
         const target = { kind, ringGfx: gfx, overlay: { setScale: noop, setPosition: noop },
+            material: { setScale: noop, setPosition: noop, getComponent: () => ({}) },
             x: 13, y: -20, hp: 65, maxHp: 100, contactX: 3, contactY: -5 };
         AsmrBonusGame.prototype.drawWorkProgress.call(g, target);
         assert.deepEqual([target.hp, target.x, target.y, target.ringGfx], [65, 13, -20, gfx]);
     }
-    g.toolCursorNode = { isValid: true, active: true };
+    let prev;
+    g.toolCursorNode = { isValid: true, setPosition(x, y) {
+        assert(Math.abs(x) <= 314 && y >= 45);
+        if (prev) assert(x > prev.x && Math.hypot(x - prev.x, y - prev.y) <= 1.01);
+        prev = { x, y };
+    }};
+    for (let x = -295; x <= 295; x++) g.positionTool({x, y: 0});
+    assert(g.toolCursorNode.active);
+    g.positionTool({x: 296, y: 0});
+    assert(!g.toolCursorNode.active);
     g.stroke = { worked: true, id: 3 };
     const before = g.targets.map(t => t.hp);
     g.cancelGesture();
@@ -566,6 +577,39 @@ function runStroke(samples) {
     assert(Math.abs(t.hp - 56) < 0.001);
 }
 for (const samples of [1, 6, 30, 60, 120]) runStroke(samples);
+{
+    const g = puzzle(getLevelConfig(15));
+    g.selectedTool = 'soap';
+    const t = g.targets[0];
+    for (const side of [-1, 1]) {
+        g.stroke = { worked: false };
+        const a = { x: t.x + side * 60, y: t.y };
+        g.scrubAt(a.x, a.y, 10);
+        g.scrubSegment(a, {x: t.x + side * 10, y: t.y + 8});
+        g.cancelGesture();
+    }
+    assert.equal(t.icingTrail.filter(p => p.start).length, 2);
+    assert(t.icingTrail.every(p => Math.hypot(p.x, p.y) <= 36.001));
+    let x, lines = 0;
+    g.drawIcingTrail(t, {moveTo(px) { x = px; }, lineTo(px) {
+        assert(x * px > 0, 'do not bridge separate strokes');
+        lines++;
+    }, stroke: noop, circle: noop, fill: noop}, 0.7);
+    assert(lines > 0);
+    assert(Math.abs(t.hp - (80 - 1.1 * Math.hypot(50, 8))) < 0.001);
+    for (const id of [3, 7, 11, 15, 21, 25]) {
+        const game = puzzle(getLevelConfig(id));
+        const spot = game.targets.find(a => !game.isTargetBlocked(a));
+        game.selectedTool = spot.requiredTool;
+        for (let i = 0; i < 10; i++) {
+            game.stroke = { worked: false };
+            game.scrubAt(spot.x, spot.y, 10);
+            game.cancelGesture();
+            assert.equal(game.completedWorkUnits, i === 9 ? 1 : 0);
+        }
+    }
+    console.log('PASS continuous ASMR cursor, separate icing strokes, six tap fallbacks');
+}
 const foley = modules.AudioManager.AudioManager.instance;
 const heard = [];
 foley.playStroke = x => heard.push(x);

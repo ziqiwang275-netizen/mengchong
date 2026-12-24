@@ -1287,6 +1287,10 @@ export class ShelfSortGame {
         }
     }
 
+    private openingCenterY(s: SlotData, step: number): number {
+        return -s.h / 2 + 9 + Math.min(s.h - 14, step + 10) / 2;
+    }
+
     private setSlotHighlight(slot: SlotData | null, pos = -1, invalid = false, source?: SlotData): void {
         if (this.guideHandNode?.isValid) this.guideHandNode.active = !source;
         for (const s of this.slots) {
@@ -1294,7 +1298,7 @@ export class ShelfSortGame {
             // Only mark legal front-row openings. Never inspect hidden goods or suggest a solution.
             if (source && s !== source && !this.blocked(s)) {
                 const step = (s.w - 18) / 3;
-                const y = -s.h / 2 + 9 + Math.min(s.h - 14, step + 10) / 2;
+                const y = this.openingCenterY(s, step);
                 const g = s.highlightGfx;
                 if (s.layers[0].includes(null)) g.node.setSiblingIndex(s.node.children.length - 1);
                 for (let i = 0; i < 3; i++) {
@@ -1331,7 +1335,7 @@ export class ShelfSortGame {
                 const x = pos < 0 ? 0 : (pos - 1) * step;
                 const width = pos < 0 ? s.w - 6 : step;
                 const height = pos < 0 ? s.h - 6 : Math.min(s.h - 14, step + 10);
-                const y = pos < 0 ? -height / 2 : -s.h / 2 + 9;
+                const y = (pos < 0 ? 0 : this.openingCenterY(s, step)) - height / 2;
                 g.node.setSiblingIndex(s.node.children.length - 1);
                 g.lineWidth = 9;
                 g.strokeColor = new Color(255, 249, 219, 220);
@@ -1439,6 +1443,15 @@ export class ShelfSortGame {
         this.setSlotHighlight(slot, pos, false, slot);
     }
 
+    // Use the lifted item for both hover and release, including a fast swipe
+    // with no move event. Keep the lift small on densely spaced shelves.
+    private dragTarget(pt: Vec2, source: SlotData) {
+        const y = pt.y + Math.min(gestureDistance(18), source.h / 4);
+        const slot = this.findSlotAt(new Vec2(pt.x, y));
+        const pos = slot && slot !== source ? this.dropIndex(slot, pt.x) : -1;
+        return { slot, pos, y };
+    }
+
     private onTouchMove(e: EventTouch): void {
         const press = this.press;
         if (!press || e.getID() !== press.id) return;
@@ -1462,10 +1475,19 @@ export class ShelfSortGame {
             goods.setScale(0.86, 0.86, 1);
             tween(goods).to(0.1, { scale: new Vec3(1, 1, 1) }, { easing: 'quadOut' }).start();
         }
-        this.draggingNode.setPosition(pt.x, pt.y + gestureDistance(38), 0);
-        const target = this.findSlotAt(pt);
+        const { slot: target, pos: index, y } = this.dragTarget(pt, slot);
         const hover = target === slot ? null : target;
-        const index = hover ? this.dropIndex(hover, pt.x) : -1;
+        // Ease into the highlighted opening without jumping across occupied goods.
+        let x = pt.x, displayY = y;
+        if (hover && index >= 0) {
+            const step = (hover.w - 18) / 3;
+            const dx = hover.x + (index - 1) * step - x;
+            const dy = hover.y + this.openingCenterY(hover, step) - y;
+            const pull = Math.max(0, 1 - Math.hypot(dx, dy) / step);
+            x += dx * pull;
+            displayY += dy * pull;
+        }
+        this.draggingNode.setPosition(x, displayY, 0);
         if (this.dragHover?.slot === hover && this.dragHover.pos === index) return;
         this.dragHover = { slot: hover, pos: index };
         this.setSlotHighlight(hover, index, index < 0, slot);
@@ -1496,30 +1518,33 @@ export class ShelfSortGame {
         }
         if (!moved) {
             if (selected?.slotIdx === slot.index && selected.posIdx === pos) return;
-            this.selected = { slotIdx: slot.index, posIdx: pos };
-            const holder = slot.frontNodes?.[pos];
-            if (holder) {
-                const y = holder.position.y;
-                this.lifted = { node: holder, y };
-                Tween.stopAllByTarget(holder);
-                holder.setScale(1, 1, 1);
-                tween(holder).to(0.11, { position: new Vec3(holder.position.x, y + 9, 0) }, { easing: 'quadOut' }).start();
-            }
-            this.setSlotHighlight(slot, pos, false, slot);
+            this.selectItem(slot, pos);
             return;
         }
-        const target = this.findSlotAt(pt);
+        const { slot: target, pos: index } = this.dragTarget(pt, slot);
         if (!target || target === slot) {
             this.showNotice(target ? '拖到另一格的空位' : '没放进货架，已归位', 2);
             return;
         }
-        const index = this.dropIndex(target, pt.x);
         if (index < 0) {
             this.showNotice(target.taped ? '先点开胶带' : target.pawBlocked ? '先点猫爪'
                 : target.lockCount ? '玻璃柜尚未解锁' : '这格已满，换个空位', 2);
             return;
         }
         this.executeMove(slot.index, pos, target.index, index);
+    }
+
+    private selectItem(slot: SlotData, pos: number): void {
+        this.selected = { slotIdx: slot.index, posIdx: pos };
+        const holder = slot.frontNodes?.[pos];
+        if (holder) {
+            const y = holder.position.y;
+            this.lifted = { node: holder, y };
+            Tween.stopAllByTarget(holder);
+            holder.setScale(1, 1, 1);
+            tween(holder).to(0.11, { position: new Vec3(holder.position.x, y + 9, 0) }, { easing: 'quadOut' }).start();
+        }
+        this.setSlotHighlight(slot, pos, false, slot);
     }
 
     private onTouchCancel(e: EventTouch): void {
@@ -1820,8 +1845,9 @@ export class ShelfSortGame {
         const rowSlots = this.slots.slice(0, cols);
         if (rowSlots.some(s => s.taped || s.pawBlocked || s.lockCount > 0)) return;
 
-        // Clear selection & undo history so indices never desync after conveyor shift
-        this.cancelGesture();
+        // Follow the exact slot, even when several items look identical.
+        const selected = this.selected;
+        if (selected && selected.slotIdx < cols) this.cancelGesture();
         this.history = [];
 
         const lastLayers = rowSlots[cols - 1].layers;
@@ -1833,6 +1859,11 @@ export class ShelfSortGame {
         rowSlots[0].layers = lastLayers;
         rowSlots[0].mysteryMask = lastMask;
         rowSlots.forEach(s => this.renderSlot(s));
+        if (selected) {
+            const { slotIdx, posIdx } = selected;
+            if (slotIdx < cols) this.selectItem(rowSlots[(slotIdx + 1) % cols], posIdx);
+            else this.setSlotHighlight(this.slots[slotIdx], posIdx, false, this.slots[slotIdx]);
+        }
     }
 
     private updateProgressUI(): void {

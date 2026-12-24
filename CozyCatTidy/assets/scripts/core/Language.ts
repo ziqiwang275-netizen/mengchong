@@ -816,8 +816,8 @@ const english: Record<string, string> = {
     "已重新排布并拆开盲盒": "Shuffled and opened mystery boxes!",
 
     // Packing
-    "拖入空格，避开隔柱 · 轻点旋转": "Avoid posts · Tap to rotate",
-    "拖进木箱填满空格 · 轻点旋转": "Fill the box · Tap to turn",
+    "拖入空格，避开隔柱 · 轻点托盘物品旋转": "Avoid posts · Tap tray items to turn",
+    "拖进木箱填满空格 · 轻点托盘物品旋转": "Fill box · Tap tray items to turn",
     "保住连胜 · 加时 45 秒": "Streak saved · +45s",
     "快递车要出发啦！": "The truck is leaving!",
     "拖到绿框里试试 · 轻点物品可旋转": "Drag to the green outline · Tap to rotate",
@@ -829,7 +829,10 @@ const english: Record<string, string> = {
     "免费放入 1 件": "Place one for free",
     "隔柱": "Post",
     "保温": "Cold",
-    "拖动换位置 · 轻点旋转并取出": "Drag to move · Tap to rotate and remove",
+    "拖动换位置 · 连点两次取出": "Drag to move · Tap twice to remove",
+    "再点这件，旋转并取出": "Tap again to turn and remove",
+    "再点这件，放回托盘": "Tap again to return to tray",
+    "已放回托盘": "Returned to tray",
     "拖进箱内 · 轻点旋转 90°": "Drag to pack · Tap to turn 90°",
     "顺时针转了 90°，已放回托盘": "Turned 90° clockwise and returned to tray.",
     "顺时针转了 90° · 拖进箱内试试": "Turned 90° · Drag into the box.",

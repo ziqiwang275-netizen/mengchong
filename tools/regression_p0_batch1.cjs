@@ -314,6 +314,146 @@ function pointer(game, x, y, id = 1) {
     save.save();
 }
 console.log('PASS M2 gesture ownership, cancel, tap, nearest slot, snap, invalid drop and undo');
+{
+    const g = packing(28);
+    g.toLocal = e => new Vec(e.x, e.y);
+    const bar = g.pieces.find(p => p.shape[0].length === 4);
+    const single = g.pieces.find(p => p.shape.length === 1 && p.shape[0].length === 1);
+    const cs = g.cellSize, x = g.gridOriginX + cs / 2, y = g.gridOriginY - 3.5 * cs;
+    // Pick up the leftmost cell of the scaled tray piece and keep it under the pointer.
+    g.onTouchStart(pointer(g, bar.trayX - 1.5 * cs * bar.node.scale.x, bar.trayY));
+    g.onTouchEnd(pointer(g, x, y - 42));
+    settle();
+    assert(bar.placed && bar.gridCol === 0 && bar.gridRow === 3);
+    for (const [from, to, col] of [[0, 1, 1], [1, 2, 2], [5, 4, 1]]) {
+        g.onTouchStart(pointer(g, x + from * cs, y));
+        const end = pointer(g, x + to * cs, y);
+        g.onTouchMove(end);
+        assert.equal(bar.node.position.x, x + (col + 1.5) * cs);
+        assert.equal(bar.node.position.y, y);
+        g.onTouchEnd(end);
+        settle();
+        assert.equal(bar.gridCol, col);
+        checkBoard(g);
+    }
+    g.placePieceOnGrid(single, 3, 1);
+    settle();
+    const start = pointer(g, x + cs, y);
+    g.onTouchStart(start);
+    g.onTouchMove(pointer(g, x, y));
+    g.onTouchEnd(start);
+    settle();
+    assert(!g.packingTip.string.includes('位置已调整'));
+    assert.deepEqual(g.placedHistory, [bar, single]);
+    g.undoLast();
+    settle();
+    assert(bar.placed && !single.placed);
+    checkBoard(g);
+}
+{
+    const g = new ShelfSortGame(node('parent'), config.getLevelConfig(14), {});
+    buttons.get('跳过祝福')();
+    g.uiPosToLocal = e => new Vec(e.x, e.y);
+    const moves = [];
+    g.executeMove = (...args) => moves.push(args);
+    const [source, upper, lower] = [g.slots[9], g.slots[7], g.slots[10]];
+    source.layers[0][1] = 'milk';
+    upper.layers[0][1] = lower.layers[0][1] = null;
+    const start = pointer(g, source.x, source.y);
+    const seam = pointer(g, upper.x, upper.y - 96);
+    assert.equal(g.findSlotAt(seam), lower);
+    for (const end of [seam, pointer(g, lower.x, lower.y)]) {
+        const expected = end === seam ? upper : lower;
+        g.onTouchStart(start);
+        g.onTouchMove(end);
+        assert.equal(g.dragHover.slot, expected);
+        assert.equal(g.dragHover.pos, 1);
+        assert.equal(g.findSlotAt(g.draggingNode.position), expected);
+        g.onTouchEnd(end);
+        assert.deepEqual(moves.pop(), [source.index, 1, expected.index, 1]);
+    }
+    g.onTouchStart(start);
+    g.onTouchEnd(seam);
+    assert.deepEqual(moves.pop(), [source.index, 1, upper.index, 1]);
+}
+console.log('PASS L28 bar grip and unchanged undo order, L14 lifted hover and fast release');
+{
+    const g = packing(28);
+    g.toLocal = e => new Vec(e.x, e.y);
+    const single = g.pieces.find(p => p.shape.length === 1 && p.shape[0].length === 1);
+    const bar = g.pieces.find(p => p.shape[0].length === 4);
+    g.placePieceOnGrid(single, 3, 1);
+    g.placePieceOnGrid(bar, 0, 3);
+    settle();
+    const at = p => pointer(g, p.node.position.x, p.node.position.y);
+    const tap = e => { g.onTouchStart(e); g.onTouchEnd(e); settle(); };
+    const candle = at(single), middle = at(bar);
+    tap(candle);
+    assert.match(g.packingTip.string, /再点这件，放回托盘/);
+    g.update(1.7);
+    tap(candle);
+    tap(middle);
+    assert.match(g.packingTip.string, /旋转并取出/);
+    tap(candle);
+    g.cancelGesture();
+    tap(candle);
+    tap(pointer(g, 0, -365));
+    tap(candle);
+    assert.deepEqual(g.placedHistory, [single, bar]);
+    checkBoard(g);
+    g.update(1.2);
+    tap(candle);
+    assert(!single.placed && bar.placed);
+    assert.equal(g.packingTip.string, '已放回托盘');
+    tap(middle);
+    g.onTouchStart(middle);
+    const end = pointer(g, middle.x + g.cellSize, middle.y);
+    g.onTouchMove(end);
+    g.onTouchEnd(end);
+    settle();
+    assert(bar.gridCol === 1 && bar.placed);
+    tap(end);
+    assert(bar.placed && bar.shape.length === 1);
+    tap(end);
+    assert(!bar.placed && bar.shape.length === 4);
+    checkBoard(g);
+}
+{
+    const g = new ShelfSortGame(node('parent'), config.getLevelConfig(14), {});
+    buttons.get('跳过祝福')();
+    g.uiPosToLocal = e => new Vec(e.x, e.y);
+    const tap = s => {
+        const e = pointer(g, s.x, s.y);
+        g.onTouchStart(e);
+        g.onTouchEnd(e);
+    };
+    const [left, center, right] = g.slots, lower = g.slots[9], target = g.slots[10];
+    for (const s of [left, center, right, lower, target]) {
+        s.layers[0] = ['milk', s === target ? null : 'jam_jar', 'milk'];
+        s.mysteryMask = [false, false, false];
+        g.renderSlot(s);
+    }
+    const original = right.layers;
+    tap(right);
+    for (const next of [left, center]) {
+        g.update(8.8);
+        assert.equal(next.layers, original);
+        assert.deepEqual(g.selected, { slotIdx: next.index, posIdx: 1 });
+        assert.equal(g.lifted.node, next.frontNodes[1]);
+    }
+    tap(target);
+    assert.equal(original[0][1], null);
+    assert.equal(target.layers[0][1], 'jam_jar');
+    assert(!g.selected && g.history.length === 1);
+    tap(lower);
+    const lifted = g.lifted;
+    g.update(8.8);
+    assert.equal(g.lifted, lifted);
+    assert(!g.history.length && g.selected.slotIdx === lower.index);
+    tap(lower);
+    assert(!g.selected && !g.lifted);
+}
+console.log('PASS packing confirmation, expiry and drag, conveyor selection across wrap and fixed rows');
 const first = packing(13);
 first.showHint();
 first.update(30);

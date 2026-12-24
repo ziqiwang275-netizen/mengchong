@@ -76,6 +76,7 @@ interface PuzzleTarget {
     contactX?: number;
     contactY?: number;
     peelFromRight?: boolean;
+    icingTrail?: { x: number; y: number; start: boolean }[];
     focus?: Node;
     nextStage?: {
         kind: PuzzleTarget['kind'];
@@ -123,7 +124,7 @@ export class AsmrBonusGame {
     private lastFinishSound = 0;
     private lastHintTime = 0;
     private hintReadyAt = 0;
-    private stroke: { id: number; point: Vec2; worked: boolean } | null = null;
+    private stroke: { id: number; point: Vec2; worked: boolean; piping?: PuzzleTarget } | null = null;
     private tipTime = 0;
     private finished = false;
 
@@ -634,6 +635,7 @@ export class AsmrBonusGame {
         t.ringGfx = undefined;
         t.material = t.overlay = undefined;
         t.contactX = t.contactY = t.peelFromRight = undefined;
+        t.icingTrail = undefined;
 
         const blocked = this.isTargetBlocked(t);
         t.focus = undefined;
@@ -727,14 +729,21 @@ export class AsmrBonusGame {
             if (garden && t.kind === 'water') {
                 sprite.setScale(0.9 + 0.24 * f, 0.86 + 0.34 * f, 1);
                 sprite.setPosition(0, 9 * f, 0);
+            } else if (t.kind === 'fur') {
+                // Pull the covering with the comb, but leave the hit area on the mat.
+                const size = 1 - 0.56 * f;
+                sprite.setScale(size * (1 + Math.abs(x) / 180), size, 1);
+                sprite.angle = garden ? -x * 0.6 : -x * 0.42;
+                sprite.setPosition(x * 0.38, y * 0.16 + (garden ? 28 : 15) * f, 0);
+                const opacity = sprite.getComponent(UIOpacity) || sprite.addComponent(UIOpacity);
+                opacity.opacity = Math.round(255 - 206 * f);
+                this.drawLooseFibres(g, x, f, garden);
             } else if (t.kind === 'screw') {
                 sprite.angle = -125 * f;
                 sprite.setScale(1 - f * 0.15, 1 - f * 0.15, 1);
             } else {
-                const comb = t.kind === 'fur';
-                const size = 1 - f * (comb ? 0.43 : 0.24);
+                const size = 1 - f * 0.24;
                 sprite.setScale(size, size, 1);
-                if (comb) sprite.setPosition(x * 0.23, 12 * f, 0);
                 const opacity = sprite.getComponent(UIOpacity) || sprite.addComponent(UIOpacity);
                 opacity.opacity = Math.round(255 - 166 * f);
             }
@@ -743,12 +752,19 @@ export class AsmrBonusGame {
             const direction = t.peelFromRight ? -1 : 1;
             const start = -105 * direction;
             const end = start + 210 * direction * f;
-            g.lineWidth = 7;
-            g.strokeColor = new Color(153, 89, 42, 204);
-            g.moveTo(start, 0); g.lineTo(end, 0); g.stroke();
+            // The two edges part behind the blade. Never cover the number or cutter.
+            const gap = 4 + 8 * f;
+            g.fillColor = new Color(132, 74, 38, 218);
+            g.moveTo(start, gap); g.lineTo(end, 0); g.lineTo(start, -gap);
+            g.close(); g.fill();
+            g.lineWidth = 3;
+            g.strokeColor = new Color(255, 250, 211);
+            g.moveTo(start, -gap); g.lineTo(end, 0); g.stroke();
+            const fold = end - direction * Math.min(28, f * 210);
+            g.fillColor = new Color(193, 120, 53, 130);
+            g.moveTo(end, 0); g.lineTo(fold, 4); g.lineTo(end, 19); g.close(); g.fill();
             g.fillColor = COLORS.cream;
-            g.moveTo(end, -3); g.lineTo(end - direction * Math.min(22, f * 210), 6);
-            g.lineTo(end, 17); g.close(); g.fill();
+            g.moveTo(end, 0); g.lineTo(fold, 9); g.lineTo(end, 19); g.close(); g.fill();
         } else if (cake && (t.kind === 'cream' || t.kind === 'petal')) {
             const cream = t.kind === 'cream';
             if (!t.overlay) {
@@ -761,11 +777,15 @@ export class AsmrBonusGame {
             const size = 0.28 + 0.72 * f;
             t.overlay.setScale(size, size * (0.78 + f * 0.22), 1);
             t.overlay.setPosition(0, cream ? 8 : 29 + 10 * (1 - f), 0);
+            if (cream) this.drawIcingTrail(t, g, f);
         } else if (mode === 'asmr_onsen' && (t.kind === 'foam' || t.kind === 'water')) {
             const width = 14 + f * 32;
             g.strokeColor = new Color(230, 255, 255, 210);
             g.lineWidth = 3;
             g.ellipse(x * 0.45, y * 0.45, width, width * 0.48);
+            g.stroke();
+            g.strokeColor = new Color(125, 212, 228, 180);
+            g.ellipse(x * 0.45, y * 0.45, width * 0.66, width * 0.31);
             g.stroke();
         } else if (garden && t.kind === 'foam') {
             g.fillColor = new Color(141, 218, 250, 215);
@@ -773,6 +793,34 @@ export class AsmrBonusGame {
                 g.ellipse(x + side * 12, y + Math.abs(side) * 9, 4, 7);
                 g.fill();
             }
+        } else if (garden && t.kind === 'mud') {
+            // New soil fills the hole from the bottom up.
+            g.fillColor = new Color(147, 92, 55, 216);
+            g.ellipse(0, -16 + 12 * f, 13 + 20 * f, 4 + 13 * f);
+            g.fill();
+            g.fillColor = new Color(229, 173, 104);
+            for (const side of [-1, 0, 1]) {
+                g.circle(x * 0.28 + side * 10, -16 + 16 * f - Math.abs(side) * 4, 2.6);
+                g.fill();
+            }
+        } else if (mode === 'asmr_clean' && t.kind === 'mud') {
+            g.strokeColor = new Color(255, 251, 221, 207);
+            g.lineWidth = 4;
+            for (const offset of [-5, 5]) {
+                const cy = y * 0.6 + offset;
+                g.moveTo(x * 0.55 - 16, cy);
+                g.quadraticCurveTo(x * 0.55, cy + 9, x * 0.55 + 16, cy);
+            }
+            g.stroke();
+        } else if (!garden && t.kind === 'water') {
+            g.strokeColor = new Color(255, 254, 230, 204);
+            g.lineWidth = 3;
+            for (const side of [-1, 1]) {
+                const px = x * 0.4 + side * 12;
+                g.moveTo(px, y * 0.35);
+                g.quadraticCurveTo(px + 11, 10 + f * 12, px - 2, 21 + f * 16);
+            }
+            g.stroke();
         } else if (!garden && (t.kind === 'mud' || t.kind === 'foam')) {
             const radius = t.kind === 'mud' ? 5 + f * 6 : 11 - f * 6;
             g.fillColor = new Color(247, 253, 255, 195);
@@ -780,6 +828,52 @@ export class AsmrBonusGame {
                 g.circle(x + side * 13, y + (side ? -6 : 5), radius - Math.abs(side) * 2);
                 g.fill();
             }
+        }
+    }
+
+    private drawLooseFibres(g: Graphics, x: number, f: number, garden: boolean): void {
+        const fade = Math.round(220 * Math.sin(Math.PI * f));
+        if (garden) {
+            g.fillColor = new Color(146, 87, 45, fade);
+            for (const side of [-1, 0, 1]) {
+                g.circle(side * (8 + 20 * f), -6 - (side ? 16 : 26) * f, 4 - f * 2);
+                g.fill();
+            }
+            return;
+        }
+        g.lineWidth = 3;
+        g.strokeColor = new Color(255, 242, 197, fade);
+        for (const side of [-1, 0, 1]) {
+            const px = x * 0.62 + side * (8 + 10 * f);
+            const py = 10 + f * 24 - Math.abs(side) * 8;
+            g.moveTo(px - 6, py);
+            g.quadraticCurveTo(px, py + 9, px + 6, py + side * 3);
+        }
+        g.stroke();
+    }
+
+    private drawIcingTrail(t: PuzzleTarget, g: Graphics, f: number): void {
+        const trail = t.icingTrail;
+        if (!trail?.length) return;
+        // Let the hand-painted rosette take over as the last coil settles.
+        const alpha = Math.round(240 * Math.min(1, (1 - f) * 3));
+        for (const width of [14, 9]) {
+            const ink = width === 14 ? new Color(220, 165, 113, alpha) : new Color(255, 252, 227, alpha);
+            g.lineWidth = width;
+            g.strokeColor = ink;
+            let connected = false;
+            for (let i = 1; i < trail.length; i++) {
+                const p = trail[i], prev = trail[i - 1];
+                if (p.start) continue;
+                if (prev.start) g.moveTo(prev.x, prev.y);
+                g.lineTo(p.x, p.y);
+                connected = true;
+            }
+            if (connected) g.stroke();
+            const last = trail[trail.length - 1];
+            g.fillColor = ink;
+            g.circle(last.x, last.y, width / 2);
+            g.fill();
         }
     }
 
@@ -852,10 +946,17 @@ export class AsmrBonusGame {
         }
         if (this.finished || e.type === Node.EventType.TOUCH_END) {
             this.cancelGesture();
-        } else if (this.toolCursorNode?.isValid) {
-            this.toolCursorNode.active = Math.abs(pt.x) <= 295 && pt.y <= 295 && pt.y >= -320;
-            this.toolCursorNode.setPosition(pt.x + (pt.x > 180 ? -66 : 66), pt.y + 54, 0);
-        }
+        } else this.positionTool(pt);
+    }
+
+    private positionTool(pt: Vec2): void {
+        const tool = this.toolCursorNode;
+        if (!tool?.isValid) return;
+        tool.active = Math.abs(pt.x) <= 295 && pt.y <= 295 && pt.y >= -320;
+        if (!tool.active) return;
+        // Move above the finger near the right edge instead of flipping sides.
+        const edge = Math.max(0, (pt.x - 115) / 180);
+        tool.setPosition(pt.x + 58 * (1 - edge), pt.y + 50 + 26 * edge, 0);
     }
 
     private scrubSegment(from: Vec2, to: Vec2): void {
@@ -888,6 +989,7 @@ export class AsmrBonusGame {
             const score = d + (this.isTargetBlocked(t) ? 500 : t.requiredTool === this.selectedTool ? 0 : 12);
             if (score < best) { target = t; best = score; }
         }
+        if (target?.kind !== 'cream') this.stroke.piping = undefined;
         if (!target) return;
         const blocked = this.isTargetBlocked(target);
         if (blocked || target.requiredTool !== this.selectedTool) {
@@ -914,6 +1016,23 @@ export class AsmrBonusGame {
         }
         target.contactX = x - target.x;
         target.contactY = y - target.y;
+        if (target.kind === 'cream') {
+            // Keep the real stroke inside this paw print. Store points by distance,
+            // not frame count, and never join two separate finger strokes.
+            const trail = target.icingTrail ??= [];
+            const scale = Math.min(1, 36 / Math.max(1, Math.hypot(target.contactX, target.contactY)));
+            const px = target.contactX * scale, py = target.contactY * scale;
+            const last = trail[trail.length - 1];
+            const start = !last || this.stroke.piping !== target;
+            if (start || Math.hypot(px - last.x, py - last.y) >= 6) {
+                trail.push({ x: px, y: py, start });
+                if (trail.length > 32) {
+                    trail.shift();
+                    trail[0].start = true;
+                }
+            }
+            this.stroke.piping = target;
+        }
         if (target.kind === 'tape' && target.peelFromRight === undefined) target.peelFromRight = x > target.x;
         target.hp = Math.max(0, target.hp - power);
         const textures = STROKES[this.level.mode];
@@ -1134,10 +1253,11 @@ export class AsmrBonusGame {
     }
 
     private showGesture(target: PuzzleTarget): Node {
-        const strip = target.kind === 'tape';
-        const reach = strip ? 79 : 32;
+        const strip = target.kind === 'tape' || target.kind === 'ribbon';
+        const scrub = target.kind === 'fur' || (target.kind === 'mud' && this.level.mode === 'asmr_clean');
+        const reach = target.kind === 'tape' ? 79 : strip ? 48 : 32;
         return createGuideHand(this.fxLayer, target.x - reach, target.y, target.x + reach, target.y,
-            '', undefined, strip ? 'strip' : true);
+            '', undefined, strip ? 'strip' : target.kind === 'cream' ? 'circle' : scrub ? 'scrub' : true);
     }
 
     private showRateLimitedTip(msg: string, target: PuzzleTarget): void {
