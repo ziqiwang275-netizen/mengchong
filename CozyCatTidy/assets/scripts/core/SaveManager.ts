@@ -155,6 +155,28 @@ export class SaveManager {
         }
     }
 
+    public toggleSound(channel: 'music' | 'effects' | 'pure'): void {
+        const d = this.data;
+        const music = d.bgmEnabled && !d.asmrPureMode;
+        const pure = d.asmrPureMode && d.sfxEnabled;
+        if (channel === 'pure' && !pure) {
+            // Keep music as the return preference. Legacy pure + effects off was silent.
+            if (d.asmrPureMode) d.bgmEnabled = false;
+            if (!d.sfxEnabled) d.restoreSfxOff = true;
+            d.sfxEnabled = d.asmrPureMode = true;
+        } else {
+            if (channel === 'pure') d.sfxEnabled = !d.restoreSfxOff;
+            else {
+                // Changing one switch keeps the other channel exactly as heard.
+                d.bgmEnabled = channel === 'music' ? !music : music;
+                if (channel === 'effects') d.sfxEnabled = !d.sfxEnabled;
+            }
+            delete d.restoreSfxOff;
+            d.asmrPureMode = false;
+        }
+        this.save();
+    }
+
     public save(): void {
         try {
             this.data.lastOnlineTimestamp = Date.now();
@@ -278,8 +300,6 @@ export class SaveManager {
             if (this.data.ownedRoomFinishes.indexOf(key) === -1) {
                 this.data.ownedRoomFinishes.push(key);
             }
-            if (kind === 'wall') this.data.roomWallStyle[zoneId] = styleId;
-            else this.data.roomFloorStyle[zoneId] = styleId;
         }
         this.save();
         return reward;
@@ -720,8 +740,14 @@ export class SaveManager {
 
     public claimOfflineEarnings(): number {
         const now = Date.now();
-        const elapsedMin = Math.min(120, Math.floor((now - this.data.lastOnlineTimestamp) / 60000));
-        if (elapsedMin < 2) return 0;
+        const last = this.data.lastOnlineTimestamp;
+        const elapsedMin = Number.isFinite(last) && last > 0
+            ? Math.min(120, Math.floor((now - last) / 60000)) : 0;
+        // Close even a short visit. It must not accrue minutes while the game is open.
+        if (elapsedMin < 2) {
+            if (last !== now) this.save();
+            return 0;
+        }
         let rate = 0;
         for (const catId of this.data.unlockedCats) {
             const c = CATS.find(x => x.id === catId);
@@ -730,9 +756,7 @@ export class SaveManager {
         }
         const cap = this.getOfflineFishCap();
         const earned = Math.min(cap, Math.floor(elapsedMin * rate * OFFLINE_FACTOR));
-        if (earned > 0) {
-            this.addFish(earned);
-        }
+        this.addFish(earned);
         return earned;
     }
 }

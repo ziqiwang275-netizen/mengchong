@@ -1,3 +1,4 @@
+import { fmt, tr } from '../core/Language';
 import { BlockInputEvents, Color, Node, tween, Tween, UIOpacity, Vec3 } from 'cc';
 import { drawPayout, drawResultActions } from './LevelResult';
 import { AudioManager } from '../core/AudioManager';
@@ -58,10 +59,10 @@ export function partyGoal(data: SaveData): string {
         .sort((a, b) => a.cost - b.cost)[0];
     if (available) {
         const cat = CATS.find(c => c.id === available.attractCatId)!;
-        return `花 ${available.cost} 小鱼干添置${available.name}，迎接${cat.name}！`;
+        return fmt`花 ${available.cost} 小鱼干添置${available.name}，迎接${cat.name}！`;
     }
     const next = MANOR_ZONES.find(z => z.unlockFurnitureCount > owned);
-    return next ? `再添 ${next.unlockFurnitureCount - owned} 件家具，就能开启${next.name}！` : '去第 16 关继续营业吧！';
+    return next ? fmt`再添 ${next.unlockFurnitureCount - owned} 件家具，就能开启${next.name}！` : '去第 16 关继续营业吧！';
 }
 
 export function partyGuests(ids: string[], featuredId = PARTY_CAT_ID): CatDef[] {
@@ -89,7 +90,7 @@ export function showFirstParty(parent: Node, options: PartyOptions): void {
     const newcomer = CATS.find(c => c.id === options.newCatId && data.unlockedCats.indexOf(c.id) >= 0);
     const featured = newcomer || tabby;
     const guests = partyGuests(data.unlockedCats, featured?.id);
-    const caption = newcomer ? `新伙伴 · ${newcomer.name}，欢迎回家！` : tabby ? `${tabby.name}和大家一起庆祝！` : '大家一起庆祝吧！';
+    const caption = newcomer ? fmt`新伙伴 · ${newcomer.name}，欢迎回家！` : tabby ? fmt`${tabby.name}和大家一起庆祝！` : '大家一起庆祝吧！';
     const mask = createUINode('FirstParty', parent);
     drawRoundedPanel(mask, 720, 1280, 0, new Color(57, 31, 31, 170), null, 0, false);
     mask.addComponent(BlockInputEvents);
@@ -104,7 +105,7 @@ export function showFirstParty(parent: Node, options: PartyOptions): void {
         drawResultFrame(card, 1160);
         createSpriteNode(card, 'textures/shopHome/mission', 468, 86, 0, 497);
         createLabel(card, '第一次猫咪派对！', 41, COLORS.textDark, 0, 498, true, 414);
-        createLabel(card, `已完成前 ${PARTY_LEVEL} 个营业关卡`, 26, COLORS.textMuted, 0, 422);
+        createLabel(card, fmt`已完成前 ${PARTY_LEVEL} 个营业关卡`, 26, COLORS.textMuted, 0, 422);
         cake.setParent(card);
         cake.setScale(0.39, 0.39, 1);
         cake.setPosition(0, 270, 0);
@@ -115,7 +116,7 @@ export function showFirstParty(parent: Node, options: PartyOptions): void {
             createSpriteNode(card, cat.texture, 112, 112, x, i < 2 ? 336 : 214);
         });
         if (featured) createSpriteNode(card, featured.texture, 102, 102, -205, 88);
-        const greeting = !options.cake && newcomer ? `新伙伴 · ${newcomer.name}（${newcomer.breed}）` : caption;
+        const greeting = !options.cake && newcomer ? fmt`新伙伴 · ${newcomer.name}（${newcomer.breed}）` : caption;
         createLabel(card, greeting, 27, COLORS.cranberry, featured ? 48 : 0, 88, true, 398);
         const stats = createUINode('PartyStats', card);
         stats.setPosition(0, -33, 0);
@@ -123,23 +124,14 @@ export function showFirstParty(parent: Node, options: PartyOptions): void {
         const counts = [data.unlockedCats.length, data.ownedFurniture.length, save.getUnlockedZoneCount(), data.winStreak];
         ['入住猫咪', '拥有家具', '开放区域', '当前连胜'].forEach((label, i) => {
             const x = (i - 1.5) * 130;
-            createLabel(stats, label, 24, COLORS.textMuted, x, 24);
+            createLabel(stats, label, 24, COLORS.textMuted, x, 24, true, 124);
             createLabel(stats, String(counts[i]), 34, COLORS.textDark, x, -19);
         });
         const presentPayout = drawPayout(card, -166, options.fish, options.stars, options.gems);
         presentPayout();
-        createLabel(card, partyGoal(data), 24, COLORS.leafInk, 0, -267, false, 530);
-        let claiming = false;
-        drawResultActions(card, -362, '回庄园看看大家', options.home, '继续第 16 关', options.next, options.fish, () => {
-            if (claiming) return;
-            claiming = true;
-            options.double(() => {
-                if (!claiming || !mask.isValid || !mask.parent) return;
-                claiming = false;
-                save.addFish(options.fish);
-                options.home();
-            });
-        });
+        const goal = createLabel(card, partyGoal(data), 24, COLORS.leafInk, 0, -267, false, 530);
+        drawResultActions(card, -362, '回庄园看看大家', options.home, '继续第 16 关',
+            options.next, options.fish, options.double, undefined, () => { goal.string = tr(partyGoal(data)); });
     };
 
     // A missing earlier level was just filled in. Only show the milestone card.

@@ -82,6 +82,7 @@ function load(file) {
     modules[path.basename(file)] = exports;
     return exports;
 }
+load('core/Language');
 const config = load('core/GameConfig');
 const { SaveManager } = load('core/SaveManager');
 load('ui/ActionGuide');
@@ -117,11 +118,12 @@ function checkBoard(game) {
         }
     }
 }
-function hint(game) {
+function hint(game, conflicts = false) {
     const left = save.data.props.shuffle;
     const time = game.timeLeft;
     const count = game.placedHistory.length;
     game.showHint();
+    if (conflicts) buttons.get('确认使用')();
     assert(game.hintBusy);
     assert(game.placedHistory.length <= count, 'hint counted before landing');
     assert.equal(save.data.props.shuffle, left);
@@ -172,6 +174,7 @@ function pointer(game, x, y, id = 1) {
     settle();
     assert.deepEqual(sounds.splice(0), ['box_drop_glass']);
     assert(single.placed);
+    assert(single.boardFace.active && !single.trayFace.active);
     const placed = pointer(g, x, y);
     const outside = pointer(g, 0, -365);
     for (const end of ['onTouchCancel', 'onTouchEnd']) {
@@ -192,6 +195,17 @@ function pointer(game, x, y, id = 1) {
     assert.deepEqual(g.computeGridSnap(single, x - 0.59 * cs, y - 0.47 * cs), { col: 0, row: 0 });
     assert.equal(g.computeGridSnap(single, x - 0.8 * cs, y - 0.47 * cs).col, -1);
     g.packingTip = {};
+    // One blocked cell in a domino must not mark both cells as errors.
+    const marks = [];
+    g.previewGfx.roundRect = (x,y,w) => marks.push([x,y,w]);
+    const domino = { shape: [[1,1]] };
+    g.updateDropPreview(domino, bx - cs / 2, by);
+    assert.deepEqual(marks.filter(m => m[2] === 34), [[bx - 17, by - 17, 34]]);
+    assert(!marks.some(m => m[2] === 31));
+    marks.length = 0;
+    g.updateDropPreview(domino, x + 1.5 * cs, y);
+    assert.equal(marks.filter(m => m[2] === 31).length, 1);
+    assert.equal(g.placedHistory.length, 1);
     g.updateDropPreview(single, bx, by);
     assert.match(g.packingTip.string, /隔柱/);
     g.updateDropPreview(single, x, y);
@@ -249,6 +263,13 @@ function pointer(game, x, y, id = 1) {
     tap(src);
     assert.deepEqual([...new Set(marks[1])], [-60, 60]);
     assert(!g.guideHandNode.active);
+    let origin = 0;
+    g.slots[0].highlightGfx.roundRect = (x, y, w, h) => { if (h === 7) origin++; };
+    g.press = { slot: g.slots[0], moved: true, pos: 1 };
+    g.setSlotHighlight(g.slots[1], 0, false, g.slots[0]);
+    assert.equal(origin, 1);
+    assert.deepEqual([...new Set(marks[1])], [60]);
+    g.press = null;
     tap(pointer(g, 60, 0));
     assert(g.selected && !moves.length && g.notice.string.includes('另一格'));
     tap(src);
@@ -321,6 +342,13 @@ const ad = packing(8);
 save.data.props.shuffle = 0;
 let award, cancel;
 ad.cbs.onWatchAd = (_, ok, fail) => { award = ok; cancel = fail; };
+assert.equal(config.REWARDED_ADS_ENABLED, false);
+ad.refreshHintButton();
+assert.equal(ad.hintCost.string, '洗牌已用完');
+ad.showHint();
+assert(!award && !cancel && !ad.hintBusy && !ad.placedHistory.length);
+checkBoard(ad);
+config.REWARDED_ADS_ENABLED = true;
 ad.showHint();
 ad.update(35);
 assert.equal(ad.timeLeft, 120);
@@ -337,9 +365,58 @@ assert.equal(ad.placedHistory.length, 1);
 assert.equal(save.data.props.shuffle, 0);
 console.log('PASS confirm, cancel, persistence, exit, no solution, ad cancel and duplicate callbacks');
 
+config.REWARDED_ADS_ENABLED = false;
 save.data.props.shuffle = 200;
 const levels = config.LEVELS.filter(l => l.packing);
 assert.equal(levels.length, 12);
+// Exercise the actual tray transforms, including long bars after a quarter turn.
+{
+    const ui = modules.UIHelper, sprite = ui.createSpriteNode;
+    ui.createSpriteNode = (parent, path, width, height, x = 0, y = 0) => {
+        const n = sprite(parent, path);
+        n.setPosition(x, y, 0);
+        n.width = width;
+        return n;
+    };
+    for (const level of levels) {
+        const game = packing(level.id);
+        game.toLocal = e => new Vec(e.x, e.y);
+        const rows = [...new Set(game.pieces.map(p => p.trayY))];
+        assert.equal(rows.length, 2);
+        for (const y of rows) {
+            const row = game.pieces.filter(p => p.trayY === y);
+            const half = p => p.trayTile * Math.max(p.shape.length, p.shape[0].length) / 2;
+            const left = row[0].trayX - half(row[0]), right = row.at(-1).trayX + half(row.at(-1));
+            assert(Math.abs(left + right) < 0.001 && right <= 312);
+            for (let i = 1; i < row.length; i++) {
+                const prev = row[i - 1], p = row[i];
+                assert(p.trayX - half(p) - (prev.trayX + half(prev)) >= 21.99);
+            }
+        }
+        for (const p of game.pieces) {
+            for (let turn = 0; turn < 4; turn++) {
+                const s = p.node.scale.x, tile = game.cellSize * s;
+                assert(p.trayFace.active && !p.boardFace.active);
+                assert(tile * p.shape[0].length <= p.trayTile * Math.max(p.def.shape.length, p.def.shape[0].length) + 0.001);
+                assert(tile * p.shape.length <= Math.abs(rows[0] - rows[1]) - 20);
+                const icon = p.motif, radius = icon.width * icon.scale.x / 2;
+                for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+                    const r = Math.floor(p.shape.length / 2 - (icon.position.y + dy * radius) / game.cellSize);
+                    const c = Math.floor(p.shape[0].length / 2 + (icon.position.x + dx * radius) / game.cellSize);
+                    assert(p.shape[r]?.[c], 'icon must stay on cloth: ' + level.id + '/' + p.def.id);
+                }
+                const tap = pointer(game, p.trayX + s * icon.position.x, p.trayY + s * icon.position.y);
+                game.onTouchStart(tap);
+                assert.equal(game.dragging, p);
+                game.onTouchEnd(tap);
+                settle();
+            }
+            assert.deepEqual(p.shape, p.def.shape);
+        }
+    }
+    ui.createSpriteNode = sprite;
+    console.log('PASS packing tray: centred rows, four rotations, icon clearance and touch ownership');
+}
 for (const level of levels) {
     const game = packing(level.id);
     for (let i = 1; i <= game.pieces.length; ++i) {
@@ -358,7 +435,7 @@ console.log('PASS 12 packing boards through final hint and seal trigger');
     const ui = modules.UIHelper;
     const { createUINode, createSpriteNode } = ui;
     const eventTypes = engine.Node.EventType;
-    engine.Node.EventType = { TOUCH_MOVE: 'move', TOUCH_END: 'end' };
+    engine.Node.EventType = { TOUCH_START: 'start', TOUCH_CANCEL: 'cancel', TOUCH_MOVE: 'move', TOUCH_END: 'end' };
     ui.createUINode = name => {
         const n = node(name);
         if (name === 'TapeSeam') n.on = (event, fn) => events.set(event, fn);
@@ -374,8 +451,18 @@ console.log('PASS 12 packing boards through final hint and seal trigger');
     for (let i=0; i<g.pieces.length; i++) { g.showHint(); settle(); }
     assert.deepEqual(heard.splice(0), ['box_drop_tin','box_drop_soft','box_drop_glass','box_drop_soft','box_drop_ceramic','box_fold']);
     assert(!g.tools.active && !g.trayLining.active && g.pieces.every(p => !p.packedMark.active));
-    events.get('move')();
-    events.get('end')();
+    const finger = { getID: () => 1 };
+    events.get('start')(finger);
+    g.cancelGesture();
+    events.get('end')(finger);
+    events.get('start')(finger);
+    events.get('cancel')(finger);
+    events.get('move')(finger);
+    events.get('start')(finger);
+    events.get('move')({ getID: () => 2 });
+    assert.deepEqual(heard, []);
+    events.get('move')(finger);
+    events.get('end')(finger);
     assert.deepEqual(heard, ['box_tape']);
     settle();
     assert.deepEqual(heard, ['box_tape','box_clasp','sfx_win']);
@@ -386,7 +473,8 @@ console.log('PASS 12 packing boards through final hint and seal trigger');
     Object.assign(ui, { createUINode, createSpriteNode });
     for (const [id, item, material] of [[38,'coffee_pot','tin'], [48,'gift_box','wood'],
         [48,'yarn_ball','wood'], [53,'pudding','paper'], [53,'pink_can','glass'],
-        [99,'gift_box','paper'], [99,'yarn_ball','soft']]) {
+        [63,'gift_box','paper'], [63,'yarn_ball','soft'],
+        [99,'gift_box','wood'], [99,'yarn_ball','wood'], [105,'pink_can','glass']]) {
         assert.equal(packing(id).landingSound(item), 'box_drop_'+material);
     }
     console.log('PASS 6F-6C: turn, rejection, cancel, six materials, themed/endless, fold, tape, single clasp and settlement');
@@ -404,7 +492,12 @@ function place(index, col, row) {
 function recover() {
     settle();
     assert.equal(conflict.solveBoard(true), null);
-    hint(conflict);
+    const before = [...conflict.placedHistory], left = save.data.props.shuffle;
+    conflict.showHint();
+    buttons.get('暂不使用')();
+    assert.deepEqual(conflict.placedHistory, before);
+    assert.equal(save.data.props.shuffle, left);
+    hint(conflict, true);
     assert(conflict.solveBoard(true));
     const last = conflict.placedHistory.at(-1);
     conflict.undoLast();
@@ -441,6 +534,25 @@ class TightOpening extends ShelfSortGame {
 }
 const daily = ['2026-12-18', '2026-12-19', '2026-12-20'].map(config.getDailyChallengeLevel).find(l => l.shelf);
 assert(daily);
+for (const level of [config.getLevelConfig(5), config.getLevelConfig(61), daily]) {
+    const g = new ShelfSortGame(node('parent'), level, {});
+    buttons.get('跳过祝福')();
+    g.uiPosToLocal = e => new Vec(e.x, e.y);
+    const tape = g.slots.find(s => s.taped);
+    const tap = pointer(g, tape.x, tape.y);
+    g.onTouchStart(tap);
+    g.onTouchCancel(tap);
+    assert(tape.taped && !g.hasProgress, 'cancelled peel should not prompt');
+    g.onTouchStart(tap);
+    g.onTouchEnd(tap);
+    assert(!tape.taped);
+    assert(g.hasProgress, 'manual tape peel must protect exit in level ' + level.id);
+    assert.equal(g.movesCount, 0);
+    assert.equal(g.remainingTriples, level.shelf.itemTypes * level.shelf.triplesPerType);
+    g.cancelGesture();
+    assert(g.hasProgress, 'pausing must preserve exit protection');
+}
+console.log('PASS tape-only exit protection: fixed, endless and daily');
 for (const level of config.LEVELS.filter(l => l.shelf?.hasLockedCabinet)) {
     const g = new TightOpening(node('parent'), level, {});
     const open = g.slots[g.cfg.cols];
@@ -452,6 +564,8 @@ for (const level of config.LEVELS.filter(l => l.shelf?.hasLockedCabinet)) {
 }
 for (const level of [daily, config.getLevelConfig(62)]) {
     const g = new TightOpening(node('parent'), level, {});
+    assert(g.illustrated && g.rotatingArt.backdrop.startsWith('textures/a'));
+    for (const item of config.ITEMS) assert.equal(g.displayItem(item.id).texture, 'textures/a5/goods_' + item.id);
     assert.equal(g.slots[g.cfg.cols].lockCount, 2, 'unchanged daily/endless cabinet');
 }
 const fixedShelf = id => config.getLevelConfig(id).shelf;
@@ -498,7 +612,7 @@ for (const id of [22, 27]) {
         let hand;
         modules.UIHelper.createGuideHand = (_, sx, sy, x, y) => { hand = { sx, sy, x, y }; return null; };
         const firstCols = new Map([[28, 2], [33, 0], [38, 2], [43, 4], [53, 1]]);
-        for (const { id } of levels) {
+        for (const { id } of [...levels, ...Array.from({ length: 9 }, (_, i) => ({ id: 63 + 6 * i }))]) {
             hand = null;
             const g = packing(id);
             g.toLocal = e => new Vec(e.x, e.y);
@@ -519,7 +633,7 @@ for (const id of [22, 27]) {
     }
     Object.assign(modules.UIHelper, { gestureDistance, createGuideHand });
 }
-console.log('PASS midgame shelf pacing and all 12 packing guides through sealing on both layouts');
+console.log('PASS midgame shelf pacing and 12 fixed + 9 endless packing guides through sealing on both layouts');
 
 // 6C-3: bookshop keeps taped mystery goods, music room keeps the lock without tape.
 for (const id of [39, 44]) {
@@ -576,6 +690,38 @@ for (let id = 61; id <= 1140; id++) {
 assert.equal(variants.size, 12);
 console.log('PASS 540 endless shelves: 12 configurations, stable retries, cadence and rewards');
 
+{
+    const original = save.data;
+    save.data = save.createDefault();
+    const guide = modules.UIHelper.createGuideHand;
+    let path;
+    modules.UIHelper.createGuideHand = (_, ...points) => { path = points; return node('guide'); };
+    const g = new ShelfSortGame(node('parent'), config.getLevelConfig(1), {});
+    const rows = g.slots.map(s => s.layers[0]);
+    const at = (s, i) => [s.x + (i - 1) * (s.w - 18) / 3, s.y];
+    const check = (board, src, dst) => {
+        g.clearTutorial();
+        board.forEach((r,i) => g.slots[i].layers[0] = r);
+        g.spawnTutorialHand();
+        assert.deepEqual(path, [...at(g.slots[src],0), ...at(g.slots[dst],2)]);
+    };
+    check([['a','b','c'],['a','c',null],['a','b',null],['b','c',null]],0,1);
+    check([['a','b','c'],['c','b',null],['a','a',null],['b','c',null]],0,2);
+    rows.forEach((r,i) => g.slots[i].layers[0] = r);
+    g.useShuffle();
+    assert(!g.guideHandNode);
+    modules.UIHelper.createGuideHand = guide;
+    for (const [id, tip] of [[2,'前排'],[5,'胶带'],[9,'盲盒'],[10,'猫爪'],[14,'右移']]) {
+        const shelf = new ShelfSortGame(node('parent'), config.getLevelConfig(id), {});
+        assert(shelf.openingTip().includes(tip));
+        assert(shelf.pausedByBuffModal);
+        save.data.completedLevels.push(id);
+        assert.equal(shelf.openingTip(), '');
+    }
+    save.data = original;
+    console.log('PASS introductory shelf cues and replay');
+}
+
 // Exercise the generated boards before stubbing board creation for the timer-only suite.
 for (const [id, itemTypes] of shelfCycle) {
     const g = new ShelfSortGame(node('parent'), config.getLevelConfig(id), {});
@@ -625,7 +771,11 @@ for (const [id, itemTypes] of shelfCycle) {
         g.update(0.3);
         g.useMagnet();
         assert.equal(lock.lockCount, 0);
+        assert.equal(g.propLabels.magnet.string, '0');
+        config.REWARDED_ADS_ENABLED = true;
+        g.refreshPropBadges();
         assert.equal(g.propLabels.magnet.string, '广告');
+        config.REWARDED_ADS_ENABLED = false;
         assert.equal(sounds.at(-1), 'shelf_latch');
         assert(!sounds.includes('sfx_win'));
         audio.playSfx = noop;
@@ -644,12 +794,15 @@ for (const [id, itemTypes] of shelfCycle) {
     const before = g.captureSnapshot();
     g.update(6.7);
     assert(!g.conveyorWarning.active);
+    g.showNotice('已取消，未使用道具', 4, 'ad-cancel');
+    assert(g.noticePanel.active);
     g.update(0.1);
-    assert(g.conveyorWarning.active);
+    assert(g.conveyorWarning.active && !g.noticePanel.active);
     g.onTouchStart(from);
     g.onTouchMove(to);
     assert(g.draggingNode);
     g.update(3);
+    assert(g.noticeTime > 0 && !g.noticePanel.active);
     assert.deepEqual(g.captureSnapshot(), before);
     assert.equal(g.conveyorTimer, 6.8);
     g.onTouchEnd(to);
@@ -670,6 +823,38 @@ console.log('PASS generated shelves: obstacles, streak, props, warning, drag pau
 const shelf = ShelfSortGame.prototype;
 for (const fn of ['generateAndBuildBoard','spawnTutorialHand','bindGlobalTouch','applyWinStreakOpeningBoost',
     'checkWinOrDeadlock','updateFeverBar']) shelf[fn] = noop;
+{
+    const ads = [];
+    const g = new ShelfSortGame(node('parent'), config.getLevelConfig(64), {
+        onWatchAd: (_, ok, cancel) => ads.push({ ok, cancel }),
+    });
+    buttons.get('跳过祝福')();
+    save.data.props.magnet = 0;
+    const before = g.timeLeft;
+    let actions = 0;
+    const use = () => g.consumeOrAd('magnet', '魔法打包', () => actions++);
+    use();
+    assert(!ads.length && !g.waitingForAd && !actions);
+    assert.equal(save.data.props.magnet, 0);
+    config.REWARDED_ADS_ENABLED = true;
+    g.propReadyAt.magnet = 0;
+    use();
+    g.update(60);
+    use();
+    assert.equal(g.timeLeft, before);
+    assert.equal(ads.length, 1);
+    ads[0].cancel();
+    g.update(0.4);
+    use();
+    ads[0].ok();
+    assert(g.waitingForAd && !actions);
+    ads[1].ok();
+    ads[1].ok();
+    assert.equal(actions, 1);
+    assert.equal(save.data.props.magnet, 0);
+    assert.equal(g.timeLeft, before - 0.4);
+    config.REWARDED_ADS_ENABLED = false;
+}
 const shelves = [...config.LEVELS.filter(l => l.shelf), daily, ...shelfCycle.map(([id]) => config.getLevelConfig(id))];
 for (const level of shelves) {
     const game = new ShelfSortGame(node('parent'), level, { onLose: noop });

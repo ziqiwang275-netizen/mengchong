@@ -25,7 +25,8 @@ function load(file) {
     modules[path.basename(file)] = exports;
     return exports;
 }
-const { getLevelConfig, displayGoods, openingBackdrop, stageArt, ITEMS, ITEM_MAP } = load('core/GameConfig');
+load('core/Language');
+const { getDailyChallengeLevel, getLevelConfig, displayGoods, openingBackdrop, stageArt, stageTemplateId, ITEMS, ITEM_MAP } = load('core/GameConfig');
 {
     const packingIds = [18, 23, 28, 33, 38, 43, 48, 53, 58];
     const modes = ['asmr_unbox', 'asmr_spa', 'asmr_clean', 'asmr_cake', 'asmr_onsen', 'asmr_garden'];
@@ -34,8 +35,19 @@ const { getLevelConfig, displayGoods, openingBackdrop, stageArt, ITEMS, ITEM_MAP
         const pack = getLevelConfig(63 + round * 6);
         const asmr = getLevelConfig(66 + round * 6);
         assert.equal(pack.mode, 'packing');
-        assert.deepEqual(pack.packing, getLevelConfig(packingIds[round % packingIds.length]).packing);
+        const source = getLevelConfig(packingIds[round % packingIds.length]);
+        assert.deepEqual(pack.packing, source.packing);
+        assert.equal(stageTemplateId(pack), source.id);
+        assert.equal(stageArt(pack).box, stageArt(source).box);
+        assert.equal(openingBackdrop(pack), openingBackdrop(source));
+        for (const { itemId } of pack.packing.pieces) {
+            assert.deepEqual(displayGoods(pack, itemId), displayGoods(source, itemId));
+        }
         assert.equal(asmr.mode, modes[round % modes.length]);
+        const original = getLevelConfig([3, 7, 11, 15, 21, 25][round % modes.length]);
+        assert.equal(stageTemplateId(asmr), original.id);
+        assert.equal(openingBackdrop(asmr), openingBackdrop(original));
+        assert.equal(asmr.asmr.subtitle, original.asmr.subtitle);
         assert.deepEqual(Object.keys(asmr.asmr), ['subtitle']);
         for (const [level, first, base] of [[pack, 63, 126], [asmr, 66, 132]]) {
             assert.equal(level.id, first + round * 6);
@@ -44,6 +56,21 @@ const { getLevelConfig, displayGoods, openingBackdrop, stageArt, ITEMS, ITEM_MAP
         }
     }
     console.log('PASS endless: 9 packing templates, 6 ASMR modes, no fixed grants, stable retries and rewards');
+}
+{
+    const dates = ['2026-12-18', '2026-12-19', '2026-12-20'];
+    const daily = dates.map(getDailyChallengeLevel);
+    const rush = daily.find(l => l.orderRush), shelf = daily.find(l => l.shelf);
+    assert.equal(rush.id, 9001);
+    assert.equal(shelf.id, 9002);
+    assert.equal(stageArt(shelf), undefined); // Daily shelves use rotatingShelfArt.
+    assert.equal(openingBackdrop(rush), openingBackdrop(getLevelConfig(47)));
+    assert.equal(stageArt(rush).service, 'studio');
+    assert.equal(displayGoods(rush, 'milk').name, '鲜奶小瓶');
+    for (const item of rush.orderRush.ingredientIds) {
+        assert.deepEqual(displayGoods(rush, item), displayGoods(getLevelConfig(47), item));
+    }
+    console.log('PASS daily: painted tea counter, edible order art and independent shelf rotation');
 }
 {
     const resources = path.join(__dirname, '../CozyCatTidy/assets/resources');
@@ -105,7 +132,11 @@ for (const [start, theme, zone, cat, count, extras] of [
     assert.equal(stageArt(getLevelConfig(start + 1)).service, theme);
     assert.equal(stageArt(getLevelConfig(start + 2)).box.liner, base + 'liner');
     assert.equal(getLevelConfig(start + 4).asmr.rewardCatId, cat);
-    for (const id of [61, 66, 87, 93, 99, 105, 111]) assert.equal(displayGoods(getLevelConfig(id), 'book'), ITEM_MAP.book);
+    assert.equal(displayGoods(getLevelConfig(61), 'book'), ITEM_MAP.book);
+    for (const id of [66, 87, 93, 99, 105, 111]) {
+        const level = getLevelConfig(id);
+        assert.equal(displayGoods(level, 'book'), displayGoods(getLevelConfig(stageTemplateId(level)), 'book'));
+    }
     const furniture = modules.GameConfig.FURNITURE_LIST.filter(f => f.zone === zone);
     assert.equal(furniture.length, 5);
     for (const f of furniture) {
@@ -163,6 +194,15 @@ function kitchen() {
         assert.equal(cfg.targetOrders, targets[round % 8], 'order target ' + id);
         assert.deepEqual(cfg.ingredientIds, ['coffee_pot', second, 'matcha_cake', fourth, 'jam_jar', sixth], 'menu ' + id);
         assert.deepEqual([cfg.timeLimit, cfg.maxIngredientsPerOrder, cfg.goldenChance], [66, 3, 0.45]);
+        const scene = openingBackdrop(level);
+        assert(scene && fs.existsSync(path.join(__dirname, '../CozyCatTidy/assets/resources', scene + '.jpg')));
+        const goods = cfg.ingredientIds.map(id => displayGoods(level, id));
+        assert.deepEqual(goods.map(g => g.id), cfg.ingredientIds);
+        assert.equal(new Set(goods.map(g => g.texture)).size, 6);
+        for (const g of goods) {
+            assert.doesNotMatch(g.name, /颜料|洗笔|镜筒|水晶|薰衣草/);
+            assert(fs.existsSync(path.join(__dirname, '../CozyCatTidy/assets/resources', g.texture + '.png')));
+        }
         assert.equal(level.rewardFish, 128 + Math.min(35, Math.floor((id - 60) / 3)));
         assert.deepEqual(getLevelConfig(id), level);
         variants.add([cfg.targetOrders, ...cfg.ingredientIds].join(','));
@@ -214,6 +254,26 @@ function kitchen() {
         assert.deepEqual([pairs, triples], [6, 84]);
     }
     console.log('PASS five rush menus: assets, first guide and +5 hidden bonuses on 6/36 pairs and 84/216 triples');
+}
+{
+    const g = kitchen();
+    const tick = { active: false }, quantity = { node: { parent: {} } };
+    const slot = { checks: [{ indices: [0, 2], tick, quantity }] };
+    g.tick = check => { check.active = true; };
+    for (const [rest, label, checked] of [[null, '×2', false], [[1,2], '1/2', false], [[1], '2/2', true], [null, '×2', false]]) {
+        g.updateOrderMarks(slot, rest);
+        assert.equal(quantity.string, label);
+        assert.equal(quantity.node.parent.active, !checked);
+        assert.equal(tick.active, checked);
+    }
+    Object.assign(slot, {cat: {name: '栗子'}, guestName: {}, patience: 5.7, maxPatience: 26,
+        patienceGfx: { clear: noop, roundRect: noop, fill: noop }});
+    for (const [fever, title] of [[0, '栗子 · 6秒'], [5, '栗子'], [0, '栗子 · 6秒']]) {
+        g.feverTimeLeft = fever;
+        BistroRushGame.prototype.drawPatienceBar.call(g, slot);
+        assert.equal(slot.guestName.string, title);
+        assert.equal(slot.patience, 5.7);
+    }
 }
 {
     const g = kitchen();
@@ -270,13 +330,32 @@ function kitchen() {
     assert.deepEqual(g.trayItems, ['milk']);
     save.data.props.magnet = 0;
     g.instantReadyAt = 0;
-    g.cbs.onWatchAd = (_, win, cancel) => { cancel(); win(); };
+    g.rushPropLabel = {};
+    g.updateProgressUI();
+    assert.equal(g.rushPropLabel.string, '0');
+    g.cbs.onWatchAd = () => assert.fail('unexpected ad');
+    g.useInstantServeProp();
+    assert(!g.waitingForAd && g.servedCount === 1);
+    assert.deepEqual(g.trayItems, ['milk']);
+    g.instantReadyAt = 0;
+    modules.GameConfig.REWARDED_ADS_ENABLED = true;
+    let oldCancel, oldReward;
+    g.cbs.onWatchAd = (_, win, cancel) => { oldCancel = cancel; oldReward = win; cancel(); win(); };
     g.useInstantServeProp();
     assert.equal(g.servedCount, 1);
     g.instantReadyAt = 0;
-    g.cbs.onWatchAd = (_, win) => { win(); win(); };
+    g.cbs.onWatchAd = (_, win) => {
+        const before = [g.timeLeft, ...g.customers.map(c => c.patience)];
+        oldReward();
+        oldCancel();
+        assert(g.waitingForAd);
+        g.update(40);
+        assert.deepEqual([g.timeLeft, ...g.customers.map(c => c.patience)], before);
+        win(); win();
+    };
     g.useInstantServeProp();
     assert.equal(g.servedCount, 2);
+    modules.GameConfig.REWARDED_ADS_ENABLED = false;
 }
 console.log('PASS order multiplicity, wrong pick, consecutive serve, expiry, rush and ad callbacks');
 {
@@ -412,6 +491,30 @@ function puzzle(level) {
     else if (level.mode === 'asmr_garden') g.buildGardenPuzzle();
     else g.buildLayeredCleaningPuzzle(level.mode === 'asmr_clean' ? 'furniture' : level.mode === 'asmr_onsen' ? 'onsen' : 'spa');
     return g;
+}
+for (const id of [3, 7, 11, 15, 21, 25]) {
+    const g = puzzle(getLevelConfig(id));
+    const gfx = { moveTo: noop, lineTo: noop, stroke: noop, fill: noop, close: noop, circle: noop,
+        ellipse: noop, clear: noop, arc: noop };
+    for (const kind of ({3:['tape','screw'],7:['mud','fur'],11:['foam'],15:['cream','petal'],21:['water','foam'],25:['foam','water']})[id]) {
+        const target = { kind, ringGfx: gfx, overlay: { setScale: noop, setPosition: noop },
+            x: 13, y: -20, hp: 65, maxHp: 100, contactX: 3, contactY: -5 };
+        AsmrBonusGame.prototype.drawWorkProgress.call(g, target);
+        assert.deepEqual([target.hp, target.x, target.y, target.ringGfx], [65, 13, -20, gfx]);
+    }
+    g.toolCursorNode = { isValid: true, active: true };
+    g.stroke = { worked: true, id: 3 };
+    const before = g.targets.map(t => t.hp);
+    g.cancelGesture();
+    g.cancelGesture();
+    assert(!g.stroke && !g.toolCursorNode.active);
+    assert.deepEqual(g.targets.map(t => t.hp), before);
+    g.selectedTool = g.tools[0].id;
+    let hints = 0;
+    g.showGesture = () => { hints++; };
+    g.triggerSmartPuzzleHint();
+    g.triggerSmartPuzzleHint();
+    assert.equal(hints, 1);
 }
 // Wash spots frame the face. The window and pool arcs apply only to fixed 50/55.
 const cleaningPositions = level => puzzle(level).targets.map(t => [t.x, t.y]);

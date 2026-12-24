@@ -1,11 +1,11 @@
 // From cat/: swift art-source/A5/杂货铺首页/Export.swift
 import AppKit
 let dst = URL(fileURLWithPath:"CozyCatTidy/assets/resources/textures/shopHome")
-func sheet(_ name: String) -> CGImage {
-    let source = URL(fileURLWithPath:"art-source/A5/杂货铺首页/\(name).png")
+func sheet(_ name: String, folder: String = "A5/杂货铺首页") -> CGImage {
+    let source = URL(fileURLWithPath:"art-source/\(folder)/\(name).png")
     return CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(source as CFURL,nil)!,0,nil)!
 }
-func export(_ source: CGImage, _ name: String, _ x:Int, _ y:Int, _ w:Int, _ h:Int, _ width:Int, jpg:Bool = false) {
+func export(_ source: CGImage, _ name: String, _ x:Int, _ y:Int, _ w:Int, _ h:Int, _ width:Int, jpg:Bool = false, output:URL = dst) {
     let sub = source.cropping(to:CGRect(x:x,y:y,width:w,height:h))!
     let height = Int((Double(width*h)/Double(w)).rounded())
     let bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:width,pixelsHigh:height,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
@@ -16,8 +16,6 @@ func export(_ source: CGImage, _ name: String, _ x:Int, _ y:Int, _ w:Int, _ h:In
     }
     ctx.interpolationQuality = .high
     ctx.draw(sub, in:CGRect(x:0,y:0,width:width,height:height))
-    if name == "wave" || name == "blink" { omit(363,248,width,height) }
-    if name == "blink" { omit(0,101,23,232) }
     if name == "sign" { omit(262,0,width,48) }
     if name == "tree" { omit(365,414,width,height) }
     if name == "monstera" { omit(0,0,20,45) }
@@ -32,16 +30,27 @@ func export(_ source: CGImage, _ name: String, _ x:Int, _ y:Int, _ w:Int, _ h:In
     if name == "pom" { omit(0,0,9,7) }
     if name == "tigerTail" { omit(83,6,width,height) }
     let data = bitmap.representation(using:jpg ? .jpeg : .png,properties:[.compressionFactor:0.9])!
-    try! data.write(to:dst.appendingPathComponent(name+(jpg ? ".jpg":".png")))
+    try! data.write(to:output.appendingPathComponent(name+(jpg ? ".jpg":".png")))
 }
+// Replacement poses share two sheets. Keep the old canvas sizes and paw baselines.
+let greetings = sheet("paws1", folder:"A7")
+let gestures = sheet("paws2", folder:"A7")
+let residents = dst.deletingLastPathComponent().appendingPathComponent("a7")
+export(greetings,"orangeHi",35,2,558,589,360)
+export(greetings,"orangeOffer",657,0,558,593,355)
+export(greetings,"cloudHi",41,616,576,608,360)
+export(greetings,"milk",658,626,596,596,240,output:residents)
+export(gestures,"ride",30,0,596,596,240,output:residents)
+export(gestures,"catchPetal",653,0,596,596,240,output:residents)
+export(gestures,"wave",47,613,536,617,392)
+export(gestures,"blink",674,613,536,617,392)
+if CommandLine.arguments.contains("--paws-only") { exit(0) }
 let room = sheet("room")
 export(room,"room",0,0,1110,1417,1110,jpg:true)
 export(room,"boards",0,1150,1110,267,850,jpg:true)
 export(room,"plaster",195,626,720,140,600,jpg:true)
 let store = sheet("store")
 export(store,"counter",32,26,1188,514,840)
-export(store,"wave",14,633,490,564,392)
-export(store,"blink",484,633,490,564,392)
 export(store,"yarn",960,958,284,204,234)
 let hud = sheet("hud")
 export(hud,"play",58,27,1138,266,800)
@@ -60,8 +69,6 @@ export(hud,"gem",979,1038,191,171,100)
 let pair = sheet("pair")
 export(pair,"orangeSit",44,34,538,568,360)
 export(pair,"cloudSit",681,34,538,568,360)
-export(pair,"orangeHi",34,652,538,568,360)
-export(pair,"cloudHi",681,652,538,568,360)
 
 // Furnished shop. Keep the matching poses on identical registration points.
 let props = sheet("props3")
@@ -75,7 +82,6 @@ export(pets,"calicoBlink",43,559,590,551,275)
 export(pets,"blueNap",723,67,633,393,256)
 export(pets,"bluePeek",723,600,633,393,256)
 let focus = sheet("focus3")
-export(focus,"orangeOffer",9,64,511,543,355)
 export(focus,"till",522,107,721,477,520)
 export(focus,"braid",4,722,1244,478,880)
 

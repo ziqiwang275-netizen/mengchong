@@ -22,6 +22,7 @@ function load(file) {
     });
     return modules[path.basename(file)] = exports;
 }
+load('core/Language');
 const { FURNITURE_LIST } = load('core/GameConfig');
 {
     const { MANOR_ZONES, roomScale } = modules.GameConfig;
@@ -343,11 +344,92 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
             if (delta) assert(text.includes(name + ' +' + delta));
         }
         if (r.prop) assert(text.includes('×' + (data.props[r.prop] - before.props[r.prop])));
-        if (r.freeFinish) assert(text.includes('樱粉') && data.roomWallStyle.shop === r.freeFinish.styleId);
+        if (r.freeFinish) {
+            assert(text.includes('樱粉') && manager.ownsRoomFinish('shop', 'wall', r.freeFinish.styleId));
+            assert.deepEqual(data.roomWallStyle, before.roomWallStyle);
+            assert.deepEqual(data.roomFloorStyle, before.roomFloorStyle);
+        }
         assert.equal(manager.claimTodayCheckIn(), null);
         assert.equal(home.spins, Math.floor(data.stars / 3));
     }
+    for (const days of [1, 8, 15]) {
+        const d = manager.data = manager.createDefault();
+        d.checkInDaysClaimed = days;
+        d.ownedRoomFinishes = ['shop_wall_forest_mint'];
+        if (days > 1) d.ownedRoomFinishes.push('shop_wall_sweet_pink');
+        d.roomWallStyle.shop = days === 15 ? 'sweet_pink' : 'forest_mint';
+        const before = JSON.parse(JSON.stringify(d));
+        const gift = manager.claimTodayCheckIn();
+        assert.equal(gift.day, 2);
+        assert.equal(manager.claimTodayCheckIn(), null);
+        const loaded = manager.load();
+        assert.deepEqual(loaded.roomWallStyle, before.roomWallStyle);
+        assert.deepEqual(loaded.ownedRoomFinishes, ['shop_wall_forest_mint', 'shop_wall_sweet_pink']);
+        assert.deepEqual([loaded.fish - before.fish, loaded.gems - before.gems], [120, 10]);
+        assert(manager.buyOrEquipRoomFinish('shop', 'wall', 'sweet_pink'));
+        assert.equal(d.fish, loaded.fish);
+    }
+    const day = modules.GameConfig.getTodayDateKey();
+    for (const tab of ['checkin','challenge','tasks','chests']) {
+        const refreshed = [];
+        Object.assign(home, {
+            visitDay: '2001-01-01', activityTab: tab, chestPage: 1, modalFrame: { key: '活动中心|656|1100' },
+            refreshCurrency() {}, syncGoalCard() {}, openActivityHubModal(active) { refreshed.push(active); },
+        });
+        home.refreshDay();
+        home.refreshDay();
+        assert.equal(home.visitDay, day);
+        assert.deepEqual(refreshed, [tab]);
+        assert.equal(home.chestPage, 1);
+    }
+    console.log('PASS day 2 unlock only, repeat grants, chosen finish reload and retained activity tab at midnight');
     console.log('PASS stage 7: next actions, out-of-order, level gate, full shop, alerts, seven actual grants');
+}
+
+// Follow the first shop through the early unlocks without writing guide flags.
+{
+    const home = Object.create(ShopHomeView.prototype);
+    const d = SaveManager.instance.data = SaveManager.instance.createDefault();
+    const before = writes;
+    let target;
+    Object.assign(home, { activeZone:'shop', mapZoom:1, goalCard:{}, updateGoal:()=>{},
+        cbs:{ onPlayLevel:n => target=n }, openQuickRenovateModal:f => target=f.id });
+    const goal = () => { home.syncGoalCard(); return home.currentGoal(); };
+    assert.match(goal().title, /奶糖/);
+    assert.match(goal().detail, /30.*云朵/);
+    assert(!home.goalReady);
+    d.completedLevels = [1];
+    d.currentLevel = d.maxUnlockedLevel = 2;
+    d.fish = 92;
+    goal().run();
+    assert(home.goalReady && target === 'furn_rug');
+    d.ownedFurniture.push('furn_rug');
+    d.fish -= 80;
+    assert.match(goal().detail,/第 3 关免费/);
+    assert(!home.goalReady);
+    d.ownedFurniture.push('furn_plant');
+    d.currentLevel = d.maxUnlockedLevel = 4;
+    assert.match(goal().detail,/烘焙坊/);
+    d.ownedFurniture.push('furn_cat_tree');
+    d.currentLevel = d.maxUnlockedLevel = 6;
+    d.fish = 200;
+    assert.equal(goal().key, 'furn_lamp');
+    assert(home.goalReady);
+    assert.match(goal().detail, /两件/);
+    d.currentLevel = d.maxUnlockedLevel = 7;
+    goal().run();
+    assert.equal(target, 7);
+    assert(!home.goalReady, 'do not pulse the card when play goes to the same level');
+    d.unlockedCats.push('cat_calico');
+    d.ownedFurniture.push('furn_lamp');
+    assert.match(goal().detail, /这件/);
+    const next = n => renovationHint(d, 'shop', modules.GameConfig.LEVELS[n-1]);
+    assert.match(next(14), /杂货铺就布置好/);
+    assert.match(next(15), /蛋糕.*栗子/);
+    d.ownedFurniture.push('furn_shelf');
+    assert(!goal() && !home.goalCard.active);
+    assert.equal(writes,before);
+    console.log('PASS first shop goals, gift, milestones, adoption, single guide and quiet furnished room');
 }
 
 // Free furniture is a choice, never an automatic purchase or a second grant.
@@ -537,8 +619,18 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
         const visitor = mode === 'right' || mode === 'shelf' ? 'cat_ragdoll' : 'cat_orange';
         const expected = {solo:'furn_counter',left:'furn_plant',right:'furn_plant',shelf:'furn_shelf',tree:'furn_cat_tree'};
         let walked = false, answered = false, passed = false, switched = false;
+        const counterPoses = [];
+        let greetingFrames = 0, counterFeet;
         for (let i=0; i<500; i++) {
             motion.update(1/25, slots);
+            if (!paired && motion.clock < 4.7 && cats.cat_orange.key === 'happy') greetingFrames++;
+            if (!paired && motion.visit && motion.visit.start < 9 && cats.cat_orange.key.startsWith('orange')) {
+                const {key,node} = cats.cat_orange;
+                if (key !== counterPoses.at(-1)) counterPoses.push(key);
+                const foot = node.position.y - node.height / 2;
+                counterFeet ??= foot;
+                assert(Math.abs(foot - counterFeet) < 0.01, 'counter greeting must keep supporting paws planted');
+            }
             if (motion.visit && motion.visit.start > 9) {
                 assert.equal(motion.visit.stop, "furn_counter");
                 switched = true;
@@ -562,6 +654,10 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
             }
         }
         assert(walked && switched);
+        if (!paired) {
+            assert(greetingFrames >= 15, 'finish the first greeting before walking');
+            assert.deepEqual(counterPoses, ['orangeSit','orangeHi','orangeSit']);
+        }
         if (paired) assert(answered && passed);
     }
     for (const height of [695,902]) for (const id of ['furn_rug','furn_plant','furn_lamp','furn_shelf','furn_cat_tree']) {
@@ -772,6 +868,47 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
     console.log('PASS stage 11: deferred scenery and visitor frames, panorama, marker visibility, return and no save writes');
 }
 
+{
+    const home = Object.create(ShopHomeView.prototype);
+    const data = SaveManager.instance.data = SaveManager.instance.createDefault();
+    const before = writes;
+    const { CATS } = modules.GameConfig;
+    const replies = new Set();
+    for (const cat of CATS) {
+        const line = home.petLine(cat, null, false, 1);
+        replies.add(line);
+        assert.notEqual(home.petLine(cat, null, false, 5), line);
+        assert.match(home.petLine(cat, null, true, 2), /呼噜/);
+        assert.match(home.petLine(cat, '抱抱我', true, 2), /抱紧/);
+        const art = cat.id === 'cat_orange' ? 'cats/cat_orange_happy' : 'a3/' + cat.id + '_happy';
+        assert(fs.existsSync(path.join(__dirname, '../CozyCatTidy/assets/resources/textures', art + '.png')));
+    }
+    assert.equal(replies.size, CATS.length);
+    const old = modules.AudioManager.AudioManager;
+    modules.AudioManager.AudioManager = { instance: { playSfx() {} } };
+    const mint = CATS.find(c => c.id === 'cat_mint');
+    const actions = [];
+    home.root = {activeInHierarchy:false};
+    home.refreshRooms = () => actions.push('preload');
+    home.sortWorld = () => {};
+    home.updateBuildMarkers = (dt,initial) => assert(initial && dt===0);
+    home.catAgents = [{def:mint,setNearCamera(visible){assert(visible);},welcome(x,y){assert(Number.isFinite(x+y));actions.push('welcome');}}];
+    home.focusZone = zone => actions.push(zone);
+    home.showArrivalRibbon = (cat, visiting) => actions.push([cat.id, visiting]);
+    for (const [count, room, visiting] of [[2, 'shop', '杂货铺'],[12, 'bakery', '烘焙坊'],[23, 'playground', undefined]]) {
+        data.ownedFurniture = FURNITURE_LIST.slice(0,count).map(f=>f.id);
+        home.shopSlots = layoutShop(-360,-469,800,data);
+        home.welcomeCat(mint.id);
+        assert.deepEqual(actions.splice(0),[room,'preload']);
+        home.presentWelcome();
+        home.presentWelcome();
+        assert.deepEqual(actions.splice(0),['welcome',[mint.id,visiting]]);
+    }
+    modules.AudioManager.AudioManager = old;
+    assert.equal(writes,before);
+    console.log('PASS affection replies and portraits for 20 cats, temporary and permanent welcome locations');
+}
+
 // A purchase can attract a nearby cat, never one through the wall or across floors.
 {
     const {CatAgent} = load('gameplay/CatAgent');
@@ -846,6 +983,66 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
     assert(!rose.tryingNew);
     assert.equal(writes,before);
     console.log('PASS furniture invitation: local, reachable, single approach, sofa and bath, no save writes');
+}
+
+// Price hints yield to visible cats without intercepting pets or cancelling a press.
+{
+    const { CatAgent } = modules.CatAgent;
+    const before = writes;
+    const visitor = x => Object.assign(Object.create(CatAgent.prototype), {
+        def: {zone:'onsen'}, node:{active:true, position:{x,y:-22},scale:{y:1}},
+        visualNode:{position:{x:0,y:0},scale:{x:-1}},
+    });
+    const hint = x => ({
+        crate:{activeInHierarchy:true, position:{x,y:0}, enabled:true,
+            pauseSystemEvents(){this.enabled=false;},resumeSystemEvents(){this.enabled=true;}},
+        opacity:{opacity:255}, visibility:1, occluded:false,
+    });
+    const cat = visitor(200), other = visitor(300);
+    const marker = hint(0), adjacent = hint(-260);
+    const home = Object.assign(Object.create(ShopHomeView.prototype), {
+        catAgents:[cat,other], activeTouches:new Map(), buildMarkers:new Map([['tub',marker],['tray',adjacent]]),
+    });
+    const tick = (n=1) => { for (let i=0;i<n;i++) home.updateBuildMarkers(.03); };
+    cat.node.position.x = 0;
+    home.updateBuildMarkers(0, true);
+    assert(!marker.crate.enabled && marker.opacity.opacity === 0);
+    assert(adjacent.crate.enabled && adjacent.opacity.opacity === 255);
+    cat.node.position.x = 200;
+    tick(12);
+    tick();
+    assert.equal(marker.opacity.opacity,255);
+    home.activeTouches.set(1,true);
+    cat.node.position.x=120;
+    tick(4);
+    assert(marker.opacity.opacity>0 && marker.opacity.opacity<255 && marker.crate.enabled);
+    home.activeTouches.clear();
+    cat.node.position.x=126; // small movements at the boundary should not restart the fade
+    tick(3);
+    assert.equal(marker.opacity.opacity,0);
+    assert(!marker.crate.enabled);
+    other.node.position.x=0;
+    cat.node.position.x=200;
+    tick(12);
+    assert.equal(marker.opacity.opacity,0);
+    assert.equal(adjacent.opacity.opacity,255);
+    other.node.active=false;
+    tick(3);
+    const returning=marker.opacity.opacity;
+    assert(returning>0 && returning<255);
+    cat.visualNode.position.x=-200; // a jump can put the portrait over the marker before landing
+    tick();
+    assert(marker.opacity.opacity<returning);
+    cat.visualNode.position.x=0;
+    tick(12);
+    assert.equal(marker.opacity.opacity,255);
+    assert(marker.crate.enabled);
+    marker.crate.activeInHierarchy=false;
+    cat.node.position.x=0;
+    tick(10);
+    assert(!marker.crate.activeInHierarchy && marker.opacity.opacity===255);
+    assert.equal(writes,before);
+    console.log('PASS build markers: soft hide, two visitors, edge jitter, reversal, touch release, inactive sites and no writes');
 }
 
 // Simulate the actual walking controller, including obstacle corners, first
@@ -1735,5 +1932,101 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
         Date.now=clock;
         SaveManager.instance.data=old;
         AudioManager._instance=previous;
+    }
+}
+
+
+// Use the real v3 serializer, including older combinations made in the Web preview.
+{
+    const manager = SaveManager.instance;
+    const audible = () => {
+        const d = manager.data;
+        return [d.bgmEnabled && !d.asmrPureMode, d.sfxEnabled, d.sfxEnabled && d.asmrPureMode];
+    };
+    const press = key => {
+        const before = writes;
+        manager.toggleSound(key);
+        manager.data = manager.load();
+        assert.equal(writes, before + 1);
+    };
+    for (const bgmEnabled of [false, true]) for (const sfxEnabled of [false, true]) {
+        const d = manager.data = { ...manager.createDefault(), bgmEnabled, sfxEnabled };
+        press('pure');
+        assert.deepEqual(audible(), [false, true, true]);
+        press('pure');
+        assert.deepEqual(audible(), [bgmEnabled, sfxEnabled, false]);
+        assert(!('restoreSfxOff' in manager.data));
+        press('music');
+        assert.deepEqual(audible(), [!bgmEnabled, sfxEnabled, false]);
+        press('effects');
+        assert.deepEqual(audible(), [!bgmEnabled, !sfxEnabled, false]);
+        press('pure');
+        press('effects');
+        assert.deepEqual(audible(), [false,false,false]);
+        press('pure');
+        press('music');
+        assert.deepEqual(audible(), [true,true,false]);
+        assert.equal(manager.data.fish,d.fish);
+        assert.deepEqual(manager.data.props,d.props);
+    }
+    manager.data = { ...manager.createDefault(), asmrPureMode:true, sfxEnabled:false };
+    press('pure'); press('pure');
+    assert.deepEqual(audible(), [false,false,false]);
+    console.log('PASS sound settings: channel isolation, pure mode, silent restore and v3 reload');
+}
+
+// An old pointer or a double tap must not buy for the next auto-selected plot.
+{
+    const manager = SaveManager.instance;
+    const d = manager.data = manager.createDefault();
+    d.fish = 1000;
+    const costs = modules.GameConfig.GARDEN_CROPS.map(c => c.seedCost);
+    const noop = () => {};
+    const fake = () => ({ setPosition: noop });
+    const ui = modules.UIHelper;
+    const old = {...ui}, now = Date.now, sound = modules.AudioManager.AudioManager;
+    const clock = { time: 1000 };
+    let actions;
+    const view = Object.assign(Object.create(ShopHomeView.prototype), {
+        gardenPlot: -1, gardenArt: fake, refreshCurrency: noop, paperCard: fake,
+        funPanel() {
+            actions = [];
+            this.modalFrame = { body:{}, closing:false };
+            return this.modalFrame.body;
+        },
+    });
+    const oldTween = modules.cc.tween, oldTweenClass = modules.cc.Tween;
+    try {
+        Date.now = () => clock.time;
+        modules.AudioManager.AudioManager = {instance:{playSfx:noop}};
+        modules.cc.Tween = {stopAllByTarget:noop};
+        modules.cc.tween = () => ({delay(){return this},call(){return this},start:noop});
+        Object.assign(ui, { COLORS:{}, createUINode:fake, createLabel:()=>({node:{}}), createSpriteNode:fake,
+            createCozyButton:noop, drawRoundedPanel:noop, drawModalTray:noop, drawButtonFace:noop,
+            touchTarget:noop, bindButtonPress:(_, fn)=>actions.push(fn) });
+        view.openMagicGardenModal();
+        const stale = actions[0];
+        stale();
+        clock.time += 120;
+        actions[0]();
+        stale();
+        assert.equal(d.fish, 1000-costs[0]);
+        assert.equal(d.gardenPlots[1].cropId, modules.GameConfig.GARDEN_CROPS[0].id);
+        assert.equal(d.gardenPlots[2].cropId,null);
+        clock.time += 300;
+        stale();
+        assert.equal(d.gardenPlots[2].cropId,null);
+        actions[0]();
+        assert.equal(d.fish, 1000-2*costs[0]);
+        view.modalFrame.closing = true;
+        actions[1]();
+        assert.equal(d.gardenPlots[3].cropId,null);
+        console.log('PASS seed purchase: double tap, retired panel, deliberate repeat and closing');
+    } finally {
+        Date.now = now;
+        modules.cc.tween = oldTween;
+        modules.cc.Tween = oldTweenClass;
+        modules.AudioManager.AudioManager = sound;
+        Object.assign(ui, old);
     }
 }

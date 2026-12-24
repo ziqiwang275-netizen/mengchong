@@ -1,3 +1,4 @@
+import { fmt, tr, isEnglish } from '../core/Language';
 import {
     BlockInputEvents,
     Color,
@@ -8,11 +9,12 @@ import {
     Tween,
     tween,
     UITransform,
+    UIOpacity,
     Vec2,
     Vec3,
 } from 'cc';
 import { AudioManager } from '../core/AudioManager';
-import { getChapterTheme, openingBackdrop, stageArt, displayGoods } from '../core/GameConfig';
+import { REWARDED_ADS_ENABLED, getChapterTheme, openingBackdrop, stageArt, stageTemplateId, displayGoods } from '../core/GameConfig';
 import { SaveManager } from '../core/SaveManager';
 import { LevelDef, PackingLevelConfig, PackingPieceDef } from '../core/Types';
 import {
@@ -35,7 +37,10 @@ import { GameplayCallbacks } from './ShelfSortGame';
 
 const DRAG_LIFT_PX = 21;
 const TRAY_Y = -246;
-const ROW_OFFSET = 70;
+const ROW_OFFSET = 67;
+const TRAY_WIDTH = 624;
+const TRAY_TILE = 56;
+const TRAY_GAP = 22;
 // Zero-based top-row starts that leave a full solution with the first piece unrotated.
 const FIRST_GUIDE_COL: Partial<Record<number, number>> = { 28: 2, 38: 2, 43: 4, 53: 1 };
 
@@ -47,9 +52,12 @@ interface PieceState {
     gridRow: number;
     trayX: number;
     trayY: number;
-    slotWidth: number;
+    trayTile: number;
+    trayFace?: Node;
+    boardFace?: Node;
     node: Node;
     packedMark: Node;
+    motif?: Node;
 }
 
 export class PackingGame {
@@ -80,6 +88,8 @@ export class PackingGame {
     private touchId: number | null = null;
     private finished = false;
     private inSealCeremony = false;
+    private readonly returnActions: UIOpacity[] = [];
+    private sealTouch: number | null = null;
     private sealCompleted = false;
     private boxW = 0;
     private boxH = 0;
@@ -93,9 +103,9 @@ export class PackingGame {
 
     private showPackingTip(message?: string, seconds = 0): void {
         this.tipRemaining = seconds;
-        if (this.packingTip) this.packingTip.string = message || (this.boxArt
-            ? '避开隔柱，填满保温格 · 轻点旋转 90°'
-            : '拖入木箱填满每格 · 轻点旋转 90°');
+        if (this.packingTip) this.packingTip.string = tr(message || (this.boxArt
+            ? '拖入空格，避开隔柱 · 轻点旋转'
+            : '拖进木箱填满空格 · 轻点旋转'));
     }
     private guideHandNode: Node | null = null;
     private placedHistory: PieceState[] = [];
@@ -106,6 +116,7 @@ export class PackingGame {
     }
     private hintBusy = false;
     private hintTitle: Label;
+    private hintOpacity: UIOpacity;
     private hintCost: Label;
 
     constructor(private readonly parent: Node, level: LevelDef, cbs: GameplayCallbacks) {
@@ -131,37 +142,27 @@ export class PackingGame {
         const previewNode = createUINode('PreviewGfx', this.fxLayer);
         this.previewGfx = previewNode.addComponent(Graphics);
 
-        const hintNode = createUINode('HintGfx', this.gridLayer);
-        this.hintGfx = hintNode.addComponent(Graphics);
-
         this.buildHUD();
         this.buildGridAndPieces();
         this.bindTouch();
+        this.hintGfx = createUINode('HintGfx', this.gridLayer).addComponent(Graphics);
         this.updateProgressLabel();
         if (this.pieces.length > 0) {
             const first = this.pieces[0];
-            // Pick a guaranteed open (non-blocked) target cell near the crate center for the animated finger
-            const blockedList = this.cfg.blockedCells || [];
-            const isBlk = (rr: number, cc: number) => blockedList.some(([br, bc]) => br === rr && bc === cc);
-            let targetR = Math.min(1, this.cfg.gridRows - 1);
-            let targetC = Math.min(1, this.cfg.gridCols - 1);
-            outer: for (let r = 0; r < this.cfg.gridRows; r++) {
-                for (let c = 0; c < this.cfg.gridCols; c++) {
-                    if (!isBlk(r, c)) {
-                        targetR = r;
-                        targetC = c;
-                        if (r >= 1 && c >= 1) break outer;
-                    }
-                }
-            }
-            let targetX = this.gridOriginX + (targetC + 0.5) * this.cellSize;
-            let targetY = this.gridOriginY - (targetR + 0.5) * this.cellSize;
-            const firstCol = level.isDailyChallenge ? undefined : FIRST_GUIDE_COL[level.id];
-            if (firstCol !== undefined) {
-                targetX = this.gridOriginX + (firstCol + first.shape[0].length / 2) * this.cellSize;
-                targetY = this.gridOriginY - first.shape.length / 2 * this.cellSize - gestureDistance(DRAG_LIFT_PX);
-            }
-            this.guideHandNode = createGuideHand(this.fxLayer, first.trayX, first.trayY, targetX, targetY);
+            const col = FIRST_GUIDE_COL[stageTemplateId(level) ?? 0] ?? 0;
+            const targetX = this.gridOriginX + (col + first.shape[0].length / 2) * this.cellSize;
+            const targetY = this.gridOriginY - first.shape.length / 2 * this.cellSize - gestureDistance(DRAG_LIFT_PX);
+            // Draw the parcel's actual footprint, above the lining but below the pieces.
+            this.hintGfx.strokeColor = new Color(60, 147, 110, 166);
+            this.hintGfx.lineWidth = 4;
+            first.shape.forEach((row, r) => row.forEach((filled, c) => {
+                if (!filled) return;
+                this.hintGfx.roundRect(this.gridOriginX + (col + c) * this.cellSize + 8,
+                    this.gridOriginY - (r + 1) * this.cellSize + 8, this.cellSize - 16, this.cellSize - 16, 10);
+                this.hintGfx.stroke();
+            }));
+            this.guideHandNode = createGuideHand(this.fxLayer, first.trayX, first.trayY, targetX, targetY,
+                '', undefined, false, ROW_OFFSET);
         }
     }
 
@@ -172,7 +173,8 @@ export class PackingGame {
             piece.packedMark.active = piece.placed;
             if (piece.placed) done++;
         }
-        this.progressLabel.string = `已装箱 ${done} / ${this.pieces.length} 件`;
+        for (const action of this.returnActions) action.opacity = done ? 255 : 145;
+        this.progressLabel.string = fmt`已装箱 ${done} / ${this.pieces.length} 件`;
     }
 
     public destroy(): void {
@@ -209,6 +211,7 @@ export class PackingGame {
         const sec = Math.ceil(this.timeLeft);
         if (!this.timerLabel || this.displayedSecond === sec) return;
         this.displayedSecond = sec;
+        this.timerLabel.color = sec <= 12 ? COLORS.cranberry : COLORS.textDark;
         this.timerLabel.string = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
     }
 
@@ -223,42 +226,47 @@ export class PackingGame {
         // Keep the cat below the pieces, out of the drag path even on short screens.
         const { note } = createCatNote(this.hudLayer, 'PackingNote', true);
         note.setPosition(0, -458, 0);
-        pin(note, -0.42);
+        pin(note, -0.38);
         this.packingTip = createLabel(note, '', 26, COLORS.textDark, 60, 0, true, 494);
-        this.showPackingTip();
+        const firstBox = this.level.id === 4 && !SaveManager.instance.data.completedLevels.includes(4);
+        this.showPackingTip(firstBox ? '拖到绿框里试试 · 轻点物品可旋转' : undefined);
 
         const bar = this.tools = createUINode('BottomBar', this.hudLayer);
         bar.setPosition(0, -569, 0);
         pin(bar, -0.85);
-        drawToolTray(bar, 132);
+        drawToolTray(bar, 136);
         const action = (text: string, icon: string, x: number, run: () => void) => {
             const btn = createUINode('Btn_' + text, bar);
             btn.setPosition(x, 0, 0);
-            touchTarget(btn, 180, 86);
-            createSpriteNode(btn, 'textures/a5/' + icon, 52, 50, 0, 15);
-            createLabel(btn, text, 25, COLORS.textDark, 0, -26);
+            this.returnActions.push(btn.addComponent(UIOpacity));
+            touchTarget(btn, 184, 94);
+            createSpriteNode(btn, 'textures/a5/' + icon, 50, 48, 0, 19);
+            createLabel(btn, text, 25, COLORS.textDark, 0, -25, true, 174);
             bindButtonPress(btn, run);
         };
         action('撤回一件', 'prop_undo', -214, () => this.undoLast());
         action('全部取出', 'prop_extraSlot', 214, () => this.resetAll());
-        const hint = createCozyButton(bar, '', 220, 82, COLORS.gold,
+        const hint = createCozyButton(bar, '', 232, 88, COLORS.gold,
             () => this.showHint(), 0, 0, 27, COLORS.textDark, false, 86);
+        this.hintOpacity = hint.addComponent(UIOpacity);
         this.hintTitle = hint.getComponentInChildren(Label)!;
-        this.hintTitle.node.setPosition(0, 16, 0);
-        this.hintCost = createLabel(hint, '', 22, COLORS.outline, 0, -15, false, 202);
+        this.hintTitle.node.setPosition(0, 17, 0);
+        this.hintCost = createLabel(hint, '', 22, COLORS.outline, 0, -17, false, 214);
         this.refreshHintButton();
     }
 
     private refreshHintButton(): void {
         const left = SaveManager.instance.data.props.shuffle;
-        this.hintTitle.string = left > 0 ? '智能提示' : '看广告获提示';
-        this.hintCost.string = left > 0 ? `洗牌 −1 · 剩余 ${left}` : '洗牌剩余 0';
+        const empty = left <= 0 && !REWARDED_ADS_ENABLED;
+        this.hintOpacity.opacity = empty ? 162 : 255;
+        this.hintTitle.string = tr(left > 0 || empty ? '智能提示' : '看广告提示');
+        this.hintCost.string = tr(left > 0 ? fmt`洗牌 −1 · 剩余 ${left}` : empty ? '洗牌已用完' : '免费放入 1 件');
     }
 
     private buildGridAndPieces(): void {
         const { gridCols, gridRows } = this.cfg;
         // Leave room between a five-row crate, the sign and the two-row tray.
-        this.cellSize = Math.min(96, Math.floor(470 / gridCols), Math.floor(450 / gridRows));
+        this.cellSize = Math.min(108, Math.floor(552 / gridCols), Math.floor(440 / gridRows));
 
         const boxW = gridCols * this.cellSize;
         const boxH = gridRows * this.cellSize;
@@ -355,43 +363,42 @@ export class PackingGame {
         tray.setPosition(0, TRAY_Y, 0);
         drawToolTray(tray, 328);
 
-        // Keep the chapter decorations on the seam, clear of all four columns.
+        // Keep the order, splitting odd sets where the two rows need similar widths.
+        // Reserve the longest side so turning one parcel never moves a neighbour.
+        const spans = this.cfg.pieces.map(p => Math.max(p.shape.length, p.shape[0].length));
+        const width = (row: number[]) => row.reduce((sum, n) => sum + n, 0);
+        const capacity = (row: number[]) => (TRAY_WIDTH - TRAY_GAP * row.length) / width(row);
+        const fit = (n: number) => Math.min(capacity(spans.slice(0, n)), capacity(spans.slice(n)));
+        const half = spans.length / 2;
+        const split = fit(Math.floor(half)) > fit(Math.ceil(half)) ? Math.floor(half) : Math.ceil(half);
+        const trayTile = Math.min(TRAY_TILE, Math.floor(fit(split)));
         this.trayLining = createUINode('TrayLining', tray);
-        const seam = this.trayLining.addComponent(Graphics);
-        seam.strokeColor = new Color(171, 99, 53, 116);
-        seam.lineWidth = 2;
-        for (let x = -264; x < 264; x += 24) {
-            seam.moveTo(x + 5, 0);
-            seam.lineTo(x + 19, 0);
+        const lining = this.trayLining.addComponent(Graphics);
+        // A single stitched runner leaves the silhouettes free of card outlines.
+        lining.fillColor = new Color(255, 245, 213, 92);
+        lining.roundRect(-320, -134, 640, 268, 18);
+        lining.fill();
+        lining.strokeColor = new Color(175, 100, 49, 150);
+        lining.lineWidth = 2;
+        for (let x = -304; x < 304; x += 19) {
+            lining.moveTo(x, 0);
+            lining.lineTo(x + 10, 0);
         }
-        seam.stroke();
-        const art = stageArt(this.level);
-        if (this.illustrated) {
-            const trim = art?.observatory ? ['a6/observatory/yarn_ball', 'a6/observatory/bell']
-                : art?.cinema ? ['a6/cinema/book', 'a6/cinema/yarn_ball']
-                : art?.studio ? ['a6/studio/gift_box', 'a6/studio/yarn_ball']
-                : art?.music ? ['a6/music/clef', 'a6/music/book']
-                : art?.library ? ['a6/library/quill', 'a6/library/book']
-                : art?.flowerShop ? ['a6/rose', 'a6/rose']
-                : this.boxArt?.silk ? ['a5/petal', 'a5/petal']
-                : !this.boxArt ? ['a2/bow', 'a2/bow'] : [];
-            trim.forEach((texture, i) => {
-                const side = i === 0 ? -1 : 1;
-                const deco = createSpriteNode(this.trayLining, 'textures/' + texture, 34, 34, 302 * side, 0);
-                if (art?.flowerShop) deco.angle = -side * 25;
-            });
-        }
-        // Spawn pieces in neat 2-row tray layout with adaptive scale so wide 4x1 pieces never clip tray edges
-        const count = this.cfg.pieces.length;
-        const perRow = Math.ceil(count / 2);
-        this.cfg.pieces.forEach((pDef, idx) => {
-            const row = Math.floor(idx / perRow);
-            const col = idx % perRow;
-            const colsInThisRow = row === 0 ? perRow : count - perRow;
-            const spacingX = 588 / colsInThisRow;
-            const tx = -((colsInThisRow - 1) * spacingX) / 2 + col * spacingX;
-            const ty = TRAY_Y + (row === 0 ? ROW_OFFSET : -ROW_OFFSET);
+        lining.stroke();
 
+        const positions: number[] = [];
+        for (const row of [spans.slice(0, split), spans.slice(split)]) {
+            const occupied = width(row) * trayTile;
+            const gap = Math.min(86, (TRAY_WIDTH - occupied) / row.length);
+            let x = -(occupied + (row.length - 1) * gap) / 2;
+            for (const span of row) {
+                positions.push(x + span * trayTile / 2);
+                x += span * trayTile + gap;
+            }
+        }
+        this.cfg.pieces.forEach((pDef, idx) => {
+            const tx = positions[idx];
+            const ty = TRAY_Y + (idx < split ? ROW_OFFSET : -ROW_OFFSET);
             const pNode = createUINode(`Piece_${pDef.id}`, this.pieceLayer);
             pNode.setPosition(tx, ty, 0);
             // Preserve the other pieces' tap positions as the tray empties.
@@ -399,11 +406,11 @@ export class PackingGame {
             packedMark.setPosition(tx, ty - TRAY_Y, 0);
             packedMark.active = false;
             const stamp = packedMark.addComponent(Graphics);
-            stamp.strokeColor = new Color(145, 84, 43, 102);
+            stamp.strokeColor = new Color(109, 148, 101, 155);
             stamp.lineWidth = 2;
             stamp.circle(0, 0, 32);
             stamp.stroke();
-            stamp.strokeColor = new Color(122, 74, 34, 142);
+            stamp.strokeColor = new Color(79, 132, 91, 225);
             stamp.lineWidth = 5;
             stamp.moveTo(-14, 0);
             stamp.lineTo(-4, -10);
@@ -418,7 +425,7 @@ export class PackingGame {
                 gridRow: -1,
                 trayX: tx,
                 trayY: ty,
-                slotWidth: spacingX,
+                trayTile,
                 node: pNode,
                 packedMark,
             };
@@ -429,9 +436,7 @@ export class PackingGame {
 
     private getTrayScale(piece: PieceState): number {
         // A four-cell bar must still fit its own slot after rotation or conflict recovery.
-        const tileSize = Math.min(62, (piece.slotWidth - 12) / piece.shape[0].length,
-            (ROW_OFFSET * 2 - 12) / piece.shape.length);
-        return tileSize / this.cellSize;
+        return Math.min(piece.trayTile, TRAY_TILE * 2 / piece.shape.length) / this.cellSize;
     }
 
     private renderPieceVisual(piece: PieceState, scaleFactor: number): void {
@@ -445,6 +450,7 @@ export class PackingGame {
         ensureUITransform(piece.node, totalW, totalH);
 
         const gNode = createUINode('ShapeGfx', piece.node);
+        piece.boardFace = gNode;
         const g = gNode.addComponent(Graphics);
         const fillCol = new Color();
         Color.fromHEX(fillCol, piece.def.colorHex);
@@ -470,18 +476,18 @@ export class PackingGame {
                 if (right && above && piece.shape[r - 1][c + 1]) blocks.push([x, y, cs * 2, cs * 2]);
             }
         }
-        const quilt = (color: Color, inset: number, lift: number) => {
-            g.fillColor = color;
+        const silhouette = (gfx: Graphics, color: Color, inset: number, lift: number) => {
+            gfx.fillColor = color;
             for (const [x, y, w, h] of blocks) {
-                g.roundRect(x + inset, y + inset + lift, w - inset * 2, h - inset * 2, cs * 0.19 - inset / 2);
-                g.fill();
+                gfx.roundRect(x + inset, y + inset + lift, w - inset * 2, h - inset * 2, cs * 0.19 - inset / 2);
+                gfx.fill();
             }
         };
-        quilt(edge, 2, -2);
-        quilt(fillCol, 5, -2);
-        quilt(face, 5, 2);
-        g.lineWidth = 2;
-        g.strokeColor = new Color(edge.r, edge.g, edge.b, 86);
+        silhouette(g, edge, 2, -2);
+        silhouette(g, fillCol, 5, -2);
+        silhouette(g, face, 5, 2);
+        g.lineWidth = 3;
+        g.strokeColor = new Color(edge.r, edge.g, edge.b, 145);
         for (const [x, y, r, c] of cells) {
             if (piece.shape[r][c + 1]) { g.moveTo(x + cs, y + 9); g.lineTo(x + cs, y + cs - 9); }
             if (piece.shape[r - 1]?.[c]) { g.moveTo(x + 9, y + cs); g.lineTo(x + cs - 9, y + cs); }
@@ -500,20 +506,51 @@ export class PackingGame {
         }
         g.stroke();
 
+        // One continuous outline groups the raised squares into a single draggable object.
+        // Keep the full-size stitched fabric for the box and the drop preview.
+        piece.trayFace = createUINode('TrayTiles', piece.node);
+        const tiles = piece.trayFace.addComponent(Graphics);
+        const groove = new Color(fillCol.r * 0.85, fillCol.g * 0.78, fillCol.b * 0.74);
+        const glaze = new Color(fillCol.r * 0.86 + 35, fillCol.g * 0.86 + 34, fillCol.b * 0.86 + 30);
+        const highlight = new Color(255, 244, 205);
+        silhouette(tiles, edge, cs * 0.008, -cs * 0.018);
+        silhouette(tiles, groove, cs * 0.054, -cs * 0.012);
+        for (const [x, y] of cells) {
+            tiles.fillColor = highlight;
+            tiles.roundRect(x + cs * 0.054, y + cs * 0.115, cs * 0.892, cs * 0.809, cs * 0.155);
+            tiles.fill();
+            tiles.fillColor = glaze;
+            tiles.roundRect(x + cs * 0.054, y + cs * 0.095, cs * 0.892, cs * 0.775, cs * 0.15);
+            tiles.fill();
+        }
+
         const item = displayGoods(this.level, piece.def.itemId);
         if (item && cells.length) {
             const cx = sumX / cells.length, cy = sumY / cells.length;
             // Centre the motif on solid parcels. On an L or T, stay inside
             // the fabric instead of covering a neighbouring empty slot.
             const solid = cells.length === rows * cols;
+            // A zigzag's centre lies on the shared edge of its two middle squares.
+            const centred = solid || blocks.some(([x, y, w, h]) =>
+                cx >= x + cs / 2 && cx <= x + w - cs / 2 && cy >= y + cs / 2 && cy <= y + h - cs / 2);
             const distance = ([x, y]: number[]) => (x + cs / 2 - cx) ** 2 + (y + cs / 2 - cy) ** 2;
             const [x, y] = cells.reduce((a, b) => distance(a) <= distance(b) ? a : b);
-            const size = cs * (solid && Math.min(rows, cols) > 1 ? 1.32 : 0.82);
-            createSpriteNode(piece.node, item.texture, size, size,
-                solid ? cx : x + cs / 2, (solid ? cy : y + cs / 2) + 2);
+            const size = cs * (solid && Math.min(rows, cols) > 1 ? 1.12 : 0.96);
+            piece.motif = createSpriteNode(piece.node, item.texture, size, size,
+                centred ? cx : x + cs / 2, (centred ? cy : y + cs / 2) + 2);
         }
 
         piece.node.setScale(scaleFactor, scaleFactor, 1);
+        this.setTrayAppearance(piece, true);
+    }
+
+    private setTrayAppearance(piece: PieceState, inTray: boolean): void {
+        if (piece.trayFace) piece.trayFace.active = inTray;
+        if (piece.boardFace) piece.boardFace.active = !inTray;
+        const square = piece.shape.length > 1 && piece.shape[0].length > 1 &&
+            piece.shape.every(row => row.every(Boolean));
+        const zoom = inTray ? (square ? 1.22 : 0.88) : 1;
+        piece.motif?.setScale(zoom, zoom, 1);
     }
 
     private rotateMatrix(mat: number[][]): number[][] {
@@ -600,6 +637,7 @@ export class PackingGame {
         if (!this.dragging || e.getID() !== this.touchId) return;
         const pt = this.toLocal(e);
         if (!this.didDragMove && Vec2.distance(pt, this.touchStartPt) < gestureDistance(7)) return;
+        if (!this.didDragMove) this.setTrayAppearance(this.dragging, false);
         this.didDragMove = true;
         const y = pt.y + gestureDistance(DRAG_LIFT_PX);
         this.dragging.node.setScale(1, 1, 1);
@@ -612,6 +650,7 @@ export class PackingGame {
     }
 
     public cancelGesture(): void {
+        this.sealTouch = null;
         const piece = this.dragging;
         if (!piece) return;
         this.dragging = null;
@@ -641,7 +680,7 @@ export class PackingGame {
         this.previewGfx.clear();
 
         if (!this.didDragMove && Vec2.distance(pt, this.touchStartPt) < gestureDistance(7)) {
-            this.showPackingTip(piece.placed ? '已旋转，物品放回托盘啦' : '已旋转 90° · 拖进箱内试试', 1.4);
+            this.showPackingTip(piece.placed ? '顺时针转了 90°，已放回托盘' : '顺时针转了 90° · 拖进箱内试试', 1.4);
             if (piece.placed) {
                 piece.placed = false;
                 piece.gridCol = piece.gridRow = -1;
@@ -654,8 +693,8 @@ export class PackingGame {
             const scale = this.getTrayScale(piece);
             this.renderPieceVisual(piece, scale);
             piece.node.setPosition(piece.trayX, piece.trayY, 0);
-            piece.node.setScale(scale * 0.85, scale * 1.12, 1);
-            tween(piece.node).to(0.14, { scale: new Vec3(scale, scale, 1) }, { easing: 'backOut' }).start();
+            piece.node.setScale(scale * 0.92, scale * 0.92, 1);
+            tween(piece.node).to(0.14, { scale: new Vec3(scale, scale, 1) }, { easing: 'sineOut' }).start();
             this.updateProgressLabel();
             return;
         }
@@ -663,7 +702,7 @@ export class PackingGame {
         const snap = this.computeGridSnap(piece, pt.x, pt.y + gestureDistance(DRAG_LIFT_PX));
         const issue = snap ? this.placementIssue(piece, snap.col, snap.row) : '请把物品拖进箱内';
         if (snap && !issue) {
-            this.showPackingTip();
+            this.showPackingTip(piece.placed ? '位置已调整' : '放好啦，继续装下一件', 1.2);
             this.placePieceOnGrid(piece, snap.col, snap.row);
         } else {
             this.showPackingTip(issue, 1.6);
@@ -701,13 +740,13 @@ export class PackingGame {
         return !this.placementIssue(piece, col, row);
     }
 
-    private placementIssue(piece: PieceState, col: number, row: number): string {
+    private placementIssue(piece: PieceState, col: number, row: number, occupied?: boolean[][]): string {
         const rows = piece.shape.length;
         const cols = piece.shape[0].length;
         if (col < 0 || row < 0 || col + cols > this.cfg.gridCols || row + rows > this.cfg.gridRows) {
             return '超出箱边啦，往里挪一点';
         }
-        const occ = this.buildOccupiedGrid(piece);
+        const occ = occupied || this.buildOccupiedGrid(piece);
         for (let r = 0; r < rows; r++) {
             for (let c = 0; c < cols; c++) {
                 if (piece.shape[r][c] === 1 && occ[row + r][col + c]) {
@@ -746,47 +785,76 @@ export class PackingGame {
     }
 
     private updateDropPreview(piece: PieceState, cx: number, cy: number): void {
-        this.previewGfx.clear();
+        const g = this.previewGfx;
+        g.clear();
         const snap = this.computeGridSnap(piece, cx, cy);
-        const issue = snap ? this.placementIssue(piece, snap.col, snap.row) : '请把物品拖进箱内';
-        this.showPackingTip(issue || '位置合适，松手放下');
-        if (!snap) return;
-        const ok = !issue;
-        this.previewGfx.strokeColor = ok ? new Color(27, 132, 96) : new Color(190, 50, 44);
-        this.previewGfx.lineWidth = 5;
-        this.previewGfx.fillColor = ok ? new Color(138, 218, 168, 104) : new Color(242, 118, 118, 88);
-
-        for (let r = 0; r < piece.shape.length; r++) {
-            for (let c = 0; c < piece.shape[0].length; c++) {
-                if (piece.shape[r][c] !== 1) continue;
-                const gc = snap.col + c;
-                const gr = snap.row + r;
-                if (gc < 0 || gr < 0 || gc >= this.cfg.gridCols || gr >= this.cfg.gridRows) continue;
-                const x = this.gridOriginX + gc * this.cellSize;
-                const y = this.gridOriginY - (gr + 1) * this.cellSize;
-                this.previewGfx.roundRect(x + 5, y + 5, this.cellSize - 10, this.cellSize - 10, 10);
-                this.previewGfx.fill();
-                this.previewGfx.stroke();
-                if (ok) {
-                    const mx = x + this.cellSize / 2, my = y + this.cellSize / 2;
-                    this.previewGfx.moveTo(mx - 11, my);
-                    this.previewGfx.lineTo(mx - 3, my - 8);
-                    this.previewGfx.lineTo(mx + 12, my + 9);
-                    this.previewGfx.stroke();
-                } else {
-                    const mx = x + this.cellSize / 2, my = y + this.cellSize / 2;
-                    this.previewGfx.moveTo(mx - 10, my - 10);
-                    this.previewGfx.lineTo(mx + 10, my + 10);
-                    this.previewGfx.moveTo(mx + 10, my - 10);
-                    this.previewGfx.lineTo(mx - 10, my + 10);
-                    this.previewGfx.stroke();
+        if (!snap) {
+            this.showPackingTip('请把物品拖进箱内');
+            return;
+        }
+        const occupied = this.buildOccupiedGrid(piece);
+        const issue = this.placementIssue(piece, snap.col, snap.row, occupied);
+        const size = this.cellSize;
+        const shape = piece.shape;
+        const border = issue ? new Color(154, 94, 49, 208) : new Color(27, 132, 96);
+        const blocked = new Color(177, 54, 42);
+        let checked = false;
+        let insulated = false;
+        for (let r = 0; r < shape.length; r++) {
+            for (let c = 0; c < shape[r].length; c++) {
+                if (!shape[r][c]) continue;
+                const col = snap.col + c, row = snap.row + r;
+                const outside = row < 0 || col < 0 || row >= this.cfg.gridRows || col >= this.cfg.gridCols;
+                const conflict = outside || occupied[row][col];
+                const x = this.gridOriginX + col * size;
+                const y = this.gridOriginY - (row + 1) * size;
+                const mx = x + size / 2, my = y + size / 2;
+                if (conflict) {
+                    // Keep the cross on the actual obstruction, including a lifted corner just outside the box.
+                    if (outside && (Math.abs(mx) > 338 || my > this.gridOriginY + 28 || my < this.gridOriginY - this.boxH - size)) continue;
+                    g.fillColor = new Color(255, 237, 214, 236);
+                    g.roundRect(mx - 17, my - 17, 34, 34, 16);
+                    g.fill();
+                    g.strokeColor = blocked;
+                    g.lineWidth = 5;
+                    g.moveTo(mx - 9, my - 9); g.lineTo(mx + 9, my + 9);
+                    g.moveTo(mx + 9, my - 9); g.lineTo(mx - 9, my + 9);
+                    g.stroke();
+                    if (outside) continue;
+                    g.roundRect(x + 4, y + 4, size - 8, size - 8, 9);
+                    g.stroke();
+                    continue;
+                }
+                // Draw one silhouette over the lifted piece. Keep its illustration readable.
+                g.strokeColor = border;
+                g.lineWidth = 5;
+                if (!shape[r - 1]?.[c]) { g.moveTo(x, y + size); g.lineTo(x + size, y + size); }
+                if (!shape[r + 1]?.[c]) { g.moveTo(x, y); g.lineTo(x + size, y); }
+                if (!shape[r][c - 1]) { g.moveTo(x, y); g.lineTo(x, y + size); }
+                if (!shape[r][c + 1]) { g.moveTo(x + size, y); g.lineTo(x + size, y + size); }
+                g.stroke();
+                if (issue) continue;
+                const ice = this.cfg.insulatedCell;
+                if (ice && ice[0] === row && ice[1] === col) insulated = true;
+                if (!checked) {
+                    checked = true;
+                    g.fillColor = border;
+                    g.roundRect(x + 3, y + size - 34, 31, 31, 14);
+                    g.fill();
+                    g.strokeColor = COLORS.cream;
+                    g.lineWidth = 4;
+                    g.moveTo(x + 10, y + size - 18);
+                    g.lineTo(x + 16, y + size - 24);
+                    g.lineTo(x + 27, y + size - 12);
+                    g.stroke();
                 }
             }
         }
+        this.showPackingTip(issue || (insulated ? '盖住保温格啦，松手放下' : '位置合适，松手放下'));
     }
 
     private landingSound(id: string): string {
-        // Match the visible icon. Endless levels reuse the shapes but show the base goods.
+        // Match the visible material in both fixed and rotating crates.
         const art = stageArt(this.level);
         if (art?.studio && (id === 'gift_box' || id === 'yarn_ball')) return 'box_drop_wood';
         if (art?.library && (id === 'candle' || id === 'coffee_pot')) return 'box_drop_tin';
@@ -803,6 +871,7 @@ export class PackingGame {
 
     private placePieceOnGrid(piece: PieceState, col: number, row: number, onSettled?: () => void): void {
         Tween.stopAllByTarget(piece.node);
+        this.setTrayAppearance(piece, false);
         const rows = piece.shape.length;
         const cols = piece.shape[0].length;
         const targetX = this.gridOriginX + (col + cols / 2) * this.cellSize;
@@ -855,8 +924,8 @@ export class PackingGame {
         this.previewGfx.clear();
         this.hintGfx.clear();
 
-        if (this.progressLabel) this.progressLabel.string = '全部装好啦！';
-        if (this.packingTip) this.packingTip.string = '轻划或点一下红色封条，就好啦！';
+        if (this.progressLabel) this.progressLabel.string = tr('全部装好啦！');
+        this.showPackingTip('轻点或滑过红色封条，完成封箱');
         this.tools.active = false;
         // The timer has stopped. Let the final piece settle before covering the grid.
         const playFold = AudioManager.instance.delayedEffect('box_fold');
@@ -875,7 +944,7 @@ export class PackingGame {
         const spacing = Math.min(110, 566 / count);
         const size = spacing * 0.84;
         const heading = createSpriteNode(list, 'textures/shopHome/pill', 326, 82, 0, 72);
-        createLabel(heading, `已装好 ${count} 件物品`, 28, COLORS.leafInk, 0, 1, true, 266);
+        createLabel(heading, fmt`已装好 ${count} 件物品`, 28, COLORS.leafInk, 0, 1, true, 266);
         for (const sign of [-1, 1]) {
             createSpriteNode(list, 'textures/a2/bow', 46, 46, sign * 190, 72);
         }
@@ -890,7 +959,7 @@ export class PackingGame {
     }
 
     private foldFlaps(): void {
-        if (this.progressLabel) this.progressLabel.string = '准备封箱';
+        if (this.progressLabel) this.progressLabel.string = tr('准备封箱');
         this.showPackedTray();
 
         const overlay = createUINode('SealCeremony', this.fxLayer);
@@ -936,8 +1005,15 @@ export class PackingGame {
         createLabel(seal, '贴好封条', 30, COLORS.cream, band * 0.048, 3, true, band * 0.49);
         guideAction(this.parent, seal, band, 92, true);
 
-        const completeSeal = () => {
-            if (this.sealCompleted) return;
+        seam.on(Node.EventType.TOUCH_START, (e: EventTouch) => {
+            if (!this.finished && this.sealTouch === null) this.sealTouch = e.getID();
+        });
+        seam.on(Node.EventType.TOUCH_CANCEL, (e: EventTouch) => {
+            if (this.sealTouch === e.getID()) this.sealTouch = null;
+        });
+        const completeSeal = (e: EventTouch) => {
+            if (this.finished || this.sealCompleted || this.sealTouch !== e.getID()) return;
+            this.sealTouch = null;
             this.sealCompleted = true;
             this.finished = true;
             if (seam.isValid) seam.destroy();
@@ -945,8 +1021,8 @@ export class PackingGame {
             AudioManager.instance.playSfx('box_tape');
             const playClasp = AudioManager.instance.delayedEffect('box_clasp');
             const playWin = AudioManager.instance.delayedEffect('sfx_win');
-            if (this.progressLabel) this.progressLabel.string = '封箱完成';
-            if (this.packingTip) this.packingTip.string = '包裹准备好啦！';
+            if (this.progressLabel) this.progressLabel.string = tr('封箱完成');
+            if (this.packingTip) this.packingTip.string = tr('包裹准备好啦！');
 
             // Roll golden sealing tape strip cleanly across box!
             const tape = createSpriteNode(overlay, 'textures/asmr/tape_strip', flapW + 24, 54, 0, 0);
@@ -983,14 +1059,7 @@ export class PackingGame {
                     const insBonus = this.cfg.insulatedCell ? 6 : 0;
                     const sealBonus = 8;
                     const totalBonus = 10 + sealBonus + speedBonus + insBonus;
-                    spawnFloatText(
-                        this.fxLayer,
-                        `猫爪封箱 · 额外 +${sealBonus + speedBonus + insBonus} 鱼干`,
-                        0,
-                        this.boxArt?.silk ? -180 : this.BOX_CENTER_Y + this.boxH / 2 + 54,
-                        new Color(216, 92, 46, 255),
-                        23
-                    );
+                    this.showPackingTip(fmt`猫爪封箱 · 额外 +${sealBonus + speedBonus + insBonus} 鱼干`);
                     tween(this.root).delay(0.29).call(playWin)
                         .delay(0.66).call(() => this.cbs.onWin(totalBonus)).start();
                 })
@@ -1006,6 +1075,7 @@ export class PackingGame {
         piece.placed = false;
         piece.gridCol = piece.gridRow = -1;
         const scale = this.getTrayScale(piece);
+        this.setTrayAppearance(piece, true);
         tween(piece.node)
             .to(0.18, { position: new Vec3(piece.trayX, piece.trayY, 0), scale: new Vec3(scale, scale, 1) }, { easing: 'quadOut' })
             .call(() => onReturned?.())
@@ -1015,11 +1085,11 @@ export class PackingGame {
     private undoLast(): void {
         if (this.inSealCeremony || this.finished || this.hintBusy || this.dragging) return;
         const last = this.placedHistory.pop();
-        this.showPackingTip();
         if (!last) {
-            spawnFloatText(this.fxLayer, '箱子还是空的喵', 0, -430, COLORS.textMuted, 22);
+            this.showPackingTip('箱子还是空的，先拖入一件吧', 1.4);
             return;
         }
+        this.showPackingTip('已撤回 1 件，放回原来的托盘位置', 1.4);
         AudioManager.instance.playSfx('box_return');
         this.returnToTray(last);
         this.updateProgressLabel();
@@ -1027,15 +1097,19 @@ export class PackingGame {
 
     private resetAll(): void {
         if (this.inSealCeremony || this.finished || this.hintBusy || this.dragging) return;
-        this.showPackingTip();
+        if (!this.placedHistory.length) {
+            this.showPackingTip('箱子还是空的，先拖入一件吧', 1.4);
+            return;
+        }
+        this.showPackingTip(fmt`已取出 ${this.placedHistory.length} 件，放回托盘`, 1.4);
         this.hintGfx.clear();
-        if (this.placedHistory.length) AudioManager.instance.playSfx('box_return');
+        AudioManager.instance.playSfx('box_return');
         this.placedHistory = [];
         for (const p of this.pieces) this.returnToTray(p);
         this.updateProgressLabel();
     }
 
-    private confirmHint(left: number, decide: (accepted: boolean) => void): void {
+    private confirmHint(left: number, count: number, decide: (accepted: boolean) => void, items = ''): void {
         const mask = createUINode('HintMask', this.hudLayer);
         drawRoundedPanel(mask, 720, 1280, 0, new Color(40, 26, 18, 160), null, 0, false);
         mask.addComponent(BlockInputEvents);
@@ -1044,9 +1118,14 @@ export class PackingGame {
         drawResultFrame(card, 434, 596);
         createSpriteNode(card, 'textures/shopHome/mission', 384, 78, 0, 138);
         createLabel(card, '使用智能提示？', 35, COLORS.textDark, 0, 139);
-        createLabel(card, '自动放入 1 件，冲突拼块会退回', 25, COLORS.textMuted, 0, 59, false, 530);
-        createLabel(card, '消耗 1 次逗猫洗牌（与货架共用）', 26, COLORS.textDark, 0, 9, true, 530);
-        createLabel(card, `现有 ${left} 次`, 24, COLORS.leafInk, 0, -39);
+        if (count) {
+            createLabel(card, fmt`退回 ${count} 件后，再自动放入 1 件`, 25, COLORS.textDark, 0, 79, true, 530);
+            createLabel(card, items, 23, COLORS.binding, 0, 43, true, 510);
+        } else {
+            createLabel(card, '帮你放入 1 件，已装物品保持原位', 25, COLORS.textMuted, 0, 59, false, 530);
+        }
+        createLabel(card, '消耗 1 次逗猫洗牌（与货架共用）', 26, COLORS.textDark, 0, -1, true, 530);
+        createLabel(card, fmt`现有 ${left} 次`, 24, COLORS.leafInk, 0, -39);
         let decided = false;
         const close = (accepted: boolean) => {
             if (decided) return;
@@ -1060,10 +1139,14 @@ export class PackingGame {
 
     private showHint(): void {
         if (this.finished || this.inSealCeremony || this.hintBusy || this.dragging) return;
+        if (!REWARDED_ADS_ENABLED && SaveManager.instance.data.props.shuffle <= 0) {
+            this.showPackingTip('洗牌已用完，可在活动中获取', 1.6);
+            return;
+        }
         this.showPackingTip();
         const solution = this.solveBoard(true) || this.solveBoard(false);
         if (!solution) {
-            spawnFloatText(this.fxLayer, '暂时找不到解法，未消耗洗牌', 0, -430, COLORS.textDark, 22);
+            this.showPackingTip('暂时找不到解法，未消耗洗牌', 1.6);
             return;
         }
 
@@ -1085,10 +1168,12 @@ export class PackingGame {
             decided = true;
             if (!accepted || (useShuffle && save.data.props.shuffle <= 0)) {
                 this.hintBusy = false;
+                this.showPackingTip('未使用提示，物品保持原位', 1.4);
                 this.refreshHintButton();
                 return;
             }
 
+            this.hintGfx.clear();
             this.guideHandNode?.destroy();
             this.guideHandNode = null;
             const place = () => {
@@ -1104,6 +1189,7 @@ export class PackingGame {
                         this.refreshHintButton();
                     }
                     this.hintBusy = false;
+                    this.showPackingTip('已帮你放好 1 件', 1.4);
                     if (this.pieces.every(p => p.placed)) this.startSealCeremony();
                 });
             };
@@ -1113,7 +1199,7 @@ export class PackingGame {
                 return;
             }
             // The target may itself be returning. Wait for every return before moving it again.
-            spawnFloatText(this.fxLayer, '调整冲突位置，再帮你放入 1 件', 0, 445, COLORS.textDark, 22);
+            this.showPackingTip(fmt`正在退回 ${conflicts.length} 件冲突物品`);
             this.placedHistory = this.placedHistory.filter(p => conflicts.indexOf(p) === -1);
             AudioManager.instance.playSfx('box_return', 0.8);
             let pending = conflicts.length;
@@ -1126,9 +1212,11 @@ export class PackingGame {
         };
 
         if (!useShuffle) {
-            this.cbs.onWatchAd('智能装箱提示 · 自动放入 1 件', () => decide(true), () => decide(false));
-        } else if (!save.data.packingHintConfirmed) {
-            this.confirmHint(left, decide);
+            const desc = conflicts.length ? fmt`退回 ${conflicts.length} 件冲突物品，再放入 1 件` : '智能装箱提示 · 自动放入 1 件';
+            this.cbs.onWatchAd(desc, () => decide(true), () => decide(false));
+        } else if (!save.data.packingHintConfirmed || conflicts.length) {
+            const names = conflicts.slice(0, 3).map(p => displayGoods(this.level, p.def.itemId).name);
+            this.confirmHint(left, conflicts.length, decide, names.map(tr).join(isEnglish() ? ', ' : '、') + (conflicts.length > 3 ? tr('等') : ''));
         } else {
             decide(true);
         }

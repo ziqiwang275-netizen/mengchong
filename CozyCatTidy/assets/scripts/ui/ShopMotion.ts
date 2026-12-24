@@ -16,7 +16,7 @@ const KNEAD = 3.95;
 type Stop = 'furn_plant' | 'furn_counter' | 'furn_shelf' | 'furn_cat_tree';
 const ART = 'textures/shopHome/';
 const POSES: Record<string, string[]> = {
-    cat_orange: ['orangeOffer', 'orangeSit', 'orangeHi', 'orangeLean', 'orangeLoaf', 'sit', 'happy', 'orangeStep', 'orangeSniff', 'orangeLook'],
+    cat_orange: ['orangeSit', 'orangeOffer', 'orangeHi', 'orangeLean', 'orangeLoaf', 'sit', 'happy', 'orangeStep', 'orangeSniff', 'orangeLook'],
     cat_ragdoll: ['cloudSit', 'cloudPress', 'cloudLift', 'cloudHi', 'cloudLean', 'cloudBat', 'cloudCurl'],
     cat_calico: ['calicoRest', 'calicoBlink', 'watch', 'reach', 'crouch', 'rise', 'leap', 'land'],
     cat_blue: ['blueNap', 'bluePeek', 'yawn', 'tuck'],
@@ -126,7 +126,10 @@ class Resident {
         this.sprite.node.setScale(flip ? -1 : 1, 1, 1);
         this.sprite.node.angle = angle;
         if (frame) this.dress(key, w / scale, h / scale);
-        if (this.rug) this.shadow.setPosition(0, (6 - h / 2) / scale, 0);
+        if (this.rug) {
+            const margin = key === 'step_a' || key === 'step_b' || key === 'sit' || key === 'happy' ? 0.05 : 0.02;
+            this.shadow.setPosition(0, (margin - 0.5) * h / scale, 0);
+        }
         if (this.tail) {
             this.tail.active = key === 'calicoRest' || key === 'calicoBlink';
             if (this.tail.active) {
@@ -156,7 +159,8 @@ export class ShopMotion {
     private visit?: { id: string; stop: Stop; start: number };
     private obstacles: { id: Stop; box: Box }[] = [];
     private lastLayout?: Record<string, ShopSlot>;
-    private waveAt = 4.6;
+    // Leave time to lower the paw before the first counter visit at 4.7s.
+    private waveAt = 2.8;
     private happyUntil = 0;
     private pairStart = 22.6;
     private kneadStart = -10;
@@ -526,12 +530,23 @@ export class ShopMotion {
             const key = cloud ? 'cloudBat' : sniff > 0.15 ? 'orangeSniff' : 'orangeStep';
             this.residents[id].pose(key, x + (left ? -1 : 1) * sniff * 6, y + height / 2,
                 width, height, (left ? -1 : 1) * sniff * 3, left);
+        } else if (atStop) {
+            // Sit before lifting the paw. A small shift over the supporting leg
+            // keeps the feet on the counter's floor line through both nods.
+            const beat = t - WALK;
+            const lift = ease((beat - 0.1) / 0.24) - ease((beat - 0.86) / 0.32);
+            const raised = lift > 0.28;
+            const key = cloud ? (raised ? 'cloudHi' : 'cloudSit') : (raised ? 'orangeHi' : 'orangeSit');
+            const lean = (left ? -1 : 1) * (lift + 0.5 * sniff * sniff);
+            const height = h * (1 + 0.022 * lift - 0.014 * sniff * sniff);
+            this.residents[id].pose(key, x + h * lean * 0.017, y + height / 2,
+                h * 0.95, height, -2.2 * lean, left !== cloud);
         } else {
-            const key = atStop ? (cloud ? 'cloudHi' : 'orangeHi') : stride > 0 ? 'step_a' : 'step_b';
-            this.residents[id].pose(key, a.x + (x - a.x) * depth + (left ? -1 : 1) * sniff * 7,
-                feet + (y - feet) * depth + h / 2 + Math.abs(stride) * 6 - sniff * 5,
-                h * (atStop ? 0.95 : 1), h, (left ? 1 : -1) * sniff * 7,
-                atStop ? left !== cloud : (x < a.x) !== (t > VISIT / 2));
+            // Walking frames have a 5% lower margin, seated frames about 2%.
+            const rise = h * (0.015 * stride * stride - 0.03);
+            this.residents[id].pose(stride > 0 ? 'step_a' : 'step_b', a.x + (x - a.x) * depth,
+                feet + (y - feet) * depth + h / 2 + rise, h, h, 0,
+                (x < a.x) !== (t > VISIT / 2));
         }
         if (last < start + WALK + 0.35 && t >= WALK + 0.35) {
             if (stop === 'furn_counter') this.tillStart = this.clock;
@@ -545,8 +560,10 @@ export class ShopMotion {
         const friend = this.residents[cloud ? 'cat_orange' : 'cat_ragdoll'];
         if (friend && t > VISIT - 0.85) {
             const b = s[friend.id];
-            const answer = pulse(t - VISIT + 0.85, 0.85);
-            friend.pose(cloud ? 'orangeHi' : 'cloudHi', b.x, b.y + answer * 7, b.w, b.h, (cloud ? -5 : 5) * answer);
+            const answer = pulse(t - VISIT + 0.85, 0.85) ** 2;
+            const stretch = b.h * 0.026 * answer;
+            friend.pose(cloud ? 'orangeHi' : 'cloudHi', b.x, b.y + stretch / 2,
+                b.w, b.h + stretch, (cloud ? -2.5 : 2.5) * answer);
             if (last < start + VISIT - 0.35 && t >= VISIT - 0.35) heart(this.fx, s.furn_rug.x, b.y + b.h * 0.46);
         }
     }
@@ -571,7 +588,7 @@ export class ShopMotion {
                 const a = s.cat_orange;
                 if (t > this.waveAt + 0.72) this.waveAt = t + 7 + Math.random() * 4;
                 const h = a.h * (1 + Math.sin(t * 2.2) * 0.012);
-                const hop = pulse(t - this.happyUntil + 0.65, 0.4) * a.h * 0.075;
+                const hop = pulse(t - this.happyUntil + 0.65, 0.48) ** 2 * a.h * 0.048;
                 orange.pose(t >= this.waveAt || t < this.happyUntil ? 'happy' : 'sit',
                     a.x, a.y + (h - a.h) / 2 + hop, a.w * 1.06, h, Math.sin(t * 1.6) * 1.15);
             }
@@ -604,12 +621,12 @@ export class ShopMotion {
             const a = s.cat_orange;
             const loaf = batting && play > 0.34 && play < 3.06;
             const wave = meet >= 0 && meet < 1.1;
-            const rest = (t % 11 > 5.3 && t % 11 < 9.6) || batting;
+            const offering = !batting && !lean && t % 11 > 2.9 && t % 11 < 4.5;
             const key = loaf ? 'orangeLoaf' : cuddling ? 'orangeLean' :
-                wave ? 'orangeHi' : rest || lean ? 'orangeSit' : 'orangeOffer';
+                wave ? 'orangeHi' : offering ? 'orangeOffer' : 'orangeSit';
             const h = a.h * (loaf ? 0.725 : cuddling ? 0.91 : 1) + 2.2 * Math.sin(2.6 * t);
             const w = loaf ? h * 1.35 : cuddling ? h * 1.01 : a.w;
-            const angle = wave ? -5 * Math.sin(meet * 7) : -2.5 * lean + Math.sin(t * 1.6);
+            const angle = -2.5 * lean + Math.sin(t * 1.6) - 3 * pulse(meet, 1.1) ** 2;
             const push = pulse(play - 2.19, 0.51);
             orange.pose(key, a.x + a.h * (0.024 * lean + 0.072 * push),
                 a.y + (h - a.h) / 2 - 6 * push, w, h, angle - 6 * push);

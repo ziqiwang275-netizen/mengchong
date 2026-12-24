@@ -27,6 +27,7 @@ function load(file) {
     modules[path.basename(filename, '.ts')] = exports;
     return exports;
 }
+load('core/Language');
 const { getLevelConfig, getSpaCat, FURNITURE_LIST } = load('core/GameConfig');
 const save = load('core/SaveManager').SaveManager.instance;
 const { ShelfSortGame } = load('gameplay/ShelfSortGame');

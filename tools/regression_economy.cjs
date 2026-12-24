@@ -207,7 +207,7 @@ function simulate(profile, seed = 1) {
         observe();
         if (o.double && win % 5 === 0) {
             account('ad', () => save.addFish(amount + result.zoneBonus + result.streakBonus));
-            // GameApp's ordinary double button continues straight to the next level.
+            // This profile chooses to continue after collecting the extra fish, except for party and spa visits.
             return result.firstParty || (level.mode === 'asmr_spa' && !!getSpaCat(level));
         }
         return !o.sparse || win === 1 || win % 5 === 0;

@@ -28,7 +28,8 @@ const modules = {
         rewardBeat: (_, delay, quick) => beats.push({delay,quick}), rewardShine: noop,
         bindButtonPress: (n, fn) => n.name.startsWith('Btn_') ? buttons.set(n.name.slice(4), fn) : n.on('end', fn),
         COLORS: {}, createUINode: node, drawRoundedPanel: noop, drawPaperPanel: noop, createSpriteNode: () => node('sprite'),
-        createLabel: (_, text) => labels.push(text), createCozyButton: (_, text, w, h, c, fn) => buttons.set(text, fn),
+        createLabel: (_, text) => { labels.push(text); return { string: text }; },
+        createCozyButton: (parent, text, w, h, c, fn) => { buttons.set(text, fn); return node(text, parent); },
         spawnSparkles: noop, spawnFloatText: (_, msg) => labels.push(msg) },
 };
 function load(file) {
@@ -40,6 +41,7 @@ function load(file) {
     new Function('exports', 'require', compiled.outputText)(exports, id => modules[path.basename(id)]);
     return modules[path.basename(file)] = exports;
 }
+load('core/Language');
 const { CATS, FURNITURE_LIST, getLevelConfig, PARTY_CAT_ID } = load('core/GameConfig');
 const save = load('core/SaveManager').SaveManager.instance;
 const { ActionGuide, guideAction } = load('ui/ActionGuide');
@@ -88,7 +90,11 @@ const { ActionGuide, guideAction } = load('ui/ActionGuide');
     first.isValid=false;
     run(150);
     assert(second.child.active && !first.child.active);
-    run(324*20);
+    run(324);
+    assert(second.child.active);
+    run(324);
+    assert(!second.child.active, 'skip the next pulse during prolonged idle');
+    run(324*18);
     assert.equal(nodes,6);
     guide.reset();
     assert(!second.child.active);
@@ -132,7 +138,9 @@ assert.equal(partyGuests(CATS.map(c => c.id)).length, 4);
 assert.deepEqual(partyGuests(['cat_orange', 'cat_tabby', 'cat_calico', 'cat_orange'], 'cat_calico')
     .map(c => c.id), ['cat_orange', 'cat_tabby']);
 
+assert.equal(modules.GameConfig.REWARDED_ADS_ENABLED, false);
 for (const skip of [true, false]) {
+    modules.GameConfig.REWARDED_ADS_ENABLED = !skip;
     reload();
     buttons.clear();
     events.length = labels.length = 0;
@@ -153,15 +161,21 @@ for (const skip of [true, false]) {
     assert(labels.some(l => l.includes('新伙伴 · 栗子')));
     assert(['鱼干 +126', '星星 +2', '钻石 +5'].every(l => labels.includes(l)));
     if (skip) {
+        assert(!buttons.has('看广告再领 126 鱼干'));
         buttons.get('继续第 16 关')();
         assert.equal(next, 1);
     } else {
         const claim = buttons.get('看广告再领 126 鱼干');
-        claim(); claim(); ad(); ad();
+        claim(); claim(); ad(); ad(); claim();
+        assert.equal(homes + next, 0);
+        assert(labels.includes('已加领 126 鱼干'));
+        buttons.get('回庄园看看大家')();
+        buttons.get('继续第 16 关')();
         assert.equal(homes, 1);
         assert.equal(save.data.fish - initial.fish, 252);
     }
 }
+modules.GameConfig.REWARDED_ADS_ENABLED = false;
 console.log('PASS ordered 1-15, single save, interruption, goals, guests, skip, timeline, one ad reward');
 reload();
 const legacy = JSON.parse(raw);
@@ -371,7 +385,7 @@ console.log('PASS once-only settlement, milestone, daily replay and modal blocke
     play.showHome = () => { play.exitPrompt = null; returns++; };
     play.activeGame = {
         hasProgress: false, update: () => ticks++, cancelGesture: () => cancelled++,
-        resumeAfterExitPrompt: ms => { assert(ms >= 0); resumed++; },
+        resumeAfterPause: ms => { assert(ms >= 0); resumed++; },
     };
     const before = writes;
     play.requestExit();
@@ -397,6 +411,109 @@ console.log('PASS once-only settlement, milestone, daily replay and modal blocke
     console.log('PASS exit guard: untouched, paused, resume, stale callbacks, double exit and no save writes');
 }
 
+{
+    reset();
+    const play = new GameApp();
+    play.createPage();
+    play.ensureAllLayers = noop;
+    play.startLevel(1);
+    const requests = [], paused = [], deltas = [];
+    let awards = 0, cancels = 0;
+    modules.AudioManager.AudioManager.instance.setHidden = noop;
+    play.activeGame.update = dt => deltas.push(dt);
+    play.activeGame.resumeAfterPause = ms => paused.push(ms);
+    play.showSimulatedAdModal('道具', () => assert.fail('unexpected reward'), () => cancels++);
+    play.session.onWatchAd('道具', () => assert.fail('unexpected reward'), () => cancels++);
+    assert.equal(cancels, 2);
+    assert(!play.awaitingAd);
+    cancels = 0;
+    modules.GameConfig.REWARDED_ADS_ENABLED = true;
+    play.showSimulatedAdModal = (_, yes, no) => requests.push({ yes, no });
+    const claim = () => play.session.onWatchAd('道具', () => awards++, () => cancels++);
+    const realNow = Date.now;
+    let now = 1000;
+    Date.now = () => now;
+    try {
+        claim();
+        play.update(4);
+        now += 700;
+        play.onHide();
+        play.onHide();
+        now += 8000;
+        play.update(8);
+        play.onShow();
+        play.update(8);
+        now += 1100;
+        requests[0].no();
+        assert.deepEqual(paused, [9800]);
+        claim();
+        requests[0].yes();
+        play.update(10);
+        assert.deepEqual(deltas, []);
+        requests[1].yes();
+        requests[1].yes();
+        requests[1].no();
+        play.onHide();
+        now += 12000;
+        play.onShow();
+        play.update(12);
+        play.update(0.1);
+        assert.deepEqual(deltas, [0, 0.1]);
+        assert.deepEqual(paused, [9800, 0, 12000]);
+        claim();
+        play.beginView();
+        requests[2].yes();
+        assert.deepEqual([awards, cancels], [1, 1]);
+    } finally { Date.now = realNow; }
+    modules.GameConfig.REWARDED_ADS_ENABLED = false;
+    console.log('PASS nested pause, hidden delta, cancelled/duplicate/stale prop claims');
+}
+
+{
+    reset();
+    const app = new GameApp();
+    app.createPage();
+    const realNow = Date.now;
+    let now = realNow();
+    Date.now = () => now;
+    try {
+        const before = save.data.fish;
+        now += 40 * 60000;
+        app.update(1);
+        assert.equal(save.load().lastOnlineTimestamp, now);
+        app.onHide();
+        now += 119999;
+        app.onShow();
+        assert.equal(save.data.fish, before);
+        app.onHide();
+        const departure = now;
+        now += 5 * 60000;
+        app.onHide();
+        assert.equal(save.load().lastOnlineTimestamp, departure);
+        app.onShow(); app.onShow();
+        const earned = save.data.fish - before;
+        assert(earned > 0);
+        assert.equal(app.pendingOfflineFish, earned);
+        assert.equal(save.claimOfflineEarnings(), 0);
+        assert.equal(save.load().fish, before + earned);
+        const shown = [];
+        app.showOfflineRewardPopup = n => shown.push(n);
+        app.presentOfflineReward();
+        app.homeView = { canShowReturn: false };
+        app.presentOfflineReward();
+        assert.deepEqual(shown, []);
+        app.homeView.canShowReturn = true;
+        app.presentOfflineReward(); app.presentOfflineReward();
+        assert.deepEqual(shown, [earned]);
+        for (const invalid of [0, now + 86400000, null, 'bad']) {
+            save.data.lastOnlineTimestamp = invalid;
+            assert.equal(save.claimOfflineEarnings(), 0);
+            assert.equal(save.data.lastOnlineTimestamp, now);
+        }
+    } finally { Date.now = realNow; }
+    console.log('PASS idle, short visit, single resume credit, deferred receipt and invalid timestamps');
+}
+
 // Exercise the dialog callbacks with the real in-memory save and a paused board.
 {
     const popup = new GameApp();
@@ -415,16 +532,24 @@ console.log('PASS once-only settlement, milestone, daily replay and modal blocke
         popup.showLosePopup(getLevelConfig(id), '时间到了');
     };
     for (const [id, seconds] of [[2, 45], [6, 35], [8, 45]]) {
+        modules.GameConfig.REWARDED_ADS_ENABLED = true;
         lose(id, 10);
         assert(labels.includes(`续关加时 ${seconds} 秒`) && labels.includes('保住 3 连胜'));
-        const before = resumed;
+        const before = resumed, previousRetry = retry;
         buttons.get('看广告续关')();
         assert.equal(resumed, before);
         assert.equal(ad.message, `续关 · +${seconds} 秒`);
+        buttons.get('10 钻石续关  ·  现有 10')();
+        ad.reward();
         ad.reward();
         assert.deepEqual([resumed, save.data.gems, save.data.winStreak], [before + 1, 10, 3]);
+        modules.GameConfig.REWARDED_ADS_ENABLED = false;
         lose(id, 10);
+        assert(!buttons.has('看广告续关'));
         buttons.get('10 钻石续关  ·  现有 10')();
+        buttons.get('10 钻石续关  ·  现有 10')();
+        buttons.get('放弃并重来')();
+        assert.equal(retry, previousRetry);
         assert.deepEqual([resumed, save.data.gems, save.data.winStreak], [before + 2, 0, 3]);
         lose(id, 4);
         buttons.get('钻石不足  ·  4 / 10')();
@@ -439,6 +564,30 @@ console.log('PASS once-only settlement, milestone, daily replay and modal blocke
     assert.deepEqual([returned, save.data.winStreak], [1, 0]);
 }
 console.log('PASS result dialogs: ad, diamond threshold, insufficient balance, streak, retry and exit');
+
+// The first return follows the actual grant, including the early bath and rainbow cake.
+for (const id of [7, 21, 30, 35, 40, 45, 50, 55, 60]) {
+    reset();
+    buttons.clear();
+    const level = getLevelConfig(id);
+    const cat = modules.GameConfig.CATS.find(c => c.id === level.asmr.rewardCatId);
+    const title = '带' + cat.name + (level.mode === 'asmr_spa' ? '回庄园' : '回家');
+    save.unlockCat(cat.id);
+    settleLevel(level, cat.id);
+    assert(buttons.has(title), 'first return at ' + id);
+    const home = app.showHome, calls = [];
+    app.showHome = value => calls.push(value);
+    const before = JSON.stringify(save.data);
+    const visit = buttons.get(title);
+    visit(); visit();
+    assert.deepEqual(calls, [cat.id]);
+    assert.equal(JSON.stringify(save.data), before);
+    app.showHome = home;
+    buttons.clear();
+    settleLevel(level);
+    assert(!buttons.has(title), 'replay at ' + id);
+}
+console.log('PASS nine adoption returns: grant identity, single welcome, no replay or balance write');
 
 reset();
 save.data.ownedFurniture = FURNITURE_LIST.slice(0, 23).map(f => f.id);
@@ -557,7 +706,8 @@ const destinations = [];
 replayApp.startLevel = id => destinations.push(id);
 replayApp.showHome = () => destinations.push(save.data.currentLevel);
 replayApp.showSimulatedAdModal = (_, reward) => reward();
-for (const id of [3, 4, 6, 7, 11, 15, 21, 25, 60]) {
+for (const enabled of [false, true]) for (const id of [3, 4, 6, 7, 11, 15, 21, 25, 60]) {
+    modules.GameConfig.REWARDED_ADS_ENABLED = enabled;
     const next = id === 7 ? '继续营业' : `继续第 ${id + 1} 关`;
     buttons.clear();
     labels.length = 0;
@@ -565,22 +715,48 @@ for (const id of [3, 4, 6, 7, 11, 15, 21, 25, 60]) {
     replayApp.showWinPopup(getLevelConfig(id), 12);
     const earned = save.data.fish - before;
     assert(earned > 0 && labels.includes(`鱼干 +${earned}`), 'settled fish on level ' + id);
-    assert(buttons.has(`看广告再领 ${earned} 鱼干`));
+    assert.equal(buttons.has(`看广告再领 ${earned} 鱼干`), enabled);
     buttons.get(next)();
+    buttons.get(next)();
+    assert.deepEqual(destinations.splice(0), [id + 1]);
+    replayApp.showWinPopup(getLevelConfig(id), 12);
     buttons.get(id === 7 ? '回庄园' : '回庄园翻新')();
-    assert.deepEqual(destinations.splice(0), [id + 1, 89]);
+    assert.deepEqual(destinations.splice(0), [89]);
 }
 buttons.clear();
 const fishBeforeReplay = save.data.fish;
 replayApp.showWinPopup(getLevelConfig(5), 0);
 const replayFish = save.data.fish - fishBeforeReplay;
 assert(replayFish > 0 && labels.includes(`鱼干 +${replayFish}`));
-buttons.get(`看广告再领 ${replayFish} 鱼干`)();
+const take = buttons.get(`看广告再领 ${replayFish} 鱼干`);
+take(); take();
+assert(labels.includes(`已加领 ${replayFish} 鱼干`));
+assert.deepEqual(destinations, []);
+buttons.get('继续第 6 关')();
 assert.equal(save.data.fish, fishBeforeReplay + 2 * replayFish);
 assert.deepEqual(destinations, [6]);
 reload();
 assert.equal(save.data.currentLevel, 89);
-console.log('PASS replay settlement: ordinary, SPA, 60 and simulated double continue locally, home resumes 89');
+assert.deepEqual(destinations.splice(0), [6]);
+for (const level of [getLevelConfig(1), getLevelConfig(7), getLevelConfig(61), daily]) {
+    buttons.clear();
+    let grant;
+    replayApp.showSimulatedAdModal = (_, fn) => { grant = fn; };
+    const before = save.data.fish;
+    replayApp.showWinPopup(level, 0);
+    const earned = save.data.fish - before;
+    const take = buttons.get(`看广告再领 ${earned} 鱼干`);
+    take();
+    buttons.get('回庄园')();
+    assert.deepEqual(destinations, []);
+    grant(); grant(); take();
+    assert.equal(save.data.fish, before + earned * 2);
+    assert.deepEqual(destinations, []);
+    buttons.get('回庄园')();
+    assert.deepEqual(destinations.splice(0), [89]);
+}
+modules.GameConfig.REWARDED_ADS_ENABLED = false;
+console.log('PASS replay settlement, daily and endless: one extra payout, then explicit home or continue');
 
 let refs = 0;
 for (let i = 0; i < 30; ++i) {
@@ -596,7 +772,7 @@ assert.equal(AssetManager.pending.size, 0);
 console.log('PASS 30 simulated views: only the current and adjacent frames retained');
 
 modules.cc.Layers = { Enum: { UI_2D: 1 } };
-modules.cc.Node.EventType = { TOUCH_START: 'down', TOUCH_CANCEL: 'cancel', TOUCH_END: 'up' };
+modules.cc.Node.EventType = { TOUCH_START: 'down', TOUCH_MOVE: 'move', TOUCH_CANCEL: 'cancel', TOUCH_END: 'up' };
 load('ui/MobileLayout');
 const { bindButtonPress, cancelButtonPress } = load('ui/UIHelper');
 let taps = 0;
@@ -620,6 +796,14 @@ assert.equal(taps, 1);
 button.down(finger(5));
 button.up(finger(5));
 assert.equal(taps, 2);
+button.getComponent = () => ({width:120,height:92,convertToNodeSpaceAR:()=>({x:104,y:0})});
+button.down(finger(6));
+button.move({...finger(6),getUILocation:()=>({x:104,y:0})});
+button.up(finger(6));
+assert.equal(taps, 2);
+button.down(finger(7));
+button.up(finger(7));
+assert.equal(taps, 3);
 console.log('PASS button ownership, duplicate releases, interrupted touch and retry');
 
 // Actual one-shot art tweens, including a cake whose original scale is not one.
@@ -655,4 +839,36 @@ console.log('PASS button ownership, duplicate releases, interrupted touch and re
     }
     assert.equal(writes,before);
     console.log('PASS result art: delayed shelf reveal, replay timing, original scale, cleanup and no writes');
+}
+
+// The outgoing and incoming cards can share an already packed texture during a fade.
+{
+    const cc = modules.cc;
+    const slices = [];
+    cc.Node = class {
+        static EventType = {NODE_DESTROYED: 'destroy'};
+        isValid = true;
+        getComponent() { return null; }
+        addComponent() { return {isValid: true, setContentSize: noop}; }
+        setScale() {}
+        setPosition() {}
+        once(event, cb) { this[event] = cb; }
+    };
+    cc.Sprite = {SizeMode: {CUSTOM: 0}, Type: {SLICED: 1}};
+    const source = {
+        packable: true, original: {texture: 'shared'},
+        clone() {
+            const slice = {...this, destroy() { this.destroyed = true; }};
+            slices.push(slice);
+            return slice;
+        },
+    };
+    AssetManager.loadSpriteFrame = (_, ready) => ready(source);
+    const cards = [];
+    for (let i = 0; i < 2; i++) modules.UIHelper.drawHintPaper({addChild: n => cards.push(n)}, 640, 102);
+    cards[0].destroy();
+    assert(source.packable && !source.destroyed);
+    assert(slices[0].destroyed && !slices[1].destroyed);
+    assert(slices.every(s => s.original === source.original && !s.packable));
+    console.log('PASS shared HUD art: disposable slices never own the source atlas entry');
 }

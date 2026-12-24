@@ -1,3 +1,4 @@
+import { tr, isEnglish } from '../core/Language';
 import { mobileLayout } from './MobileLayout';
 import {
     BlockInputEvents,
@@ -295,7 +296,7 @@ export function createLabel(
     const n = createUINode('Label', parent);
     n.setPosition(x, y, 0);
     const lbl = n.addComponent(Label);
-    lbl.string = text;
+    lbl.string = tr(text);
     lbl.fontSize = fontSize;
     lbl.lineHeight = Math.round(fontSize * 1.25);
     lbl.color = color;
@@ -304,9 +305,10 @@ export function createLabel(
     lbl.verticalAlign = Label.VerticalAlign.CENTER;
     if (maxWidth > 0) {
         lbl.overflow = Label.Overflow.SHRINK;
+        if (isEnglish()) lbl.enableWrapText = false;
         ensureUITransform(n, maxWidth, Math.round(fontSize * 1.5));
     }
-    if (bold && roundTitles.has(text)) applyTitleFont(lbl);
+    if (!isEnglish() && bold && roundTitles.has(text)) applyTitleFont(lbl);
     return lbl;
 }
 
@@ -348,7 +350,7 @@ export function createLevelHeading(
     const back = createUINode('Btn_返回', bar);
     back.setPosition(-282, 0, 0);
     createSpriteNode(back, 'textures/shopHome/pill', 134, 80);
-    createLabel(back, '返回', 26, COLORS.textDark);
+    createLabel(back, '返回', 26, COLORS.textDark, 0, 0, true, 114);
     touchTarget(back, 120, 76);
     bindButtonPress(back, onBack);
 
@@ -359,7 +361,7 @@ export function createLevelHeading(
         const tag = createSpriteNode(bar, 'textures/shopHome/pill', 166, 80, 265, 0);
         if (right === 'timer') {
             createSpriteNode(tag, 'textures/walldecor/wall_clock', 36, 36, -46, 1);
-            timer = createLabel(tag, '', 30, COLORS.textDark, 19, 0, true, 92);
+            timer = createLabel(tag, '', 33, COLORS.textDark, 20, 0, true, 100);
         } else {
             createLabel(tag, '不限时', 25, COLORS.leafInk);
         }
@@ -393,6 +395,10 @@ function paintedHudPanel(parent: Node, kind: keyof typeof hudArt, w: number, h: 
             return;
         }
         const frame = source.clone();
+        // Creator 3.8.8 copies the dynamic atlas entry into a clone. Destroying
+        // a packable clone can evict the shared texture under the next view.
+        // Only the source owns that entry. This slice owns its insets.
+        frame.packable = false;
         frame.insetLeft = frame.insetRight = side;
         frame.insetTop = top;
         frame.insetBottom = bottom;
@@ -436,8 +442,8 @@ export function drawToolTray(parent: Node, h: number, slotSpacing = 0): void {
 export function createPropCount(parent: Node, x: number, y: number): Label {
     const badge = createUINode('CountBadge', parent);
     badge.setPosition(x, y, 0);
-    drawRoundedPanel(badge, 49, 39, 19, new Color(133, 73, 36), COLORS.cream, 3, false);
-    return createLabel(badge, '', 24, COLORS.cream, 0, 0, true, 42);
+    drawRoundedPanel(badge, 58, 42, 20, new Color(120, 64, 34), COLORS.cream, 3, false);
+    return createLabel(badge, '', 26, COLORS.cream, 0, 0, true, 52);
 }
 
 export function drawHintPaper(parent: Node, w: number, h: number, x = 0): void {
@@ -545,7 +551,7 @@ export function cancelButtonPress(): void {
     btn.setScale(1, 1, 1);
 }
 
-export function bindButtonPress(btn: Node, onClick: () => void): void {
+export function bindButtonPress(btn: Node, onClick: () => void, playClick = true): void {
     const owns = (e: EventTouch) => pressed?.node === btn && pressed.id === e.getID();
     btn.on(Node.EventType.TOUCH_START, (e: EventTouch) => {
         if (pressed?.node.activeInHierarchy && pressed.id !== e.getID()) return;
@@ -553,6 +559,17 @@ export function bindButtonPress(btn: Node, onClick: () => void): void {
         pressed = { node: btn, id: e.getID() };
         Tween.stopAllByTarget(btn);
         tween(btn).to(0.06, { scale: new Vec3(0.93, 0.93, 1) }).start();
+    });
+    // Once a finger slides clear, moving back across the same control must not confirm.
+    btn.on(Node.EventType.TOUCH_MOVE, (e: EventTouch) => {
+        if (!owns(e)) return;
+        const point = e.getUILocation();
+        const rect = btn.getComponent(UITransform)!;
+        const local = rect.convertToNodeSpaceAR(new Vec3(point.x, point.y, 0));
+        const slop = gestureDistance(6);
+        if (Math.abs(local.x) > rect.width / 2 + slop || Math.abs(local.y) > rect.height / 2 + slop) {
+            cancelButtonPress();
+        }
     });
     btn.on(Node.EventType.TOUCH_CANCEL, (e: EventTouch) => {
         if (!owns(e)) return;
@@ -569,7 +586,7 @@ export function bindButtonPress(btn: Node, onClick: () => void): void {
             .to(0.08, { scale: new Vec3(1.05, 1.05, 1) })
             .to(0.08, { scale: new Vec3(1, 1, 1) })
             .start();
-        AudioManager.instance.playSfx('sfx_btn');
+        if (playClick) AudioManager.instance.playSfx('sfx_btn');
         onClick();
     });
 }
@@ -584,8 +601,7 @@ export function spawnFloatText(
     detail = ''
 ): void {
     const n = createUINode('FloatText', parent);
-    const clampedX = Math.max(-160, Math.min(160, x));
-    n.setPosition(clampedX, y, 0);
+    fontSize = Math.max(24, fontSize);
     const op = n.addComponent(UIOpacity);
     op.opacity = 255;
 
@@ -595,22 +611,26 @@ export function spawnFloatText(
         for (let i = 0; i < line.length; i++) width += size * (line.charCodeAt(i) > 255 ? 1.06 : 0.62);
         return width;
     };
-    const estW = Math.max(widthOf(text, fontSize), widthOf(detail, 23));
+    const estW = Math.max(widthOf(tr(text), fontSize), widthOf(tr(detail), 23));
     const pillW = Math.min(640, Math.max(150, Math.ceil(estW) + 56));
+    const limit = Math.min(160, 348 - pillW * 0.53);
+    const clampedX = Math.max(-limit, Math.min(limit, x));
+    n.setPosition(clampedX, y, 0);
     const pillH = fontSize + (detail ? 60 : 26);
     drawRoundedPanel(n, pillW, pillH, detail ? 26 : pillH * 0.45, new Color(255, 252, 244, 240), COLORS.outline, 3, true);
     createLabel(n, text, fontSize, color, 0, detail ? 17 : 1, true, pillW - 32);
     if (detail) createLabel(n, detail, 23, COLORS.textDark, 0, -17, true, pillW - 32);
 
-    n.setScale(0.65, 0.65, 1);
+    const hold = detail || text.length > 12 ? 1.35 : 0.76;
+    n.setScale(0.88, 0.88, 1);
     tween(n)
-        .to(0.16, { scale: new Vec3(1.06, 1.06, 1) }, { easing: 'backOut' })
-        .to(detail ? 1.18 : 0.68, { position: new Vec3(clampedX, y + 76, 0), scale: new Vec3(1, 1, 1) })
+        .to(0.16, { scale: new Vec3(1.02, 1.02, 1) }, { easing: 'quadOut' })
+        .to(hold, { position: new Vec3(clampedX, y + 50, 0), scale: new Vec3(1, 1, 1) })
         .call(() => {
             if (n.isValid) n.destroy();
         })
         .start();
-    tween(op).delay(detail ? 0.98 : 0.48).to(0.35, { opacity: 0 }).start();
+    tween(op).delay(hold - 0.19).to(0.35, { opacity: 0 }).start();
 }
 
 export function spawnSparkles(parent: Node, x: number, y: number, count = 10, colorHex = '#FFD452'): void {
@@ -669,7 +689,8 @@ export function createGuideHand(
     toY: number,
     caption = '',
     captionY?: number,
-    swipeInPlace: boolean | 'strip' = false
+    swipeInPlace: boolean | 'strip' = false,
+    trailInset = 0
 ): Node {
     const holder = createUINode('GuideHandHolder', parent);
 
@@ -679,7 +700,9 @@ export function createGuideHand(
         const lineNode = createUINode('GuideTrail', holder);
         const lg = lineNode.addComponent(Graphics);
         const steps = 8;
-        for (let i = 0; i <= steps; i++) {
+        // Keep the starting illustration clear without changing the gesture endpoints.
+        const first = Math.ceil(steps * trailInset / Math.hypot(toX - fromX, toY - fromY));
+        for (let i = first; i <= steps; i++) {
             const t = i / steps;
             const px = fromX + (toX - fromX) * t;
             const py = fromY + (toY - fromY) * t;
@@ -703,12 +726,13 @@ export function createGuideHand(
         rg.lineWidth = 5;
         rg.circle(0, 0, swipeInPlace ? 50 : 34);
         rg.stroke();
-        const peak = swipeInPlace ? 1.12 : 1.28;
+        const peak = swipeInPlace ? 1.08 : 1.16;
         tween(ring)
             .repeatForever(
                 tween()
                     .to(0.55, { scale: new Vec3(peak, peak, 1) })
-                    .to(0.55, { scale: new Vec3(0.92, 0.92, 1) })
+                    .to(0.65, { scale: Vec3.ONE }, { easing: 'sineInOut' })
+                    .delay(1.15)
             )
             .start();
     }
@@ -729,7 +753,9 @@ export function createGuideHand(
                     .to(0.18, { scale: new Vec3(0.88, 0.88, 1) })
                     .to(0.75, { position: new Vec3(toX, toY - gap, 0) }, { easing: 'sineInOut' })
                     .to(0.18, { scale: new Vec3(1.06, 1.06, 1) })
-                    .delay(0.35)
+                    .delay(0.28)
+                    .to(0.16, { scale: new Vec3(0, 0, 1) })
+                    .delay(0.8)
             )
             .start();
     } else {
@@ -737,7 +763,8 @@ export function createGuideHand(
             .repeatForever(
                 tween()
                     .to(0.35, { position: new Vec3(handX, fromY - gap - 6, 0), scale: new Vec3(0.92, 0.92, 1) })
-                    .to(0.35, { position: new Vec3(handX, fromY - gap + 5, 0), scale: new Vec3(1.04, 1.04, 1) })
+                    .to(0.4, { position: new Vec3(handX, fromY - gap, 0), scale: Vec3.ONE }, { easing: 'sineOut' })
+                    .delay(1.6)
             )
             .start();
     }

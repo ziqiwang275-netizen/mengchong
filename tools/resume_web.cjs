@@ -42,6 +42,16 @@ fs.mkdirSync(copy);
 for (const entry of ['assets', 'settings', 'package.json', 'tsconfig.json', 'build-config-web.json']) {
     fs.cpSync(path.join(project, entry), path.join(copy, entry), { recursive: true });
 }
+// Only the disposable CLI project loads this extension, never the working editor or the game.
+if (mac && require(path.join(copy, 'package.json')).creator?.version === '3.8.8') {
+    const name = 'cozy-mac-build-exit';
+    const dir = path.join(copy, 'extensions', name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
+        name, version: '1.0.0', package_version: 2, main: './main.js', contributions: {},
+    }));
+    fs.copyFileSync(path.join(__dirname, 'creator_mac_exit.cjs'), path.join(dir, 'main.js'));
+}
 const log = path.join(work, 'creator.log');
 const output = path.join(copy, 'build/web-mobile');
 console.log('正在构建 Web Mobile，日志位于', log);
@@ -55,4 +65,8 @@ if (![0, 36].includes(build.status) || !/build Task \(web-mobile\) Finished/i.te
     throw Error(`Web Mobile 构建未确认完成，退出码 ${build.status}，请检查 ${log}`);
 }
 check(process.execPath, tsc, '-p', copy, '--noEmit', '--skipLibCheck', '--lib', 'es2020,dom');
+// A late helper can still write to the inherited descriptor after the CLI returns.
+if (mac && /:ERROR:(mach_port_rendezvous|shared_memory_switch)\.cc\(/.test(fs.readFileSync(log, 'utf8'))) {
+    throw Error(`Creator 退出时仍有进程通信错误，请检查 ${log}`);
+}
 check(process.execPath, path.join(__dirname, 'preview_ui.cjs'), output);

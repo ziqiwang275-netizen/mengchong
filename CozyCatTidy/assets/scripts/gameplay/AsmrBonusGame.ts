@@ -1,3 +1,4 @@
+import { fmt, tr } from '../core/Language';
 import {
     Color,
     EventTouch,
@@ -14,7 +15,7 @@ import {
 } from 'cc';
 import { AssetManager } from '../core/AssetManager';
 import { AudioManager } from '../core/AudioManager';
-import { getChapterTheme, openingBackdrop, getSpaCat, PARTY_LEVEL, stageArt } from '../core/GameConfig';
+import { getChapterTheme, openingBackdrop, getSpaCat, PARTY_LEVEL, stageArt, stageTemplateId } from '../core/GameConfig';
 import { CAKE_SPOTS, createPartyCake, decorateCake } from '../ui/CakeParty';
 import { SaveManager } from '../core/SaveManager';
 import { LevelDef } from '../core/Types';
@@ -70,6 +71,11 @@ interface PuzzleTarget {
     orderBadge?: number;
     node: Node;
     ringGfx?: Graphics;
+    material?: Node;
+    overlay?: Node;
+    contactX?: number;
+    contactY?: number;
+    peelFromRight?: boolean;
     focus?: Node;
     nextStage?: {
         kind: PuzzleTarget['kind'];
@@ -116,6 +122,7 @@ export class AsmrBonusGame {
     private lastSfxTime = 0;
     private lastFinishSound = 0;
     private lastHintTime = 0;
+    private hintReadyAt = 0;
     private stroke: { id: number; point: Vec2; worked: boolean } | null = null;
     private tipTime = 0;
     private finished = false;
@@ -149,7 +156,7 @@ export class AsmrBonusGame {
         this.level = level;
         const backdrop = openingBackdrop(level);
         this.illustrated = !!backdrop;
-        this.illustratedCake = this.illustrated && level.mode === 'asmr_cake' && level.id !== PARTY_LEVEL;
+        this.illustratedCake = this.illustrated && level.mode === 'asmr_cake' && stageTemplateId(level) !== PARTY_LEVEL;
         this.cbs = cbs;
 
         this.root = createUINode('AsmrBonusGame', parent);
@@ -172,6 +179,8 @@ export class AsmrBonusGame {
     }
 
     public destroy(): void {
+        this.finished = true;
+        this.cancelGesture();
         if (STROKES[this.level.mode]) AudioManager.instance.stopStroke();
         if (this.root && this.root.isValid) {
             this.root.destroy();
@@ -263,7 +272,7 @@ export class AsmrBonusGame {
             const slot = createUINode(`ToolBtn_${t.id}`, dock);
             slot.setPosition(tx, 14, 0);
             createSpriteNode(slot, t.icon, 74, 74, 0, 20);
-            createLabel(slot, t.name, 26, COLORS.textDark, 0, -39, true);
+            createLabel(slot, t.name, 26, COLORS.textDark, 0, -39, true, 144);
             const badge = createUINode('AvailableSpots', slot);
             badge.setPosition(53, 47, 0);
             drawRoundedPanel(badge, 36, 36, 18, COLORS.leafInk, COLORS.cream, 3, false);
@@ -352,7 +361,7 @@ export class AsmrBonusGame {
                 const galaxy = stageArt(this.level)?.observatory;
                 this.partyCake = createUINode(galaxy ? 'GalaxyCake' : 'RainbowCake', this.stageLayer);
                 createSpriteNode(this.partyCake, galaxy ? 'textures/a6/observatory/cake' : 'textures/a5/rainbow', 528, 522, 0, -43);
-            } else if (this.level.id === PARTY_LEVEL && !this.level.isDailyChallenge) {
+            } else if (stageTemplateId(this.level) === PARTY_LEVEL) {
                 this.partyCake = createPartyCake(this.stageLayer);
             } else {
                 this.mainSubjectNode = createSpriteNode(this.stageLayer, 'textures/items/item_matcha_cake', 360, 360, 0, -20);
@@ -615,7 +624,7 @@ export class AsmrBonusGame {
             const opacity = t.node.addComponent(UIOpacity);
             tween(opacity).to(0.15, { opacity: 0 }).start();
             tween(t.node).to(0.16, {
-                position: new Vec3(t.x + (strip ? 68 : 0), t.y + 14, 0),
+                position: new Vec3(t.x + (strip ? (t.peelFromRight ? -68 : 68) : 0), t.y + 14, 0),
                 scale: strip ? new Vec3(0.48, 0.95, 1) : new Vec3(0.55, 0.55, 1),
             }, { easing: 'quadOut' }).call(() => t.node.destroyAllChildren()).start();
             return;
@@ -623,6 +632,8 @@ export class AsmrBonusGame {
         t.node.destroyAllChildren();
         t.node.removeAllChildren();
         t.ringGfx = undefined;
+        t.material = t.overlay = undefined;
+        t.contactX = t.contactY = t.peelFromRight = undefined;
 
         const blocked = this.isTargetBlocked(t);
         t.focus = undefined;
@@ -652,7 +663,7 @@ export class AsmrBonusGame {
             const tag = createUINode('RibbonStep', t.node);
             drawHintPaper(tag, 166, 72);
             createSpriteNode(tag, 'textures/a2/bow', 45, 45, -48, 0);
-            createLabel(tag, '系丝带', 24, COLORS.textDark, 23, 0);
+            createLabel(tag, '系丝带', 24, COLORS.textDark, 23, 0, true, 94);
             return;
         }
 
@@ -678,12 +689,13 @@ export class AsmrBonusGame {
                 const mark = createUINode('PipingSpot', t.node);
                 drawRoundedPanel(mark, 72, 72, 34, COLORS.cream, COLORS.woodDark, 2, false);
                 createSpriteNode(mark, 'textures/ui/cat_paw_overlay', 52, 52);
+                t.material = mark;
             } else {
                 // Keep the rosette and strawberry visible while the next action changes.
                 const tag = createUINode('Step', t.node);
                 tag.setPosition(0, -39, 0);
                 drawHintPaper(tag, 96, 46);
-                createLabel(tag, t.kind === 'petal' ? '放草莓' : '烘烤', 21, COLORS.textDark);
+                createLabel(tag, t.kind === 'petal' ? '放草莓' : '烘烤', 21, COLORS.textDark, 0, 0, true, 85);
             }
             return;
         }
@@ -696,9 +708,79 @@ export class AsmrBonusGame {
             : garden ? 'textures/a5/' + garden : tangle ? 'textures/a5/tangle' : 'textures/a2/' + art;
         const size = garden || t.kind === 'foam' ? 94 : 80;
         const material = createSpriteNode(t.node, path, size, size);
+        t.material = material;
         if (paint) material.angle = t.x < 0 ? -22 : 18;
         material.setScale(0.78, 0.78, 1);
         tween(material).to(0.16, { scale: Vec3.ONE }, { easing: 'backOut' }).start();
+    }
+
+    // Keep changes local to the illustration. Neither the hit area nor the tool path moves.
+    private paintMaterial(t: PuzzleTarget, g: Graphics, f: number): void {
+        const mode = this.level.mode;
+        const sprite = t.material;
+        const x = Math.max(-32, Math.min(32, t.contactX ?? 0));
+        const y = Math.max(-32, Math.min(32, t.contactY ?? 0));
+        const garden = mode === 'asmr_garden';
+        const cake = mode === 'asmr_cake';
+        if (sprite) {
+            Tween.stopAllByTarget(sprite);
+            if (garden && t.kind === 'water') {
+                sprite.setScale(0.9 + 0.24 * f, 0.86 + 0.34 * f, 1);
+                sprite.setPosition(0, 9 * f, 0);
+            } else if (t.kind === 'screw') {
+                sprite.angle = -125 * f;
+                sprite.setScale(1 - f * 0.15, 1 - f * 0.15, 1);
+            } else {
+                const comb = t.kind === 'fur';
+                const size = 1 - f * (comb ? 0.43 : 0.24);
+                sprite.setScale(size, size, 1);
+                if (comb) sprite.setPosition(x * 0.23, 12 * f, 0);
+                const opacity = sprite.getComponent(UIOpacity) || sprite.addComponent(UIOpacity);
+                opacity.opacity = Math.round(255 - 166 * f);
+            }
+        }
+        if (t.kind === 'tape') {
+            const direction = t.peelFromRight ? -1 : 1;
+            const start = -105 * direction;
+            const end = start + 210 * direction * f;
+            g.lineWidth = 7;
+            g.strokeColor = new Color(153, 89, 42, 204);
+            g.moveTo(start, 0); g.lineTo(end, 0); g.stroke();
+            g.fillColor = COLORS.cream;
+            g.moveTo(end, -3); g.lineTo(end - direction * Math.min(22, f * 210), 6);
+            g.lineTo(end, 17); g.close(); g.fill();
+        } else if (cake && (t.kind === 'cream' || t.kind === 'petal')) {
+            const cream = t.kind === 'cream';
+            if (!t.overlay) {
+                const path = cream ? (this.illustratedCake ? 'a5/icing' : 'a2/cream')
+                    : (this.illustratedCake ? 'a5/strawberry' : 'a2/berry');
+                const size = cream ? (this.illustratedCake ? 103 : 122) : 66;
+                t.overlay = createSpriteNode(t.node, 'textures/' + path, size, size);
+                g.node.setSiblingIndex(t.node.children.length - 1);
+            }
+            const size = 0.28 + 0.72 * f;
+            t.overlay.setScale(size, size * (0.78 + f * 0.22), 1);
+            t.overlay.setPosition(0, cream ? 8 : 29 + 10 * (1 - f), 0);
+        } else if (mode === 'asmr_onsen' && (t.kind === 'foam' || t.kind === 'water')) {
+            const width = 14 + f * 32;
+            g.strokeColor = new Color(230, 255, 255, 210);
+            g.lineWidth = 3;
+            g.ellipse(x * 0.45, y * 0.45, width, width * 0.48);
+            g.stroke();
+        } else if (garden && t.kind === 'foam') {
+            g.fillColor = new Color(141, 218, 250, 215);
+            for (const side of [-1, 0, 1]) {
+                g.ellipse(x + side * 12, y + Math.abs(side) * 9, 4, 7);
+                g.fill();
+            }
+        } else if (!garden && (t.kind === 'mud' || t.kind === 'foam')) {
+            const radius = t.kind === 'mud' ? 5 + f * 6 : 11 - f * 6;
+            g.fillColor = new Color(247, 253, 255, 195);
+            for (const side of [-1, 0, 1]) {
+                g.circle(x + side * 13, y + (side ? -6 : 5), radius - Math.abs(side) * 2);
+                g.fill();
+            }
+        }
     }
 
     private drawWorkProgress(t: PuzzleTarget): void {
@@ -707,9 +789,8 @@ export class AsmrBonusGame {
         const ring = t.ringGfx;
         const fraction = 1 - t.hp / t.maxHp;
         const strip = t.kind === 'tape' || t.kind === 'ribbon';
-        const scale = strip ? 1 : 1 - fraction * 0.09;
-        t.node.setScale(scale, scale, 1);
         ring.clear();
+        this.paintMaterial(t, ring, fraction);
         const ink = strip ? new Color(166, 82, 39) : t.kind === 'foam' || t.kind === 'water'
             ? new Color(37, 126, 165) : new Color(28, 133, 102);
         ring.strokeColor = ink;
@@ -717,9 +798,10 @@ export class AsmrBonusGame {
         let x: number, y: number;
         if (strip) {
             const width = t.kind === 'tape' ? 316 : 128;
-            x = width * (fraction - 0.5);
+            const dir = t.peelFromRight ? -1 : 1;
+            x = dir * width * (fraction - 0.5);
             y = t.kind === 'tape' ? -26 : -41;
-            ring.moveTo(-width / 2, y);
+            ring.moveTo(-dir * width / 2, y);
             ring.lineTo(x, y);
         } else {
             // Leave space below the progress arc for cake decorations.
@@ -814,9 +896,9 @@ export class AsmrBonusGame {
             const next = blocked ? this.targets.find(t => target!.blockedByIds.indexOf(t.id) >= 0
                 && !t.done && !this.isTargetBlocked(t)) || this.targets.find(t => !t.done && !this.isTargetBlocked(t)) : target;
             const tool = this.tools.find(s => s.id === next?.requiredTool);
-            const tip = next?.kind === 'tape' ? `用拆箱刀横划 ${next.orderBadge} 号胶带`
-                : blocked && target.kind === 'ribbon' && tool ? `先用${tool.name}完成装饰`
-                : `${blocked ? '请先用' : '这里需要'}${tool?.name || '合适工具'}`;
+            const tip = next?.kind === 'tape' ? fmt`用拆箱刀横划 ${next.orderBadge} 号胶带`
+                : blocked && target.kind === 'ribbon' && tool ? fmt`先用${tool.name}完成装饰`
+                : `${tr(blocked ? '请先用' : '这里需要')}${tr(tool?.name || '合适工具')}`;
             this.showRateLimitedTip(tip, next || target);
             return;
         }
@@ -830,6 +912,9 @@ export class AsmrBonusGame {
             this.guideHandNode.destroy();
             this.guideHandNode = null;
         }
+        target.contactX = x - target.x;
+        target.contactY = y - target.y;
+        if (target.kind === 'tape' && target.peelFromRight === undefined) target.peelFromRight = x > target.x;
         target.hp = Math.max(0, target.hp - power);
         const textures = STROKES[this.level.mode];
         const texture = textures?.[target.kind];
@@ -843,7 +928,7 @@ export class AsmrBonusGame {
             if (now - this.lastSfxTime >= interval) {
                 this.lastSfxTime = now;
                 if (!textures) AudioManager.instance.playSfx(spec.sfx, sustained ? 0.52 : 0.68);
-                spawnSparkles(this.fxLayer, x, y, 2, target.kind === 'foam' ? '#BAE4FC' : '#FFE082');
+                if (target.kind === 'shine') spawnSparkles(this.fxLayer, x, y, 2, '#FFE082');
             }
         }
         if (target.hp <= 0) this.advanceTargetStage(target);
@@ -868,7 +953,7 @@ export class AsmrBonusGame {
             this.lastFinishSound = now;
             AudioManager.instance.playMatchCombo(1);
         }
-        spawnSparkles(this.fxLayer, t.x, t.y, t.nextStage ? 3 : 7, '#FFD452');
+        spawnSparkles(this.fxLayer, t.x, t.y, t.nextStage ? 2 : 4, '#FFD452');
 
         if (t.nextStage) {
             // Transform into next cleaning stage (mud -> foam -> water!)
@@ -922,7 +1007,9 @@ export class AsmrBonusGame {
                     flower.setScale(0.4, 0.4, 1);
                     tween(flower).to(0.24, { scale: Vec3.ONE }, { easing: 'backOut' }).start();
                 } else if (this.level.mode === 'asmr_onsen') {
-                    createSpriteNode(this.stageLayer, stageArt(this.level)?.cinema ? 'textures/a2/glint' : 'textures/a5/petal', 46, 46, t.x, t.y);
+                    const petal = createSpriteNode(this.stageLayer, stageArt(this.level)?.cinema ? 'textures/a2/glint' : 'textures/a5/petal', 46, 46, t.x - 7, t.y + 9);
+                    petal.setScale(0.6, 0.6, 1);
+                    tween(petal).to(0.36, { position: new Vec3(t.x, t.y, 0), scale: Vec3.ONE }, { easing: 'quadOut' }).start();
                 }
             }
 
@@ -930,7 +1017,7 @@ export class AsmrBonusGame {
             for (const other of this.targets) {
                 if (!other.done && other.blockedByIds.indexOf(t.id) !== -1) {
                     this.renderTargetVisual(other);
-                    spawnSparkles(this.fxLayer, other.x, other.y, 6, '#94CE86');
+                    spawnSparkles(this.fxLayer, other.x, other.y, 2, '#94CE86');
                 }
             }
 
@@ -974,7 +1061,7 @@ export class AsmrBonusGame {
     private updateProgressUI(): void {
         const pct = this.totalWorkUnits > 0 ? Math.min(1, this.completedWorkUnits / this.totalWorkUnits) : 0;
         if (this.progressLabel) {
-            this.progressLabel.string = `进度 ${this.completedWorkUnits} / ${this.totalWorkUnits}`;
+            this.progressLabel.string = fmt`进度 ${this.completedWorkUnits} / ${this.totalWorkUnits}`;
         }
         if (this.progressFillGfx) {
             this.progressFillGfx.clear();
@@ -999,9 +1086,9 @@ export class AsmrBonusGame {
         }
         if (!this.stageTitleLabel) return;
         if (this.totalWorkUnits > 0 && this.completedWorkUnits === this.totalWorkUnits) {
-            this.stageTitleLabel.string = this.archive ? '典藏匣养护完成！'
+            this.stageTitleLabel.string = tr(this.archive ? '典藏匣养护完成！'
                 : this.level.mode === 'asmr_unbox' ? '家具组装完成！'
-                : this.level.mode === 'asmr_cake' ? '庆典蛋糕完成！' : '所有工序已完成！';
+                : this.level.mode === 'asmr_cake' ? '庆典蛋糕完成！' : '所有工序已完成！');
             if (this.toolDescLabel) this.toolDescLabel.string = '';
             return;
         }
@@ -1010,22 +1097,24 @@ export class AsmrBonusGame {
         if (!next) return;
         const tool = this.tools.find(s => s.id === next.requiredTool)!;
         const tape = next.kind === 'tape';
-        const action = tape ? `横划 ${next.orderBadge} 号胶带` : tool.role;
-        this.stageTitleLabel.string = matching.length ? action : `换用${tool.name}`;
+        const action = tape ? fmt`横划 ${next.orderBadge} 号胶带` : tool.role;
+        this.stageTitleLabel.string = tr(matching.length ? action : fmt`换用${tool.name}`);
         if (this.toolDescLabel) {
-            this.toolDescLabel.string = !matching.length ? action
-                : tape ? `${tool.name} · 按 1 至 4 的顺序拆封`
+            this.toolDescLabel.string = tr(!matching.length ? action
+                : tape ? fmt`${tool.name} · 按 1 至 4 的顺序拆封`
                 : next.kind === 'ribbon' ? '丝带盒 · 最后一步'
-                : `${tool.name} · 还剩 ${matching.length} 处`;
+                : fmt`${tool.name} · 还剩 ${matching.length} 处`);
         }
     }
 
     private triggerSmartPuzzleHint(): void {
-        if (this.finished || this.stroke) return;
+        const now = Date.now();
+        if (this.finished || this.stroke || now < this.hintReadyAt) return;
         const available = this.targets.filter(t => !t.done && !this.isTargetBlocked(t));
         const target = available.find(t => t.requiredTool === this.selectedTool && t.hp < t.maxHp)
             || available.find(t => t.requiredTool === this.selectedTool) || available[0];
         if (!target) return;
+        this.hintReadyAt = now + 300;
 
         if (this.selectedTool !== target.requiredTool) {
             this.selectTool(target.requiredTool, false);
@@ -1056,9 +1145,9 @@ export class AsmrBonusGame {
         if (now - this.lastHintTime < 1100) return;
         this.lastHintTime = now;
         AudioManager.instance.playSfx('sfx_btn', 0.6);
-        if (this.stageTitleLabel) this.stageTitleLabel.string = msg;
+        if (this.stageTitleLabel) this.stageTitleLabel.string = tr(msg);
         const tool = this.tools.find(s => s.id === target.requiredTool);
-        if (this.toolDescLabel && tool) this.toolDescLabel.string = tool.role;
+        if (this.toolDescLabel && tool) this.toolDescLabel.string = tr(tool.role);
         this.tipTime = 1.6;
         this.shakeTarget(target);
     }
@@ -1116,7 +1205,7 @@ export class AsmrBonusGame {
             }
         }
         if (stageArt(this.level)?.observatory && this.partyCake) {
-            if (this.stageTitleLabel) this.stageTitleLabel.string = '银河庆典蛋糕完成！';
+            if (this.stageTitleLabel) this.stageTitleLabel.string = tr('银河庆典蛋糕完成！');
             bonusMsg = adoptedCatId ? '新伙伴星河来参加盛典啦！' : '星河又来分享蛋糕啦！';
             for (const side of [-1, 1]) {
                 const star = createSpriteNode(this.partyCake, 'textures/a2/glint', 62, 62, side * 180, 45);
@@ -1125,25 +1214,25 @@ export class AsmrBonusGame {
                     .to(0.3, { scale: new Vec3(0, 0, 1) }).call(() => star.destroy()).start();
             }
         } else if (this.illustratedCake) {
-            if (this.stageTitleLabel) this.stageTitleLabel.string = '彩虹庆典蛋糕完成！';
+            if (this.stageTitleLabel) this.stageTitleLabel.string = tr('彩虹庆典蛋糕完成！');
             bonusMsg = adoptedCatId ? '薄荷糖来参加庆典啦！' : '彩虹蛋糕做好啦！';
         } else if (this.illustratedBathOrGarden) {
             const bath = this.level.mode === 'asmr_onsen';
             if (bath) this.showBathGuest();
             const guest = bath ? getSpaCat(this.level).name : '';
-            bonusMsg = bath ? `${guest}来泡温泉啦！` : '五朵星愿花都开了！';
+            bonusMsg = bath ? fmt`${guest}来泡温泉啦！` : '五朵星愿花都开了！';
             const cinema = stageArt(this.level)?.cinema;
             if (cinema) bonusMsg = adoptedCatId ? '新伙伴爆米花来泡温泉啦！' : '爆米花又来看星星啦！';
-            if (this.stageTitleLabel) this.stageTitleLabel.string = cinema ? '星空温泉准备好了' : bath ? '樱花温泉准备好了' : '星愿花培育完成';
+            if (this.stageTitleLabel) this.stageTitleLabel.string = tr(cinema ? '星空温泉准备好了' : bath ? '樱花温泉准备好了' : '星愿花培育完成');
             if (stageArt(this.level)?.flowerShop) {
-                if (this.stageTitleLabel) this.stageTitleLabel.string = '五朵玫瑰星愿花都开了！';
+                if (this.stageTitleLabel) this.stageTitleLabel.string = tr('五朵玫瑰星愿花都开了！');
                 bonusMsg = adoptedCatId ? '花香引来了新伙伴蔷薇！' : '蔷薇又闻到熟悉的花香啦！';
             }
         }
         if (this.level.mode === 'asmr_spa' && this.mainSubjectNode) {
             const cat = getSpaCat(this.level);
-            bonusMsg = `${cat.name}的毛又干净又蓬松！`;
-            if (this.stageTitleLabel) this.stageTitleLabel.string = stageArt(this.level)?.music ? '音符准备好登台啦！' : '全部洗护工序已完成';
+            bonusMsg = fmt`${cat.name}的毛又干净又蓬松！`;
+            if (this.stageTitleLabel) this.stageTitleLabel.string = tr(stageArt(this.level)?.music ? '音符准备好登台啦！' : '全部洗护工序已完成');
             tween(this.mainSubjectNode)
                 .to(0.12, { scale: new Vec3(1.05, 0.94, 1) })
                 .to(0.22, { position: new Vec3(0, 9, 0), scale: new Vec3(0.97, 1.04, 1) }, { easing: 'quadOut' })
@@ -1175,7 +1264,7 @@ export class AsmrBonusGame {
                 const painter = createSpriteNode(this.stageLayer, cat.texture, 196, 196, 142, -201);
                 painter.setScale(0, 0, 1);
                 tween(painter).delay(0.1).to(0.3, { scale: Vec3.ONE }, { easing: 'backOut' }).start();
-                if (this.stageTitleLabel) this.stageTitleLabel.string = '阳光又洒进画室啦！';
+                if (this.stageTitleLabel) this.stageTitleLabel.string = tr('阳光又洒进画室啦！');
                 bonusMsg = adoptedCatId ? '小画家颜料来报到！' : '颜料又找到了画画的灵感！';
             }
             for (const side of [-1, 1]) {
@@ -1185,7 +1274,7 @@ export class AsmrBonusGame {
                     .to(0.27, { scale: new Vec3(0, 0, 1) }).call(() => shine.destroy()).start();
             }
         }
-        if (this.toolDescLabel) this.toolDescLabel.string = bonusMsg;
+        if (this.toolDescLabel) this.toolDescLabel.string = tr(bonusMsg);
         tween(this.root).delay(0.24).call(() => AudioManager.instance.playSfx('sfx_win', 0.78))
             .delay(0.71).call(() => this.cbs.onWin(12, adoptedCatId)).start();
     }

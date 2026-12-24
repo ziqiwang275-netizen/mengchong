@@ -1,3 +1,4 @@
+import { fmt, tr, isEnglish } from '../core/Language';
 import { Color, Graphics, Mask, Node, Sprite, SpriteFrame, Tween, tween, UIOpacity, Vec2, Vec3 } from 'cc';
 import { ShopMotion, WISH_WIDTH } from '../ui/ShopMotion';
 import { furnitureBase, ManorFloor, PAWS, Point, VISITOR_SCALE } from './ManorFloor';
@@ -68,14 +69,14 @@ const FIT: Record<Pose, { brow: number[]; eyes: number[]; tilt?: number }> = {
     nest:   { brow: [-22, 4, 51], eyes: [-12, -26, 53], tilt: 25 },
     soothe: { brow: [-5, 51, 64], eyes: [-4, 20, 72], tilt: 0 },
     sigh:   { brow: [-8, 41, 60], eyes: [6, 21, 65], tilt: 18 },
-    milk:   { brow: [-5, 44, 56], eyes: [-5, 14, 65], tilt: 0 },
+    milk:   { brow: [-5, 44, 56], eyes: [-5, 15, 65], tilt: 0 },
     belly:  { brow: [-27, 27, 53], eyes: [-10, 8, 59], tilt: 22 },
     scout:  { brow: [5, 42, 58], eyes: [12, 7, 60], tilt: -16 },
     pounce: { brow: [18, 6, 52], eyes: [32, -24, 55], tilt: 2 },
-    ride:   { brow: [-4, 41, 56], eyes: [5, 15, 61], tilt: 24 },
+    ride:   { brow: [-4, 41, 56], eyes: [9, 18, 61], tilt: 23 },
     snooze: { brow: [-24, 4, 57], eyes: [-15, -29, 60], tilt: 15 },
     bloom:  { brow: [4, 45, 53], eyes: [26, 26, 55], tilt: 19 },
-    catchPetal: { brow: [-5, 44, 56], eyes: [12, 23, 59], tilt: 20 },
+    catchPetal: { brow: [-5, 44, 56], eyes: [11, 24, 59], tilt: 20 },
     hearth: { brow: [-24, 4, 58], eyes: [-5, -26, 62], tilt: 17 },
     read:   { brow: [17, 43, 54], eyes: [23, 6, 58], tilt: 0 },
     keys:   { brow: [-2, 43, 57], eyes: [-1, 7, 65], tilt: 0 },
@@ -97,18 +98,18 @@ export function fitCatHat(hat: Node, hatId: string, catId: string, pose: Pose, s
 // Landmarks in the cropped shop frames: brow X/Y, eye X/Y, head width and tilt.
 // The accessory is a child of the portrait, so jumps and turns carry it along.
 const SHOP_FIT: Record<string, number[]> = {
-    wave:        [.51, .15, .53, .40, .52, 0],
-    blink:       [.51, .15, .53, .40, .52, 0],
-    orangeOffer: [.49, .16, .62, .37, .52, 19],
+    wave:        [.48, .15, .57, .36, .55, 10],
+    blink:       [.48, .15, .57, .36, .55, 10],
+    orangeOffer: [.52, .15, .64, .35, .55, 15],
     orangeSit:   [.53, .13, .69, .37, .56, 12],
-    orangeHi:    [.53, .13, .68, .36, .55, 12],
+    orangeHi:    [.53, .13, .64, .35, .55, 13],
     orangeLean:  [.61, .15, .82, .44, .48, 17],
     orangeLoaf:  [.56, .22, .71, .58, .49, 12],
     orangeStep:  [.62, .21, .76, .44, .49, 12],
     orangeSniff: [.57, .16, .76, .36, .47, 18],
     orangeLook:  [.48, .13, .64, .29, .56, 20],
     cloudSit:    [.49, .15, .33, .40, .58, -16],
-    cloudHi:     [.50, .15, .36, .37, .58, -16],
+    cloudHi:     [.50, .15, .37, .39, .58, -16],
     cloudLean:   [.38, .13, .21, .44, .49, -18],
     cloudBat:    [.60, .26, .71, .60, .46, 17],
     cloudPress:  [.33, .25, .32, .54, .52, 14],
@@ -542,6 +543,26 @@ export class CatAgent {
 
     public onMotionSound?: (node: Node, sound: string) => void;
 
+    // Use the drawn portrait, not the feet or the destination of an in-flight jump.
+    // Both the visitor and the marker are measured in manor coordinates.
+    public overlapsBuildMarker(marker: Point, margin: number): boolean {
+        if (!this.node.active || this.def.zone === 'shop') return false;
+        const art = this.visualNode;
+        const scale = this.node.scale.y;
+        const x = this.node.position.x + art.position.x * scale;
+        const clipY = this.bathClip?.active ? this.bathClip.position.y : 0;
+        const y = this.node.position.y + (art.position.y + clipY) * scale;
+        // Rounded silhouette against the price pill and its smaller thumbnail.
+        const radius = 54 * Math.abs(art.scale.x) * scale + margin;
+        const dx = Math.abs(x - marker.x);
+        const dy = y - marker.y;
+        const pillX = Math.max(0, dx - 62);
+        const pillY = Math.max(0, Math.abs(dy + 22) - 27.5);
+        const thumbX = Math.max(0, dx - 40);
+        const thumbY = Math.max(0, Math.abs(dy - 23) - 24);
+        return Math.min(pillX * pillX + pillY * pillY, thumbX * thumbX + thumbY * thumbY) < radius * radius;
+    }
+
     public get resting(): boolean {
         return this.shopMotion ? this.shopMotion.resting(this.def.id) : RESTING.includes(this.pose);
     }
@@ -918,8 +939,8 @@ export class CatAgent {
         if (milk && recline === 'milk') {
             // Two small sips, then lay the bottle aside before reclining on the cushion.
             const sip = 1 - Math.cos((this.furnitureTime - 1.1) * Math.PI * 2);
-            this.visualNode.angle = this.facingSign * 2.5 * sip;
-            y += sip * 1.3;
+            this.visualNode.angle = this.facingSign * 1.5 * sip;
+            x -= this.facingSign * 1.1 * sip;
         }
         // Fixed left paw reaches down toward the tree's pompom.
         this.visualNode.setScale((drape ? 1 : this.facingSign) * scale, sy, 1);
@@ -1007,7 +1028,7 @@ export class CatAgent {
     public welcome(x: number, y: number, walkToRug: boolean, piece?: FurnitureDef): void {
         // Other cats may have been standing on the unopened rug carton.
         for (const other of this.getOtherCats()) {
-            if (other === this || Math.abs(other.node.position.y - y) > 150) continue;
+            if (other === this || other.shopSeat || Math.abs(other.node.position.y - y) > 150) continue;
             const dx = other.node.position.x - x;
             if (Math.abs(dx) > 290) continue;
             if (Math.abs(dx) < 126 && other.state === 'sit') {
@@ -1027,19 +1048,19 @@ export class CatAgent {
         } else {
             this.node.setPosition(x, y, 0);
             this.settleOnFloor();
-            this.reactToPet();
+            this.reactToPet(false, true);
             this.stateTimer = 4;
             this.welcomePiece = piece;
-            this.showMiniBubble(`${this.def.name} · 到家啦！`, 3.6);
         }
     }
 
-    public reactToPet(isWish = false): void {
+    public reactToPet(isWish = false, arriving = false): void {
         if (this.shopMotion) {
             this.shopMotion.pet(this.def.id, isWish && this.def.id === 'cat_ragdoll');
             if (isWish) spawnSparkles(this.fxLayer, this.node.position.x, this.node.position.y + 40, 9, '#FFD452');
             return;
         }
+        const sleepy = this.resting && !isWish;
         this.noticeTime = 0;
         this.welcomePiece = undefined;
         this.tryingNew = undefined;
@@ -1067,12 +1088,23 @@ export class CatAgent {
             this.landing = undefined;
         }
         this.showPose('happy');
+        // Keep the feet planted for a sleepy nuzzle. The room camera and hit area stay still.
+        if (sleepy || (arriving && ['cat_shiba_cat', 'cat_owl', 'cat_melody', 'cat_cosmos'].includes(this.def.id))) {
+            tween(this.visualNode)
+                .to(0.2, { angle: 6 * this.facingSign, position: new Vec3(0, 3, 0) }, { easing: 'sineOut' })
+                .to(0.34, { angle: 0, position: new Vec3(0, 0, 0) }, { easing: 'sineInOut' })
+                .start();
+            spawnSparkles(this.fxLayer, this.node.position.x, this.node.position.y + 32, 4, '#FFA8B8');
+            return;
+        }
         tween(this.visualNode)
-            .to(0.1, { scale: new Vec3(this.facingSign * 1.04, 0.95, 1), position: new Vec3(0, -3, 0) })
+            .to(0.1, { scale: new Vec3(this.facingSign * 1.03, 0.95, 1), position: new Vec3(0, -2.7, 0) }, { easing: 'sineInOut' })
             .call(() => this.showPose('jump'))
-            .to(0.14, { scale: new Vec3(this.facingSign, 1, 1), position: new Vec3(0, 22, 0) })
-            .to(0.14, { scale: new Vec3(this.facingSign, 1, 1), position: new Vec3(0, 0, 0) }, { easing: 'backOut' })
+            .to(0.14, { scale: new Vec3(this.facingSign, 1, 1), position: new Vec3(0, 18, 0) }, { easing: 'quadOut' })
+            .to(0.14, { position: new Vec3(0, 0, 0) }, { easing: 'quadIn' })
             .call(() => this.showPose('happy'))
+            .to(0.07, { scale: new Vec3(this.facingSign * 1.02, 0.96, 1), position: new Vec3(0, -2.16, 0) }, { easing: 'sineOut' })
+            .to(0.14, { scale: new Vec3(this.facingSign, 1, 1), position: new Vec3(0, 0, 0) }, { easing: 'sineInOut' })
             .start();
         spawnSparkles(this.fxLayer, this.node.position.x, this.node.position.y + 32, isWish ? 14 : 8, isWish ? '#FFD452' : '#FFA8B8');
     }
@@ -1090,8 +1122,8 @@ export class CatAgent {
         this.resetArt();
         this.showPose('happy');
         tween(this.visualNode)
-            .to(0.14, { position: new Vec3(0, 14, 0), scale: new Vec3(this.facingSign * 1.06, 1.06, 1) })
-            .to(0.14, { position: new Vec3(0, 0, 0), scale: new Vec3(this.facingSign, 1, 1) })
+            .to(0.18, { angle: -4 * this.facingSign, position: new Vec3(0, 1.62, 0), scale: new Vec3(this.facingSign, 1.03, 1) }, { easing: 'sineInOut' })
+            .to(0.26, { angle: 0, position: new Vec3(0, 0, 0), scale: new Vec3(this.facingSign, 1, 1) }, { easing: 'sineInOut' })
             .start();
         const line = GREET_LINES[Math.floor(Math.random() * GREET_LINES.length)];
         this.showMiniBubble(line, 1.7);
@@ -1226,8 +1258,10 @@ export class CatAgent {
 
             this.walkCycle += step * 0.16;
             this.visualNode.setScale(this.facingSign, 1, 1);
-            this.showPose(Math.sin(this.walkCycle) >= 0 ? 'step_a' : 'step_b');
-            this.visualNode.setPosition(0, 2 * Math.abs(Math.sin(this.walkCycle)), 0);
+            const stride = Math.sin(this.walkCycle);
+            const settle = Math.min(1, (dist - 6) / 16);
+            this.showPose(stride >= 0 ? 'step_a' : 'step_b');
+            this.visualNode.setPosition(0, 1.8 * stride * stride * settle, 0);
 
             this.footstepCooldown -= dt;
             if (this.footstepCooldown <= 0) {
@@ -1364,7 +1398,7 @@ export class CatAgent {
             this.arrivingAtRug = false;
             this.state = 'sit';
             this.stateTimer = 4.5;
-            this.showMiniBubble(`${this.def.name} · 摸摸我吧！`, 4);
+            this.showMiniBubble(fmt`${this.def.name} · 摸摸我吧！`, 4);
             spawnSparkles(this.fxLayer, this.node.position.x, this.node.position.y, 10, '#FFA8B8');
             return;
         }
@@ -1477,7 +1511,7 @@ export class CatAgent {
 
         const zoneDef = MANOR_ZONES.find(z => z.id === targetZoneId)!;
         const save = SaveManager.instance.data;
-        // 55% chance to hop onto an unoccupied interactive furniture piece in this room!
+        // Keep the original activity roll, room boundaries and reservations.
         const interactableOwned = FURNITURE_LIST.filter(
             f =>
                 f.zone === targetZoneId &&
@@ -1492,7 +1526,13 @@ export class CatAgent {
 
         const mat = teaBreak && interactableOwned.find(f => f.id === 'furn_tatami');
         if (mat || (interactableOwned.length > 0 && Math.random() < 0.56)) {
-            const pickF = mat || interactableOwned[Math.floor(Math.random() * interactableOwned.length)];
+            // One extra ticket for a familiar spot. Visitors can still use other free furniture.
+            const favorites = interactableOwned.filter(f => f.attractCatId === this.def.id ||
+                INTERACTIVE_FURNITURE[f.id].resident === this.def.id ||
+                (this.def.id === 'cat_shiba_cat' && f.id === 'furn_wooden_tub') ||
+                (this.def.id === 'cat_melody' && f.id === 'furn_velvet_chair'));
+            const choices = interactableOwned.concat(favorites);
+            const pickF = mat || choices[Math.floor(Math.random() * choices.length)];
             const savedP = save.furniturePos[pickF.id];
             const fPos = (savedP && Math.abs(savedP.x - zoneDef.centerX) <= 320 && Math.abs(savedP.y - zoneDef.centerY) <= 420)
                 ? savedP
@@ -1544,7 +1584,7 @@ export class CatAgent {
         const mount = this.activeInteractMode && this.occupiedFurnId ? INTERACTIVE_FURNITURE[this.occupiedFurnId] : null;
         const lift = mount ? Math.max(0, mount.surface - mount.dy + 36) : 0;
         b.setPosition(0, ((this.hat ? 110 : 92) + lift) * (this.hints ? this.node.scale?.y || 1 : 1), 0);
-        const w = Math.max(96, text.length * 20 + 52);
+        const w = isEnglish() ? Math.min(246, Math.max(110, tr(text).length * 12 + 40)) : Math.max(96, text.length * 20 + 52);
         createSpriteNode(b, 'textures/shopHome/pill', w, 54);
         createLabel(b, text, 20, COLORS.textMuted, 0, 0, true, w - 30);
         b.setScale(0.5, 0.5, 1);

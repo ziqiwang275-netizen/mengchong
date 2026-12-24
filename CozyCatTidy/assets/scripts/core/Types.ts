@@ -314,6 +314,8 @@ export interface SaveData {
     bgmEnabled: boolean;
     sfxEnabled: boolean;
     asmrPureMode: boolean;
+    // Only present while pure mode temporarily enables effects for a muted profile.
+    restoreSfxOff?: boolean;
     noAdsPurchased: boolean;
     lastOnlineTimestamp: number;
     completedLevels: number[];

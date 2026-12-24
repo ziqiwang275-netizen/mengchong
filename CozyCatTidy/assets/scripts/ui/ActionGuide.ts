@@ -110,7 +110,9 @@ export class ActionGuide {
         const step = Math.min(0.1, dt);
         this.idle += step;
         if (this.idle < 1.85) return;
-        const phase = (this.idle - 1.85) % 5.4;
+        // Show the first reminder promptly, then leave longer quiet intervals.
+        const elapsed = this.idle - 1.85;
+        const phase = elapsed < 5.4 ? elapsed : (elapsed - 5.4) % 10.8;
         if (phase >= 1.35) {
             if (next.light?.edge.active) next.light.edge.active = false;
             return;
@@ -122,7 +124,7 @@ export class ActionGuide {
         const t = phase / 1.35;
         const wave = Math.sin(Math.PI * t);
         light.edge.active = true;
-        light.opacity.opacity = Math.round(225 * wave * wave);
+        light.opacity.opacity = Math.round((elapsed < 5.4 ? 208 : 164) * wave * wave);
         const size = Math.min(1.32, light.height / 82) * wave;
         light.star.setScale(size, size, 1);
         light.star.setPosition(light.width * (0.12 + 0.22 * t),

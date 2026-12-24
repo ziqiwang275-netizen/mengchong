@@ -1,4 +1,5 @@
-import { CATS, FURNITURE_LIST, LEVELS, MANOR_ZONES, MILESTONE_CHESTS } from '../core/GameConfig';
+import { fmt } from '../core/Language';
+import { CATS, FURNITURE_LIST, LEVELS, MANOR_ZONES, MILESTONE_CHESTS, PARTY_LEVEL } from '../core/GameConfig';
 import type { FurnitureDef, LevelDef, ManorZoneId, SaveData } from '../core/Types';
 
 export function furnitureGift(f: FurnitureDef) {
@@ -39,29 +40,51 @@ export function renovationMilestone(owned: number) {
 
 export function progressHint(owned: number): string {
     const next = renovationMilestone(owned);
-    return next ? `再添 ${next.remaining} 件开${next.target}` : '庄园家具已集齐';
+    return next ? fmt`再添 ${next.remaining} 件开${next.target}` : '庄园家具已集齐';
+}
+
+// The first shop and the next room are separate milestones. An immediate unlock wins.
+function shopRemaining(data: SaveData): number {
+    return FURNITURE_LIST.filter(f => f.zone === 'shop' && !data.ownedFurniture.includes(f.id)).length;
+}
+
+export function pieceBenefit(data: SaveData, f: FurnitureDef): string {
+    const owned = data.ownedFurniture;
+    const next = renovationMilestone(owned.length);
+    if (next?.remaining === 1) return fmt`添好就能开${next.target}`;
+    const cat = CATS.find(c => c.id === f.attractCatId && !data.unlockedCats.includes(c.id));
+    if (f.zone === 'shop' && !data.firstPartySeen) {
+        const left = shopRemaining(data);
+        if (left === 1) return '添上这件，杂货铺就齐啦';
+        if (left === 2) return '杂货铺还差两件就齐啦';
+    }
+    return cat && f.zone !== 'shop' ? fmt`添好就能迎接${cat.name}入住` : progressHint(owned.length);
 }
 
 export function renovationHint(data: SaveData, preferred?: ManorZoneId, next?: LevelDef): string {
     const visitor = CATS.find(c => c.id === next?.asmr?.rewardCatId && !data.unlockedCats.includes(c.id));
+    if (visitor && next?.id === PARTY_LEVEL) return fmt`下一关做猫爪蛋糕，迎接${visitor.name}！`;
     if (visitor) return next?.mode === 'asmr_spa'
-        ? `${visitor.name}在等你洗护，洗香香就搬来啦！`
-        : `下一关，迎接新伙伴${visitor.name}入住庄园`;
+        ? fmt`${visitor.name}在等你洗护，洗香香就搬来啦！`
+        : fmt`下一关，迎接新伙伴${visitor.name}入住庄园`;
     const reward = FURNITURE_LIST.find(f => f.id === next?.asmr?.rewardFurnitureId);
-    if (reward && !data.ownedFurniture.includes(reward.id)) return `下一关拆快递，免费领${reward.name}`;
+    if (reward && !data.ownedFurniture.includes(reward.id)) return fmt`下一关拆快递，免费领${reward.name}`;
     const { piece, count } = renovationOptions(data, preferred);
     if (!piece) return '';
     const gift = furnitureGift(piece);
-    if (gift) return `通关第 ${gift.id} 关，免费获得${piece.name}`;
+    if (gift) return fmt`通关第 ${gift.id} 关，免费获得${piece.name}`;
     const zone = MANOR_ZONES.find(z => z.id === piece.zone)!;
     if (next && count) {
         const milestone = renovationMilestone(data.ownedFurniture.length);
-        if (milestone?.remaining === 1) return `添上${piece.name}，就能开启${milestone.target}`;
+        if (milestone?.remaining === 1) return fmt`添上${piece.name}，就能开启${milestone.target}`;
         const cat = CATS.find(c => c.id === piece.attractCatId && !data.unlockedCats.includes(c.id));
-        if (cat) return `可添${piece.name}，迎接${cat.name}入住`;
+        if (piece.zone === 'shop' && !data.firstPartySeen && shopRemaining(data) === 1) {
+            return fmt`添上${piece.name}，杂货铺就布置好啦`;
+        }
+        if (cat) return fmt`可添${piece.name}，迎接${cat.name}入住`;
     }
-    if (count) return `${zone.name}可添${piece.name} · ${piece.cost} 鱼干`;
-    return `${piece.name}还差 ${piece.cost - data.fish} 鱼干`;
+    if (count) return fmt`${zone.name}可添${piece.name} · ${piece.cost} 鱼干`;
+    return fmt`${piece.name}还差 ${piece.cost - data.fish} 鱼干`;
 }
 
 export function residentHint(data: SaveData, catId: string): string {
@@ -69,5 +92,5 @@ export function residentHint(data: SaveData, catId: string): string {
     const room = MANOR_ZONES.find(z => z.id === cat?.zone);
     if (!cat || !room) return '';
     const remaining = room.unlockFurnitureCount - data.ownedFurniture.length;
-    return remaining > 0 ? `${cat.name}已入住 · 再添 ${remaining} 件开${room.name}` : '';
+    return remaining > 0 ? fmt`${cat.name}已入住 · 再添 ${remaining} 件开${room.name}` : '';
 }

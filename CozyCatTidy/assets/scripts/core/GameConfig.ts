@@ -19,6 +19,9 @@ import {
     ZoneStoryDef,
 } from './Types';
 
+// 接入正式激励视频前保持关闭。入口和回调共用此开关，不写入玩家存档。
+export const REWARDED_ADS_ENABLED: boolean = false;
+
 export const MODE_LABELS = {
     shelf: { full: '货架分拣', icon: 'a5/goods_jam_jar' },
     packing: { full: '空间装箱', icon: 'asmr/cardboard_box' },
@@ -572,8 +575,31 @@ const STAGE_ART: Partial<Record<number, StageArt>> = {
     60: OBSERVATORY,
 };
 
+// Keep the painting and the puzzle on the same rotation. Never substitute the
+// fixed LevelDef at runtime: its grants and story triggers belong to that level.
+const PACK_TEMPLATES = [18, 23, 28, 33, 38, 43, 48, 53, 58];
+const ASMR_TEMPLATES = [3, 7, 11, 15, 21, 25];
+// Two passes through the five menus. Reserve the star tea set for the biscuit
+// menu, and the flower shop for tea (its fish-bag sprite is lavender).
+const RUSH_SCENES = [17, 52, 34, 37, 57, 42, 26, 12, 19, 47];
+
+export function stageTemplateId(level: LevelDef): number | undefined {
+    if (level.isDailyChallenge) {
+        return level.id === 9001 && level.mode === 'order_rush' ? 47 : undefined;
+    }
+    if (level.id <= LEVELS.length) return level.id;
+    const round = Math.floor((level.id - 61) / 6);
+    if (level.mode === 'packing') return PACK_TEMPLATES[round % PACK_TEMPLATES.length];
+    if (level.mode === 'order_rush') return RUSH_SCENES[round % RUSH_SCENES.length];
+    if (level.asmr) return ASMR_TEMPLATES[round % ASMR_TEMPLATES.length];
+    return undefined; // Shelves already rotate their own painted cabinets.
+}
+
 export function stageArt(level: LevelDef): StageArt | undefined {
-    return level.isDailyChallenge ? undefined : STAGE_ART[level.id];
+    const id = stageTemplateId(level);
+    if (id === undefined) return undefined;
+    if (level.mode === 'order_rush' && id === 17) return undefined; // Café backdrop only.
+    return STAGE_ART[id];
 }
 
 // Presentation only. The shared item definitions still drive draws, scoring and later chapters.
@@ -703,8 +729,9 @@ export function displayGoods(level: LevelDef, id: string): ItemDef {
     const art = stageArt(level);
     if (art?.observatory) return OBSERVATORY_GOODS[id];
     if (art?.cinema) return CINEMA_GOODS[id];
-    // The brush jar shares the milk slot with the tea break's fresh milk.
-    if (art?.studio) return art.service && id === 'milk' ? SMALL_GOODS.milk : STUDIO_GOODS[id];
+    // Keep the brush jar and paint off the tea counter.
+    if (art?.studio) return art.service && (id === 'milk' || (id === 'jam_jar' && level.id > LEVELS.length))
+        ? SMALL_GOODS[id] : STUDIO_GOODS[id];
     if (art?.music) return MUSIC_GOODS[id];
     if (art?.library) return LIBRARY_GOODS[id];
     if (art?.flowerShop) return ROSE_GOODS[id];
@@ -712,9 +739,10 @@ export function displayGoods(level: LevelDef, id: string): ItemDef {
 }
 
 export function openingBackdrop(level: LevelDef): string | null {
-    if (level.isDailyChallenge || level.id < 1) return null;
-    if (level.id > PARTY_LEVEL) return stageArt(level)?.backdrop ?? null;
-    return 'textures/a2/' + (level.id <= 6 ? 'store' : level.id <= 13 ? 'bakery' : 'cafe');
+    const id = stageTemplateId(level);
+    if (id === undefined || id < 1) return null;
+    if (id > PARTY_LEVEL) return STAGE_ART[id]?.backdrop ?? null;
+    return 'textures/a2/' + (id <= 6 ? 'store' : id <= 13 ? 'bakery' : 'cafe');
 }
 
 export function getChapterTheme(levelId: number): ChapterThemeDef {
@@ -1299,8 +1327,7 @@ export function getLevelConfig(levelId: number): LevelDef {
     const round = Math.floor((levelId - 61) / 6);
     const endlessBonus = Math.min(35, Math.floor((levelId - 60) / 3));
     if (cycle === 2) {
-        const packPool = [LEVELS[17], LEVELS[22], LEVELS[27], LEVELS[32], LEVELS[37], LEVELS[42], LEVELS[47], LEVELS[52], LEVELS[57]];
-        const base = packPool[round % packPool.length];
+        const base = LEVELS[PACK_TEMPLATES[round % PACK_TEMPLATES.length] - 1];
         return {
             ...base,
             id: levelId,
@@ -1325,8 +1352,7 @@ export function getLevelConfig(levelId: number): LevelDef {
         };
     }
     if (cycle === 5) {
-        const asmrPool = [LEVELS[2], LEVELS[6], LEVELS[10], LEVELS[14], LEVELS[20], LEVELS[24]];
-        const pick = asmrPool[round % asmrPool.length];
+        const pick = LEVELS[ASMR_TEMPLATES[round % ASMR_TEMPLATES.length] - 1];
         return {
             ...pick,
             id: levelId,
