@@ -2,7 +2,7 @@
 
 用营业闯关赚取鱼干，给街角杂货铺添置家具，迎接猫咪，再逐步开放整座庄园。项目使用 **Cocos Creator 3.8.8**，工程版本 **v0.0.5**，以微信小游戏手机竖屏、单手触控为主要设计目标。
 
-**2026-12-24 交接** · 微信发包分支 `release/wechatgame`。7B 至 7D 已验收，当前继续 **7E 真机验收**。Android 已扫码连接过，出现下载失败后调试会话结束，原因待查。iOS 和低性能设备待测。暂不进入 7F。先读[最新进度](PROJECT_HANDOFF.md#接手时先看)、[换机接续](PROJECT_HANDOFF.md#换机接续)及[回家接续提示词](PROJECT_HANDOFF.md#回家接续提示词)。
+**2026-12-24 公司交接** · 微信发包分支 `release/wechatgame`，代码基线 `7d683b8`。新混音与四批手感优化已完成，继续 **7E 真机验收**。Android 下载失败原因待查，iOS 和低性能设备待测，暂不进入 7F。先读[本轮改动与复测](PROJECT_HANDOFF.md#本轮改动与复测)、[换机接续](PROJECT_HANDOFF.md#换机接续)、[公司 Mac 环境](PROJECT_HANDOFF.md#公司-mac-环境)及[公司接续提示词](PROJECT_HANDOFF.md#公司接续提示词)。
 
 ## 杂货铺首页历史进度
 
