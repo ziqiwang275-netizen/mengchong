@@ -268,7 +268,24 @@ export class GameApp extends Component {
         // Only wait for the incoming view. A missing resource must never lock navigation.
         if (!this.page.active) {
             t.waiting += dt;
-            if (!AssetManager.viewReady && t.waiting < 1.5) {
+            const splitLevel = AssetManager.splitBuild && !!this.activeGame;
+            if (splitLevel && (AssetManager.viewFailed || (!AssetManager.viewReady && t.waiting >= 12))) {
+                // The incoming board has never been active. Retire it without a
+                // loss, a timer tick or a second transition over the old page.
+                this.session = null;
+                this.activeGame!.destroy();
+                this.activeGame = null;
+                this.page.destroy();
+                this.createPage();
+                this.page.setPosition(t.previous.position);
+                this.transition = null;
+                AssetManager.keepOutgoingView();
+                this.showHome();
+                spawnFloatText(this.page, '关卡加载失败，请稍后重试', 0, 20);
+                t.fade = this.page.addComponent(UIOpacity);
+                t.fade.opacity = 0;
+                this.transition = t;
+            } else if (!AssetManager.viewReady && t.waiting < (splitLevel ? 12 : 1.5)) {
                 if (t.waiting > 0.35 && !t.shield.children.length) {
                     const note = createUINode('Loading', t.shield);
                     drawRoundedPanel(note, 250, 68, 32, COLORS.cream, COLORS.binding, 2);

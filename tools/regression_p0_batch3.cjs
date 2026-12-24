@@ -280,6 +280,8 @@ Object.assign(modules.cc, {
     Component: class {}, BlockInputEvents: class {}, Node: { EventType: {} }, _decorator: { ccclass: () => cls => cls },
 });
 modules.AudioManager.AudioManager.instance.setBgmTrack = noop;
+load('core/BundleIndex');
+load('core/ResourceLoader');
 const { AssetManager } = load('core/AssetManager');
 const requests = new Map();
 modules.cc.resources = { load(path, type, cb) { requests.set(path, cb); } };
@@ -695,6 +697,71 @@ assert(!app.transition && app.page.active);
 requests.get('slow/spriteFrame')(null, { addRef: noop });
 assert.equal(applied, 2);
 console.log('PASS navigation: single entry, delayed assets, old callbacks, timer pause, timeout and cleanup');
+
+
+// Split-build simulation. Use the actual view and bundle queues, but no network,
+// player storage, or real time. A stalled first visit must not spend level time.
+{
+    const routes = modules.BundleIndex.bundleIndex;
+    routes.one = routes.two = 'room';
+    const pending = [], results = [];
+    modules.cc.assetManager = {
+        getBundle: () => null,
+        loadBundle(name, options, done) {
+            assert.equal(name, 'room');
+            assert.equal(options.maxRetryCount, 1);
+            pending.push(done);
+        },
+    };
+    const { withBundle } = modules.ResourceLoader;
+    try {
+        withBundle('one', b => results.push(b));
+        withBundle('two', b => results.push(b));
+        assert.equal(pending.length, 1);
+        pending.shift()(Error('offline'));
+        assert.equal(pending.length, 0);
+        assert.deepEqual(results, [null, null]);
+        withBundle('one', b => results.push(b));
+        const recovered = {};
+        pending.shift()(null, recovered);
+        assert.equal(results[2], recovered);
+        AssetManager.beginView();
+        AssetManager.loadSpriteFrame('one', () => assert.fail('stale view'));
+        AssetManager.beginView();
+        pending.shift()(null, { load: () => assert.fail('retired view downloaded an image') });
+        assert(AssetManager.viewReady && !AssetManager.viewFailed);
+        AssetManager.splitBuild = true;
+        const simulated = new GameApp();
+        simulated.createPage();
+        simulated.ensureAllLayers = noop;
+        let released = 0;
+        AssetManager.loadSpriteFrame('outgoing', noop);
+        requests.get('outgoing/spriteFrame')(null, {isValid:true, addRef:noop, decRef(){ released++; }});
+        simulated.activeGame = {destroy:noop};
+        simulated.startLevel(1);
+        let returned = 0;
+        simulated.showHome = () => { AssetManager.beginView(); returned++; };
+        simulated.activeGame.update = () => assert.fail('timer before art');
+        const initialWrites = writes;
+        AssetManager.loadSpriteFrame('two', noop);
+        for (let n=0; n<40; n++) simulated.update(0.05);
+        assert(simulated.transition && !simulated.page.active);
+        pending.shift()(Error('offline'));
+        for (let n=0; n<4; n++) simulated.update(0.05);
+        assert.equal(returned, 1);
+        assert.equal(released, 0);
+        AssetManager.beginView();
+        assert.equal(released, 1);
+        assert(!simulated.transition && !simulated.session && !simulated.activeGame);
+        assert.equal(writes, initialWrites);
+    } finally {
+        delete routes.one;
+        delete routes.two;
+        delete modules.cc.assetManager;
+        AssetManager.splitBuild = false;
+    }
+    console.log('PASS split loading: coalescing, retry, stale view, slow board, safe return and no charges');
+}
 
 // Replay navigation follows the level just played, independently of the saved home level.
 raw = JSON.stringify(endless);

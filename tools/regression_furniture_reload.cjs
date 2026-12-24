@@ -45,6 +45,7 @@ const { SaveManager } = load('core/SaveManager');
 const { ManorFloor, furnitureBase, PAWS } = load('gameplay/ManorFloor');
 const { layoutShop, ShopEdits, useWideCounter, TREE_STOPS, BOOK_LEDGE } = load('ui/FurnishedShop');
 load('ui/ShopMotion');
+load('ui/SettingsIcons');
 load('ui/ActionGuide');
 const { RoomAmbience } = load('ui/RoomAmbience');
 const { renovationOptions, renovationHint, progressHint, residentHint } = load('ui/RenovationGoal');
@@ -195,7 +196,8 @@ console.log('PASS furnished shop: ownership, custom layout, 729 style combinatio
 // Test the actual HUD and focus math with logical insets, without requiring wx.
 const { mobileLayout } = load('ui/MobileLayout');
 modules.cc.Vec2 = class { constructor(x,y) { this.x = x; this.y = y; } };
-for (const [w, h, top, bottom] of [[360,640,0,0], [390,844,0,0], [393,852,0,0], [393,852,99,34], [360,640,64,18]]) {
+for (const [w, h, top, bottom] of [[360,640,0,0], [390,844,0,0], [393,852,0,0], [393,852,99,34], [360,640,64,18],
+    [440,707,54,0], [412,923,54,0]]) {
     const m = mobileLayout({ windowWidth: w, windowHeight: h, safeArea: {
         top: 0, left: 0, right: w, bottom: h - bottom,
     } }, top ? { top: top - 36, bottom: top - 4, left: w - 100, right: w - 12 } : undefined);
@@ -233,7 +235,7 @@ for (const [w, h, top, bottom] of [[360,640,0,0], [390,844,0,0], [393,852,0,0], 
         assert(Math.abs(zone.centerY * zoom) + 452 * zoom < home.mapHalfHeight);
     }
 }
-console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsule and bottom insets');
+console.log('PASS panorama: twelve rooms, five portrait sizes, simulated capsule and bottom insets');
 
 // Project the room edges into screen coordinates without loading actual sprites.
 {
@@ -263,7 +265,7 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
     const room = {active:true, position:{x:0,y:0},getComponent:()=>({height:902})};
     home.rooms = new Map([['shop',room],['bakery',room]]);
     home.mapWorld = {position:{x:0,y:home.openingTop-451*home.openingZoom},scale:{x:home.openingZoom}};
-    home.buildRoomEdges();
+    home.buildRoomEdges(home.mapViewport);
     home.fitRoomEdges();
     const floor = nodes.get('Floor');
     assert.equal(floor.parent, room, 'wood must stay behind the rug and yarn');
@@ -285,6 +287,35 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
     Object.assign(cc, {Node, Sprite});
     modules.AssetManager.AssetManager = assetManager;
     console.log('PASS home edges: tall rug clearance, bakery trim, stable frame requests and overview');
+}
+
+// A wide input surface must not bring a neighbouring room into the first download.
+{
+    const zones = modules.GameConfig.MANOR_ZONES;
+    const shop = zones[0];
+    const home = Object.assign(Object.create(ShopHomeView.prototype), {
+        safeHalf:640, headerHeight:190, dockHeight:130, playHeight:135,
+        mapViewport:{getComponent:()=>({width:864,height:1390})},
+        shopOverview:false, rooms:new Map(zones.map(z=>[z.id,{}])),
+        mists:new Map(zones.map(z=>[z.id,{}])), scenery:[], catAgents:[],
+    });
+    const zoom = home.openingZoom;
+    home.mapWorld = {scale:{x:zoom}, position:{
+        x:-shop.centerX*zoom, y:home.openingTop-(shop.centerY+451)*zoom,
+    }};
+    const ui = modules.UIHelper, original = ui.createSpriteNode;
+    const requested = [];
+    ui.createSpriteNode = (_, path) => { requested.push(path); return {setSiblingIndex(){}}; };
+    try {
+        home.refreshRooms();
+        assert.deepEqual(requested, []);
+        assert.deepEqual(zones.filter(z=>home.rooms.get(z.id).active).map(z=>z.id), ['shop']);
+        home.mapWorld.position.x += 100;
+        home.refreshRooms();
+        assert.deepEqual(requested, ['textures/shop/bg_manor_v7']);
+        assert(zones.filter(z=>home.rooms.get(z.id).active).length > 1);
+    } finally { ui.createSpriteNode = original; }
+    console.log('PASS short screen: no adjacent art on entry, panorama loads on drag');
 }
 
 // Stage 7: run the same goal actions and reward calculations as the live HUD.
@@ -1388,6 +1419,8 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
         assert(!queue.has(path), 'duplicate pending clip ' + path);
         queue.set(path, done);
     }};
+    load('core/BundleIndex');
+    load('core/ResourceLoader');
     load('core/ManorAudio');
     const { AudioManager } = load('core/AudioManager');
     const music = new AudioManager();
@@ -1411,6 +1444,50 @@ console.log('PASS panorama: twelve rooms, three portrait sizes, simulated capsul
     music.refreshBgm();
     assert(!source.playing);
     console.log('PASS stage 11: lazy rush music, no duplicate loads, late completion, track switch and pure ASMR');
+}
+
+// The first touch can precede a failed music download. No second tap is guaranteed.
+{
+    const previous = SaveManager.instance.data;
+    const prefs = SaveManager.instance.data = { ...previous, bgmEnabled:true, asmrPureMode:false, sfxEnabled:true };
+    const requests = [];
+    modules.cc.resources = { load(path, type, done) { requests.push({path, done}); } };
+    const music = new modules.AudioManager.AudioManager();
+    const source = music._bgmSource = {volume:0, play(){this.playing=true;},stop(){this.playing=false;}};
+    const advance = () => { for (let i=0; i<100; i++) music.updateMix(0.05); };
+    const fail = () => requests.at(-1).done(Error('temporary music load failure'));
+    music.setBgmTrack('cozy');
+    music.onFirstTouch();
+    assert.equal(requests.length, 1);
+    fail();
+    music.updateMix(0.05);
+    assert.equal(requests.length, 1);
+    advance();
+    assert.deepEqual(requests.map(r=>r.path), ['audio/bgm_cozy','audio/bgm_cozy']);
+    fail(); advance();
+    assert.equal(requests.length, 2, 'no endless retries');
+    music.setBgmTrack('rush');
+    fail();
+    music.setBgmTrack('tidy');
+    fail();
+    prefs.asmrPureMode = true;
+    music.refreshBgm();
+    advance();
+    assert.equal(requests.length, 4);
+    prefs.asmrPureMode = false;
+    music.refreshBgm();
+    fail();
+    music.setHidden(true); advance();
+    assert.equal(requests.length, 5);
+    music.setHidden(false);
+    fail(); advance();
+    assert.equal(requests.length, 7);
+    assert.equal(requests.at(-1).path, 'audio/scene_tidy');
+    requests.at(-1).done(null, 'tidy');
+    advance();
+    assert(source.playing && source.clip === 'tidy' && source.volume > 0.2);
+    SaveManager.instance.data = previous;
+    console.log('PASS music recovery: late failure, one retry, retarget, pure mode, hide and resume');
 }
 
 // Exercise the production mixer with a manual clock and out-of-order Cocos loads.

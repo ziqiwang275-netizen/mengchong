@@ -119,19 +119,93 @@ size.onchange = window.onresize = fit;
 show();
 </script></html>`;
 
+// Compact review uses the real first launch defaults. Only the comparison
+// pane gets a muted profile. Keep both stores private to their own iframe.
+function isolatedProfile() {
+    const en = new URLSearchParams(location.search).get('side') === 'en';
+    const ram = new Map();
+    if (en) {
+        ram.set('cozy_cat_tidy_language', 'en');
+        ram.set('cozy_cat_tidy_save_v3', JSON.stringify({
+            currentLevel: 1, maxUnlockedLevel: 1, firstRugGuideSkipped: false,
+            bgmEnabled: false, sfxEnabled: false, asmrPureMode: false,
+        }));
+    }
+    Object.defineProperty(window, 'localStorage', {value: {
+        getItem: k => ram.get(k) ?? null, setItem: (k, v) => ram.set(k, String(v)),
+        removeItem: k => ram.delete(k), clear: () => ram.clear(),
+        key: i => Array.from(ram.keys())[i] ?? null, get length() { return ram.size; },
+    }});
+}
+const isolatedGame = index.replace(/<head>/i, () =>
+    '<head><script>(' + isolatedProfile + ')()</script>');
+
+function reviewPage(url) {
+    const dual = url.searchParams.get('compare') === '1';
+    const settings = url.pathname === '/settings';
+    const panes = dual ? ['zh','en'] : ['zh'];
+    const switching = dual ? '' : '?compare=1';
+    return `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>猫咪整理屋 · ${dual ? '中英对照' : '有声试玩'}</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fbf3e7;color:#714b37;font:14px system-ui;min-height:100vh;display:grid;place-items:center}
+main{padding:10px 0}header,section,nav{display:flex;gap:12px;justify-content:center;align-items:center}
+header{flex-wrap:wrap;margin-bottom:12px}select,a{font:inherit;color:inherit;border:1px solid #dbc9b3;background:#fffaf3;border-radius:12px;padding:6px 10px;text-decoration:none}
+figure{margin:0;overflow:hidden;border-radius:14px;box-shadow:0 8px 28px #6e39231a}iframe{display:block;transform-origin:top left;border:0}
+footer{text-align:center;font-size:12px;margin-top:12px;color:#875e46}
+@media(max-width:530px){section{flex-direction:column}header{gap:6px;font-size:12px}}
+</style><main><header>
+<select aria-label="预览尺寸"><option>393 × 852</option><option>360 × 640</option></select>
+<a href="${settings ? '/newgame' : '/settings'}${dual ? '?compare=1' : ''}">${settings ? '新档首页' : '设置页'}</a>
+<a href="${url.pathname}${switching}">${dual ? '单窗有声' : '中英对照'}</a>
+</header><section>${panes.map(side => '<figure><iframe title="'+side+'" allow="autoplay" src="/play.html?side='+side+(settings ? '&settings=1' : '')+'"></iframe></figure>').join('')}</section>
+<footer>独立临时档 · ${dual ? '中文有声，英文静音' : '轻点游戏画面开启声音'}</footer></main>
+<script>
+const size=document.querySelector('select');
+size.selectedIndex=location.hash==='#small'?1:0;
+function fit(){
+    const frames=document.querySelectorAll('iframe'), cols=innerWidth<=530?1:frames.length;
+    const [w,h]=size.selectedIndex?[360,640]:[393,852];
+    const scale=Math.min(1,Math.max(400,innerHeight-110)/h,(innerWidth-12*(cols+1))/(w*cols));
+    for(const f of frames){
+        f.width=w;f.height=h;f.style.transform='scale('+scale+')';
+        f.parentElement.style.width=w*scale+'px';f.parentElement.style.height=h*scale+'px';
+    }
+}
+size.onchange=()=>{location.hash=size.selectedIndex?'small':'';fit()};
+window.onresize=fit;fit();
+</script></html>`;
+}
+
 const types = {
     '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm',
     '.png': 'image/png', '.jpg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ttf': 'font/ttf',
 };
 const server = http.createServer((req, res) => {
-    let pathname;
+    let url, pathname;
     try {
-        pathname = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
+        url = new URL(req.url, 'http://127.0.0.1');
+        pathname = decodeURIComponent(url.pathname);
     } catch {
         return res.writeHead(400).end();
     }
     res.setHeader('Cache-Control', 'no-store');
     if (pathname === '/favicon.ico') return res.writeHead(204).end();
+    if (['/settings', '/newgame', '/play.html'].includes(pathname)) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.end(pathname === '/play.html' ? isolatedGame : reviewPage(url));
+    }
+    if (pathname === '/assets/main/index.js') {
+        // Open the existing modal only in the local review response. Do not
+        // put preview routes, special launch flags or test saves in the game.
+        const code = fs.readFileSync(path.join(root,'assets/main/index.js'), 'utf8');
+        const start = 'this.showHome(),this.presentOfflineReward()';
+        if (code.split(start).length !== 2) console.warn('启动入口已变化，请手动点击设置');
+        res.setHeader('Content-Type','text/javascript');
+        return res.end(code.replace(start, start +
+            ',location.pathname==="/play.html"&&new URLSearchParams(location.search).has("settings")&&this.homeView.openSettingsToolsModal()'));
+    }
     if (pathname === '/' || pathname === '/index.html') {
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         return res.end(pathname === '/' ? shell : game);

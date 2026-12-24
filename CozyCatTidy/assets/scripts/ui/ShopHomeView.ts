@@ -17,6 +17,7 @@ import {
     Vec2,
     Vec3,
 } from 'cc';
+import { settingsIcon } from './SettingsIcons';
 import { ShopMotion } from './ShopMotion';
 import { guideAction } from './ActionGuide';
 import { RoomAmbience } from './RoomAmbience';
@@ -151,6 +152,9 @@ const STEAM_ORIGINS: Partial<Record<string, [number, number][]>> = {
 };
 
 type ActivityTab = 'checkin' | 'challenge' | 'tasks' | 'chests';
+
+// The room painting, pan bounds and panorama share this logical width.
+const MANOR_VIEW_WIDTH = 720;
 
 export class ShopHomeView {
     private visitDay = getTodayDateKey();
@@ -287,7 +291,7 @@ export class ShopHomeView {
         return this.safeHalf * 2 - this.headerHeight - this.dockHeight - this.playHeight - this.guideHeight;
     }
 
-    private get openingZoom(): number { return 720 / 702; }
+    private get openingZoom(): number { return MANOR_VIEW_WIDTH / 702; }
     private get openingTop(): number { return this.safeHalf - this.headerHeight; }
 
     private gardenIcon: Node | null = null;
@@ -432,13 +436,14 @@ export class ShopHomeView {
         });
         this.mapViewport = createUINode('MapViewport', this.root);
         onLayout(this.mapViewport, m => ensureUITransform(this.mapViewport, m.fullW, m.fullH));
-        const vpMask = this.mapViewport.addComponent(Mask);
-        vpMask.type = Mask.Type.GRAPHICS_RECT;
-
-        // Warm pastel canvas backdrop visible cleanly when zoomed out to full manor overview
+        // Short screens have extra space at the sides. Keep the paper and touch
+        // surface full width, but clip adjacent rooms to the actual playfield.
         createSpriteNode(this.mapViewport, HOME_ART + 'plaster', 720, 1280);
+        const artWindow = createUINode('ManorWindow', this.mapViewport);
+        onLayout(artWindow, m => ensureUITransform(artWindow, MANOR_VIEW_WIDTH, m.fullH));
+        artWindow.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
 
-        this.mapWorld = createUINode('MapWorld', this.mapViewport);
+        this.mapWorld = createUINode('MapWorld', artWindow);
         ensureUITransform(this.mapWorld, MANOR_WIDTH, MANOR_HEIGHT);
 
         // Subtle dark cocoa architectural border around the entire 12-zone manor blueprint
@@ -454,7 +459,7 @@ export class ShopHomeView {
         this.mapMistLayer = createUINode('MapMistLayer', this.mapWorld);
         this.mapFxLayer = createUINode('MapFxLayer', this.mapWorld);
 
-        this.buildRoomEdges();
+        this.buildRoomEdges(artWindow);
         const overlayNode = createUINode('ThemeOverlay', this.mapViewport);
         this.themeOverlayGfx = overlayNode.addComponent(Graphics);
         onLayout(overlayNode, () => this.applyActiveRoomTheme());
@@ -677,7 +682,8 @@ export class ShopHomeView {
             if (!this.decorEditMode) this.sortWorld();
             this.syncOverview();
         }
-        const { width, height } = this.mapViewport.getComponent(UITransform)!;
+        const width = MANOR_VIEW_WIDTH;
+        const { height } = this.mapViewport.getComponent(UITransform)!;
         const center = this.polaroidLayer ? 0 : this.mapCenterY;
         const half = this.polaroidLayer ? height / 2 : this.mapHalfHeight;
         const nearby = (cx: number, cy: number) =>
@@ -845,7 +851,7 @@ export class ShopHomeView {
         const scaledW = MANOR_WIDTH * zoom;
         const scaledH = MANOR_HEIGHT * zoom;
         // Horizontal clamp: center when zoomed all the way out to fit width
-        const maxX = Math.max(0, (scaledW - 720) / 2);
+        const maxX = Math.max(0, (scaledW - MANOR_VIEW_WIDTH) / 2);
         const centerOffsetY = this.mapCenterY;
         const maxY = Math.max(0, scaledH / 2 - this.mapHalfHeight + 120 * zoom);
         const cx = Math.max(-maxX, Math.min(maxX, x));
@@ -2549,8 +2555,8 @@ export class ShopHomeView {
 
     // Continue the visible room outside the playfield, below the theme tint.
     // Crop only the trim, never stretch windows, furniture or the cats.
-    private buildRoomEdges(): void {
-        const layer = createUINode('RoomEdges', this.mapViewport);
+    private buildRoomEdges(artWindow: Node): void {
+        const layer = createUINode('RoomEdges', artWindow);
         const edge = (upper: boolean) => {
             const strip = createUINode(upper ? 'Canopy' : 'Floor', layer);
             const paper = createSpriteNode(strip, HOME_ART + 'plaster', 720, 200);
@@ -2596,7 +2602,7 @@ export class ShopHomeView {
                 floor('', 0, 0, 0, 0, 0);
                 return;
             }
-            const { width, height } = this.mapViewport.getComponent(UITransform)!;
+            const { width, height } = artWindow.getComponent(UITransform)!;
             const zoom = this.mapWorld.scale.x;
             const room = this.rooms.get(this.activeZone);
             const center = this.mapWorld.position;
@@ -3421,14 +3427,14 @@ export class ShopHomeView {
     }
 
     public openSettingsToolsModal(): void {
-        const tools: Array<[string, string, string, string, string, Color, () => void]> = [];
-        tools.push(['Language', 'textures/furniture/furn_globe_stand_s0', '语言',
+        const tools: Array<['Language' | 'Photo' | 'Subsidy' | 'Guide', string, string, string, Color, () => void]> = [];
+        tools.push(['Language', '语言',
             isEnglish() ? 'English' : '简体中文', isEnglish() ? '简体中文' : 'English', COLORS.mint,
             () => { if (this.canUsePanel(panel)) this.cbs.onSwitchLanguage(); }]);
-        tools.push(['Photo', 'textures/walldecor/wall_frame', '庄园拍立得', '隐藏菜单，拖动取景',
+        tools.push(['Photo', '庄园拍立得', '隐藏菜单，拖动取景',
             '去拍照', COLORS.woodSlot, () => this.enterPolaroidMode()]);
         if (REWARDED_ADS_ENABLED) {
-            tools.push(['Subsidy', 'textures/a5/goods_fish_bag', '庄园补贴', '可领 45 鱼干', '看广告', COLORS.gold, () => {
+            tools.push(['Subsidy', '庄园补贴', '可领 45 鱼干', '看广告', COLORS.gold, () => {
                 this.closeModals();
                 this.cbs.onWatchAd('庄园补贴 · 45 鱼干', () => {
                     SaveManager.instance.addFish(45);
@@ -3438,7 +3444,7 @@ export class ShopHomeView {
                 });
             }]);
         }
-        tools.push(['Guide', 'textures/a5/goods_book', '玩法指南', '闯关、装扮与心愿',
+        tools.push(['Guide', '玩法指南', '闯关、装扮与心愿',
             '翻一翻', COLORS.woodSlot, () => this.openHowToPlayModal()]);
         const height = 606 + 150 * tools.length;
         const top = height / 2;
@@ -3446,10 +3452,10 @@ export class ShopHomeView {
         const save = SaveManager.instance.data;
         // The entire row owns the press, including its painted action label.
         const option = (row: Node, title: string, desc: string, action: string, fill: Color, run: () => void) => {
-            createLabel(row, title, 29, COLORS.textDark, -21, 24, true, 241).horizontalAlign = Label.HorizontalAlign.LEFT;
-            createLabel(row, desc, 23, COLORS.textMuted, -21, -24, false, 241).horizontalAlign = Label.HorizontalAlign.LEFT;
+            createLabel(row, title, 29, COLORS.textDark, -37, 24, true, 252).horizontalAlign = Label.HorizontalAlign.LEFT;
+            createLabel(row, desc, 23, COLORS.textMuted, -37, -24, false, 252).horizontalAlign = Label.HorizontalAlign.LEFT;
             const tag = createUINode('Action', row);
-            tag.setPosition(185, 0, 0);
+            tag.setPosition(194, 0, 0);
             drawButtonFace(tag, 154, 72, fill, false);
             createLabel(tag, action, 25, COLORS.textDark, 0, 2, true, 142);
             bindButtonPress(row, run);
@@ -3457,12 +3463,12 @@ export class ShopHomeView {
 
         const sound = this.paperCard(panel, 'SoundMode', 0, top - 299, 592, 368);
         const switches = [
-            { key: 'music', title: '背景音乐', art: 'textures/a6/music/clef', w: 64, h: 64 },
-            { key: 'effects', title: '游戏音效', art: 'textures/ui/cat_paw_overlay', w: 64, h: 64 },
-            { key: 'pure', title: '纯 ASMR', art: HOME_ART + 'blueNap', w: 84, h: 52 },
+            { key: 'music', title: '背景音乐' },
+            { key: 'effects', title: '游戏音效' },
+            { key: 'pure', title: '纯 ASMR' },
         ] as const;
         const refresh: (() => void)[] = [];
-        switches.forEach(({ key, title, art, w, h }, i) => {
+        switches.forEach(({ key, title }, i) => {
             const row = createUINode(key, sound);
             row.setPosition(0, (1 - i) * 118, 0);
             touchTarget(row, 574, 114);
@@ -3474,7 +3480,7 @@ export class ShopHomeView {
                 rule.lineTo(259, row.position.y + 59);
                 rule.stroke();
             }
-            createSpriteNode(row, art, w, h, -228, 0);
+            settingsIcon(row, key);
             createLabel(row, title, 29, COLORS.textDark, -13, 21, true, 300).horizontalAlign = Label.HorizontalAlign.LEFT;
             const desc = createLabel(row, '', 24, COLORS.textMuted, isEnglish() ? -27 : -13, -21, false, isEnglish() ? 272 : 300);
             desc.horizontalAlign = Label.HorizontalAlign.LEFT;
@@ -3507,9 +3513,10 @@ export class ShopHomeView {
         });
         for (const paint of refresh) paint();
 
-        tools.forEach(([id, art, title, desc, action, fill, run], index) => {
+        tools.forEach(([id, title, desc, action, fill, run], index) => {
             const row = this.paperCard(panel, id, 0, top - 569 - 150 * index, 592, 134);
-            createSpriteNode(row, art, 91, 91, -212, 0);
+            if (id === 'Subsidy') createSpriteNode(row, 'textures/a5/goods_fish_bag', 78, 78, -226, 0);
+            else settingsIcon(row, id);
             touchTarget(row, 592, 134);
             option(row, title, desc, action, fill, run);
         });

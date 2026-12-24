@@ -374,6 +374,11 @@ export class ShopMotion {
         if (batch > Math.floor(last * 8) && batch < 10) {
             for (const id in this.residents) {
                 const key = POSES[id][batch];
+                // Before the second resident arrives there is no shared yarn
+                // game. Keep the solo greeting and counter visit fully warm.
+                if (id === 'cat_orange' && (!this.spool
+                    ? key === 'orangeOffer' || key === 'orangeLean' || key === 'orangeLoaf'
+                    : key === 'sit' || key === 'happy')) continue;
                 if (!this.leaves && (key === 'orangeStep' || key === 'orangeSniff')) continue;
                 if (!this.lamp && key === 'orangeLook') continue;
                 this.residents[id].warm(batch);

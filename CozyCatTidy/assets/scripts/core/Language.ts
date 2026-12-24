@@ -629,6 +629,7 @@ const english: Record<string, string> = {
     // Results
     "正在回庄园…": "Heading home…",
     "正在准备关卡…": "Getting ready…",
+    "关卡加载失败，请稍后重试": "Couldn’t load the level. Try again soon.",
     "今日挑战完成！": "Daily challenge complete!",
     "出餐完成！": "All served!",
     "装箱完成！": "All packed!",

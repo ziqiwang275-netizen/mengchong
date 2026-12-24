@@ -1,4 +1,5 @@
-import { AudioClip, AudioSource, Node, resources, sys } from 'cc';
+import { AudioClip, AudioSource, Node, sys } from 'cc';
+import { withBundle } from './ResourceLoader';
 import { SaveManager } from './SaveManager';
 import { ManorAudio } from './ManorAudio';
 import type { LevelMode, ManorZoneId } from './Types';
@@ -95,6 +96,7 @@ export class AudioManager {
     private waitingForGesture = false;
     private context = 0;
     private musicRequested = false;
+    private musicRetryIn = 0;
     private switching = false;
     private musicLevel = musicGain.bgm_cozy;
     private duck = 1;
@@ -161,21 +163,27 @@ export class AudioManager {
         } else if (mode === 'packing') {
             this.loadClip('sfx_pickup');
             this.loadClip('box_turn');
+        } else if (mode.startsWith('asmr_')) {
+            // Start the touch-sound package on entry without decoding its loops.
+            withBundle('audio/asmr_clear', () => {});
         }
     }
 
     // A preload and any number of taps share one request. Only the latest
     // pending cue on that layer can still be relevant when the file arrives.
-    private loadClip(name: string): void {
+    private loadClip(name: string, allowRetry = true): void {
         if (this._clips.has(name) || this.loading.has(name)) return;
         this.loading.add(name);
-        resources.load(`audio/${name}`, AudioClip, (err, clip) => {
+        const done = (err: Error | null, clip?: AudioClip) => {
             this.loading.delete(name);
             const voice = this.voices.get(layerOf(name));
             const cue = voice?.pending;
             if (voice && cue?.name === name) voice.pending = undefined;
             if (err || !clip) {
-                if (name === tracks.welcome && name === this._activeBgmName) this.setBgmTrack(this.roomTrack);
+                if (name !== this._activeBgmName) return;
+                if (name === tracks.welcome) this.setBgmTrack(this.roomTrack);
+                else if (allowRetry && !this.hidden && SaveManager.instance.data.bgmEnabled
+                    && !SaveManager.instance.data.asmrPureMode) this.musicRetryIn = 1.25;
                 return;
             }
             this._clips.set(name, clip);
@@ -184,6 +192,11 @@ export class AudioManager {
             } else if (voice && cue?.name === name) {
                 this.playCue(voice, cue, clip);
             }
+        };
+        const path = `audio/${name}`;
+        withBundle(path, bundle => {
+            if (!bundle) return done(new Error('Audio bundle unavailable'));
+            bundle.load(path, AudioClip, done);
         });
     }
 
@@ -201,6 +214,7 @@ export class AudioManager {
     }
 
     public refreshBgm(): void {
+        this.musicRetryIn = 0;
         const source = this._bgmSource;
         if (!source || this.hidden) return;
         this.switching = false;
@@ -243,7 +257,14 @@ export class AudioManager {
 
     public updateMix(dt: number): void {
         const source = this._bgmSource;
-        if (!source || this.hidden || !this.musicRequested || (this.waitingForGesture && !source.playing)) return;
+        if (!source || this.hidden) return;
+        // A failed subpackage may return after the first touch. Retry the active
+        // track once, even when no player has started. A new request supersedes it.
+        if (this.musicRetryIn > 0) {
+            this.musicRetryIn = Math.max(0, this.musicRetryIn - dt);
+            if (!this.musicRetryIn) this.loadClip(this._activeBgmName, false);
+        }
+        if (!this.musicRequested || (this.waitingForGesture && !source.playing)) return;
         const step = Math.min(dt, 0.08);
         const volume = source.volume;
         if (this.switching) {
