@@ -2,7 +2,7 @@
 
 用营业闯关赚取鱼干，给街角杂货铺添置家具，迎接猫咪，再逐步开放整座庄园。项目使用 **Cocos Creator 3.8.8**，工程版本 **v0.0.5**，以微信小游戏手机竖屏、单手触控为主要设计目标。
 
-**2026-12-24 交接。** 已完成逐关解锁、四大玩法操作优化、家具与猫咪避让、房间动效、音频混音和首页场景衔接。最新首页和听感待用户确认。7B 暂停，微信开发者工具和真机待验。换机先读[换机接续](PROJECT_HANDOFF.md#换机接续)和[公司电脑接续提示词](PROJECT_HANDOFF.md#公司电脑接续提示词)。
+**2026-12-24 交接** · 微信发包分支 `release/wechatgame`。7B 至 7D 已验收，当前继续 **7E 真机验收**。Android 已扫码连接过，出现下载失败后调试会话结束，原因待查。iOS 和低性能设备待测。暂不进入 7F。先读[最新进度](PROJECT_HANDOFF.md#接手时先看)、[换机接续](PROJECT_HANDOFF.md#换机接续)及[回家接续提示词](PROJECT_HANDOFF.md#回家接续提示词)。
 
 ## 杂货铺首页历史进度
 
@@ -26,11 +26,13 @@
 
 - 庄园共有 12 个区域、60 件家具、每件 3 款造型、20 只猫和 12 幕区域开业剧场。各房间可搭配墙纸与地板。
 - 60 个精选关卡包括 25 关货架分拣、10 关甜品出餐、12 关空间装箱和 13 关 ASMR 彩蛋。第 61 关起进入无限模式。
-- 经营系统包括繁华等级、离线收益、签到、每日挑战、任务、宝箱、星愿扭蛋、花圃和头饰。激励广告当前使用本地模拟。
+- 经营系统包括繁华等级、离线收益、签到、每日挑战、任务、宝箱、星愿扭蛋、花圃和头饰。支持中英文切换，激励广告入口已隐藏。
 
 ## 运行和检查
 
-换机推荐在仓库根目录运行 `node tools/resume_web.cjs`。需要 Creator 3.8.8、Node.js 18+ 和 Python 3。脚本在独立副本中重建 Web Mobile，通过检查后打印本地试玩地址。使用本次输出的端口，轻点开启声音，从房间招牌切换到烘焙坊查看新版首页。以下为分步运行方法。
+微信验收在仓库根目录运行 `node tools/build_wechat.cjs --devtools`，按[微信本机调试](PROJECT_HANDOFF.md#微信本机调试)准备隔离存档和本机资源服务。手机无法直接访问电脑的回环地址。
+
+Web 对照可在仓库根目录运行 `node tools/resume_web.cjs`。需要 Creator 3.8.8、Node.js 18+ 和 Python 3。脚本在独立副本中重建 Web Mobile，通过检查后打印本地试玩地址。使用本次输出的端口，访问 `/newgame` 单窗试玩，轻点开启声音。以下为分步运行方法。
 
 1. 用 Creator 打开 [CozyCatTidy](CozyCatTidy/)，等待资源导入，预览 [Main.scene](CozyCatTidy/assets/scenes/Main.scene)。
 2. 按[构建与回归](PROJECT_HANDOFF.md#构建与回归)重建 Web Mobile，在仓库根目录运行 `node tools/preview_ui.cjs`，打开[独立验收页](http://127.0.0.1:18664/)。验收脚本随 Git 同步，构建产物和本地存档需在新机器生成。
@@ -39,6 +41,7 @@
 ```powershell
 node tools/regression_economy.cjs
 node tools/regression_furniture_reload.cjs
+node tools/regression_language.cjs
 node tools/regression_m3.cjs
 node tools/regression_p0_batch1.cjs
 node tools/regression_p0_batch2.cjs
@@ -48,7 +51,7 @@ python tools/stress_test_v7.py
 
 ## 后续路线
 
-先复核新配乐与界面。7B 计划从当前源码构建微信小游戏并分析包体与资源加载，再用微信开发者工具和 iOS、Android 含低性能设备复核触控、音频、存档与性能。
+在 Android 和 iOS 上实测启动、分包加载、触控、音频、前后台恢复和流畅度，包含低性能设备。保留可复现记录。
 
 - [项目交接与后续路线](PROJECT_HANDOFF.md)收录代码索引、构建步骤、性能采样和待验清单。
 - [微信小游戏手机端适配规范](art-source/美术规范与替换顺序.md#微信小游戏手机端适配规范)列出安全区、触控与验收标准。
