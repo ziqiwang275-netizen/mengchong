@@ -1,5 +1,6 @@
 import { AudioClip, AudioSource, Node, sys } from 'cc';
 import { withBundle } from './ResourceLoader';
+import { bundleIndex } from './BundleIndex';
 import { SaveManager } from './SaveManager';
 import { ManorAudio } from './ManorAudio';
 import type { LevelMode, ManorZoneId } from './Types';
@@ -165,10 +166,23 @@ export class AudioManager {
         } else if (mode === 'packing') {
             this.loadClip('sfx_pickup');
             this.loadClip('box_turn');
-        } else if (mode.startsWith('asmr_')) {
-            // Start the touch-sound package on entry without decoding its loops.
+        }
+        // Warm short cues on scene entry. A cold remote fetch often outlasts
+        // the 180 ms cue deadline, so a late tap must never replay out of sync.
+        const group = mode === 'packing' ? 'boxSounds' : mode === 'order_rush' ? 'traySounds' : null;
+        if (group) {
+            for (const path of Object.keys(bundleIndex)) {
+                if (bundleIndex[path] === group) this.loadClip(path.slice('audio/'.length));
+            }
+        } else if (mode.startsWith('asmr_') && bundleIndex['audio/asmr_clear'] !== 'asmrSounds') {
             withBundle('audio/asmr_clear', () => {});
         }
+    }
+
+    public prepareTouchSounds(textures: string[], accents: string[]): void {
+        if (this.hidden || !SaveManager.instance.data.sfxEnabled || bundleIndex['audio/asmr_clear'] !== 'asmrSounds') return;
+        for (const texture of textures) this.loadClip('asmr_loop_' + texture);
+        for (const name of accents) this.loadClip('asmr_' + name);
     }
 
     // A preload and any number of taps share one request. Only the latest

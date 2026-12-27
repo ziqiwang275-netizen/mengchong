@@ -78,6 +78,7 @@ export class ManorAudio {
             this.elapsed = this.retryAt = this.accentIndex = 0;
             this.accentAt = 1.65;
         }
+        const before = this.elapsed;
         this.elapsed += dt;
         this.quiet = !zone || quiet || this.elapsed < 0.45;
         if (!this.quiet) this.catWait = Math.max(0, this.catWait - dt);
@@ -85,6 +86,10 @@ export class ManorAudio {
         // Fade through silence over one second. A fast pan can reverse the
         // fade, and a late load can only fill the currently requested bed.
         const room = zone && ROOMS[zone];
+        if (room && !pure && before < 0.25 && this.elapsed >= 0.25) {
+            this.clip(room[1], true);
+            this.clip(room[2], true);
+        }
         const target = room && !pure ? room[0] : '';
         if (pure && this.bed) this.silence();
         if (this.bed && this.bed !== target) {

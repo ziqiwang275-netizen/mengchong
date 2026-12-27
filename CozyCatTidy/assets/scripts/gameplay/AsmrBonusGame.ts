@@ -171,6 +171,11 @@ export class AsmrBonusGame {
         this.hudLayer = createUINode('HudLayer', this.root);
 
         this.setupToolsForMode();
+        const accents: Partial<Record<LevelDef['mode'], string[]>> = {
+            asmr_unbox: ['peel', 'knock', 'lock'], asmr_clean: ['clear'],
+            asmr_onsen: ['drop'], asmr_garden: ['bloom'], asmr_cake: ['berry', 'knot'],
+        };
+        AudioManager.instance.prepareTouchSounds(Object.values(STROKES[level.mode] ?? {}), accents[level.mode] ?? []);
         this.buildHUD();
         this.buildStageAndPuzzleTargets();
         this.selectTool(this.tools[0].id, false);

@@ -32,9 +32,11 @@ function size(dir) {
 }
 
 // First shop, the opening music and the first shelf are independently loadable.
-// Keep every audio master in the installable packages, including the ASMR loops.
-const local = new Set(['shopArt', 'shopMusic', 'firstShelf', 'playSounds', 'touchSounds',
-    'shopSounds', 'ambience', 'rushMusic', 'tidyMusic', 'napMusic', 'nightMusic', 'arrivalMusic']);
+const webBuild = process.argv.includes('--web');
+const local = new Set(['shopArt', 'shopMusic', 'firstShelf', 'playSounds', 'shopSounds', 'tidyMusic']);
+if (webBuild) {
+    for (const name of ['touchSounds','ambience','rushMusic','napMusic','nightMusic','arrivalMusic']) local.add(name);
+}
 function group(key) {
     if (key.startsWith('audio/')) {
         const clip = key.slice(6);
@@ -44,6 +46,11 @@ function group(key) {
         if (clip === 'sfx_btn') return 'resources';
         if (/^(cat_|amb_room$|room_bell$|sfx_(meow|purr|paper)$)/.test(clip)) return 'shopSounds';
         if (/^(room|amb)_/.test(clip)) return 'ambience';
+        if (!webBuild) {
+            if (clip.startsWith('box_')) return 'boxSounds';
+            if (clip.startsWith('tray_')) return 'traySounds';
+            if (clip.startsWith('asmr_') || /^sfx_(water|bubble|dryer|harvest|hammer|tape)$/.test(clip)) return 'asmrSounds';
+        }
         return clip.startsWith('asmr_') ? 'touchSounds' : 'playSounds';
     }
     if (!key.startsWith('textures/')) return 'resources';
@@ -244,4 +251,4 @@ function build(web) {
     verify(out,groups,!web);
     console.log('完成',out);
 }
-build(process.argv.includes('--web'));
+build(webBuild);
