@@ -2,7 +2,7 @@
 
 用营业闯关赚取鱼干，给街角杂货铺添置家具，迎接猫咪，再逐步开放整座庄园。项目使用 **Cocos Creator 3.8.8**，工程版本 **v0.0.5**，以微信小游戏手机竖屏、单手触控为主要设计目标。
 
-**2026-12-24 公司交接** · 微信发包分支 `release/wechatgame`，代码基线 `7d683b8`。新混音与四批手感优化已完成，继续 **7E 真机验收**。Android 下载失败原因待查，iOS 和低性能设备待测，暂不进入 7F。先读[本轮改动与复测](PROJECT_HANDOFF.md#本轮改动与复测)、[换机接续](PROJECT_HANDOFF.md#换机接续)、[公司 Mac 环境](PROJECT_HANDOFF.md#公司-mac-环境)及[公司接续提示词](PROJECT_HANDOFF.md#公司接续提示词)。
+**微信小游戏 v0.0.5** · 发包分支 `release/wechatgame`，游戏代码基线 `44c7e6d`。先看[换机接续](PROJECT_HANDOFF.md#换机接续)和[微信小游戏打包与上传](PROJECT_HANDOFF.md#微信小游戏打包与上传)。正式远程资源已部署，正式 AppID、后台配置和 7E 真机验收仍需核实。
 
 ## 杂货铺首页历史进度
 
@@ -30,7 +30,7 @@
 
 ## 运行和检查
 
-微信验收在仓库根目录运行 `node tools/build_wechat.cjs --devtools`，按[微信本机调试](PROJECT_HANDOFF.md#微信本机调试)准备隔离存档和本机资源服务。手机无法直接访问电脑的回环地址。
+仅微信本机模拟器调试时在仓库根目录运行 `node tools/build_wechat.cjs --devtools`，按[微信本机调试](PROJECT_HANDOFF.md#微信本机调试)准备隔离存档和本机资源服务。手机无法直接访问电脑的回环地址。 真机和微信上传包禁止使用该参数。
 
 Web 对照可在仓库根目录运行 `node tools/resume_web.cjs`。需要 Creator 3.8.8、Node.js 18+ 和 Python 3。脚本在独立副本中重建 Web Mobile，通过检查后打印本地试玩地址。使用本次输出的端口，访问 `/newgame` 单窗试玩，轻点开启声音。以下为分步运行方法。
 

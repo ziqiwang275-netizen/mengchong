@@ -1,10 +1,10 @@
 # 猫咪整理屋 · 项目交接
 
-更新于 2026-12-24。版本 **v0.0.5**，引擎 **Cocos Creator 3.8.8**，目标平台为微信小游戏手机竖屏。下文路径相对仓库根目录，工程入口为 [Main.scene](CozyCatTidy/assets/scenes/Main.scene)。
+更新于 2026-12-28。版本 **v0.0.5**，引擎 **Cocos Creator 3.8.8**，目标平台为微信小游戏手机竖屏。下文路径相对仓库根目录，工程入口为 [Main.scene](CozyCatTidy/assets/scenes/Main.scene)。
 
 ## 接手时先看
 
-**继续 7E 微信真机验收，暂不进入 7F。** 只在 `release/wechatgame` 开发。最新游戏代码为 [7d683b8](https://github.com/ziqiwang275-netizen/mengchong/commit/7d683b89fde54618e5a90b4c8d89ed47e2a56252)，包含早期代码 `2d4aeb7` 和上次交接 `6ea28b4`。拉取分支最新提交，保留随后的文档更新。公司电脑先看[换机接续](#换机接续)与[公司接续提示词](#公司接续提示词)。
+**当前任务为微信小游戏打包、上传开发版本及 7E 真机验收。** 使用 `release/wechatgame`，游戏代码基线 [44c7e6d](https://github.com/ziqiwang275-netizen/mengchong/commit/44c7e6dfaab8b923a7ff6fe24a8749e7654bcc8d)。先按[换机接续](#换机接续)同步，再按[微信小游戏打包与上传](#微信小游戏打包与上传)操作。未提审、未发布。
 
 | 阶段 | 已确认的结果 |
 |---|---|
@@ -13,9 +13,9 @@
 | 7D | 已验收。模拟器验证首次播放、独立开关、纯 ASMR、前后台和四大玩法音效。配乐加载失败后，当前曲目延迟 1.25 秒重试一次。115 个音频文件与源件一致。 |
 | 7E | **未通过完整验收。** Android 曾通过 Wi-Fi 扫码连接，微信 8.0.81，基础库 3.18.3。工具记录了分包成功事件，也出现多次文件下载失败。17:56:31 调试会话结束。没有足够证据判断结束原因或失败文件，尚未确认发生闪退。iOS 与低性能设备待测。 |
 
-**Windows 本轮构建**。Web 分包版与微信本机调试包均通过 TypeScript 检查和 846 个原文件校验。微信主包 3.171 MiB，12 个分包 15.735 MiB，本地合计 18.906 MiB，14 组远程资源 59.874 MiB。以上为磁盘统计，真机启动、下载、帧率和内存仍待测。
+**v0.0.5 正式地址构建记录**。Mac 通过 7 组 Node 回归、Python v7 压测、TypeScript 和 846 个原文件校验。微信主包 3.176 MiB，6 个分包 6.848 MiB，本地合计 10.023 MiB，微信实际包体以开发者工具检测为准。部分音乐、装箱、出餐、ASMR 和庄园环境音已改为远程加载并预加载。
 
-**首要排查资源可达性。** 上次 14 组清单在 Mac 回环地址均可读，手机扫码期间本机资源服务没有收到对应请求。手机上的 `127.0.0.1` 指向手机本身。先核对失败 URL（去除凭据和查询参数）、错误码、操作入口和服务器请求时间，分别记录主包、本地分包、远程组。当前仅能确认存在可达性风险，尚未确认具体失败原因。家中局域网 Web 预览与微信真机调试分开。公司机默认只监听本机，未经确认不开局域网服务、不转发端口、不上传资源、不部署。
+**远程资源**。正式桶 `cozy-cat-tidy-prod` 的 `v0.0.5-xjk3sq/remote/` 已部署 22 组、803 个文件，共 68.754 MiB。旧测试桶已删除，删除后通过正式 HTTPS 地址逐文件复核，803 个文件均与 Mac 构建一致。手机端仍需实测，下载失败时记录脱敏路径、错误码、时间和触发步骤，区分主包、本地分包和远程组。
 
 ### 本轮改动与复测
 
@@ -34,10 +34,36 @@
 
 1. 核对 [仓库](https://github.com/ziqiwang275-netizen/mengchong) 与当前路径。可能存在外层旧工程和内层 `cat`。在实际 Git 根目录运行 `git rev-parse --show-toplevel`、`git remote -v`、`git status -sb`、`git branch -vv`。保护已有修改和本地提交，遇分叉或不确定的工作区先停下核对，不覆盖、不重置、不强推。
 2. 没有仓库时克隆到空闲目录，执行 `git clone --branch release/wechatgame https://github.com/ziqiwang275-netizen/mengchong.git cat`。已有仓库执行 `git fetch origin`。确认安全后，有本地分支用 `git switch release/wechatgame`，只有远端分支用 `git switch --track origin/release/wechatgame`。在目标分支执行 `git pull --ff-only origin release/wechatgame`。不要把发包分支拉入 `mengchong`。
-3. `git merge-base --is-ancestor 7d683b8 HEAD` 应返回 0。用 `git log -4 --oneline` 和 `git rev-list --left-right --count HEAD...origin/release/wechatgame` 核对，完全一致时为 `0 0`。旧的 `mengchong` 分支不要用来继续开发。
+3. `git merge-base --is-ancestor 44c7e6d HEAD` 应返回 0。用 `git log -4 --oneline` 和 `git rev-list --left-right --count HEAD...origin/release/wechatgame` 核对，完全一致时为 `0 0`。旧的 `mengchong` 分支不要用来继续开发。
 4. 核对 Cocos Creator 3.8.8、Node.js 18+、Python 3 和微信开发者工具。以实际安装路径为准。在新机器重建，不复制构建、缓存、账号、AppID、二维码、存档、局域网地址或临时诊断脚本。
 
+### 微信小游戏打包与上传
+
+在仓库根目录执行。先确认微信开发者工具已登录正确的小游戏账号，有上传权限，后台 `downloadFile` 合法域名包含 `https://cat-assets.buzzogame.com`。缺少权限时可先完成本地构建，上传前必须核实账号。Creator 路径不同可设置 `COCOS_CREATOR`，使用其内置 TypeScript。
+
+macOS 终端
+
+```bash
+export WECHAT_ASSET_SERVER='https://cat-assets.buzzogame.com/v0.0.5-xjk3sq/'
+node tools/build_wechat.cjs
+```
+
+Windows PowerShell
+
+```powershell
+$env:WECHAT_ASSET_SERVER = 'https://cat-assets.buzzogame.com/v0.0.5-xjk3sq/'
+node tools/build_wechat.cjs
+```
+
+1. 不加 `--devtools` 或 `--web`。以本次日志“完成”后的 `CozyCatTidy/build/split-wx-*/CozyCatTidy/build/wechatgame` 为导入目录。不要导入源码、历史试玩副本或“资源目录”。
+2. 核对 `src/settings.json` 的 `assets.server` 与上面的地址完全一致，末尾保留斜杠，不追加 `remote/`。检查 6 个分包和 22 组远程配置。按“资源目录”下的相对路径，将本次 803 个文件与正式地址下的 `remote/` 逐个比对。遇到差异先停下核查，不覆盖 R2。
+3. 构建脚本默认写入 `touristappid`。只在本次生成的 `project.config.json` 中将 `appid` 换成已核实的小游戏正式 AppID，保留 `setting.urlCheck: true`。按小游戏导入，确认开发者工具没有跳过域名校验。不要提交账号信息、构建产物或密钥。
+4. 编译、预览并核对实际包体，检查启动、首页、首关及远程资源加载。遇到阻塞先报告。获授权后上传微信开发版本，版本号 `0.0.5`，在后台版本管理读回版本号、描述和上传时间。已有同一构建时先核实，避免重复上传。上传开发版本不包含提交审核或发布。
+5. 按下文“7E 复测顺序”记录真机结果。后台资质、备案、隐私配置及审核材料待负责人核实。
+
 ### 公司 Mac 环境
+
+以下回环地址和 `--devtools` 仅用于本机模拟器。打包上传跳过本节及“微信本机调试”。
 
 在仓库根目录执行，变量仅对当前终端生效。若 Creator 位于其他目录，先按实际路径调整首行。先用 `lsof -nP -iTCP:18672 -sTCP:LISTEN` 核对端口，已占用时改用其他空闲端口并修改下方回环地址。下列命令在隔离副本中构建，保留原工程和历史调试目录。
 
@@ -75,8 +101,8 @@ if (cfg["server"].rstrip("/") != os.environ["WECHAT_ASSET_SERVER"].rstrip("/")
 if play.exists() or site.exists():
     raise SystemExit("保留已有副本，请使用新构建目录")
 groups = cfg["remoteBundles"]
-if len(groups) != 14 or not all((work / "remote" / g / "config.json").is_file() for g in groups):
-    raise SystemExit("请检查 14 组资源清单")
+if len(groups) != 22 or not all((work / "remote" / g / "config.json").is_file() for g in groups):
+    raise SystemExit("请检查 22 组资源清单")
 entry = pathlib.Path("assets/main/index.js")
 code = (game / entry).read_text(encoding="utf-8")
 for old, new in [("cozy_cat_tidy_save_v3", "cozy_cat_tidy_7e_review_v3"),
@@ -93,7 +119,7 @@ os.execl(sys.executable, sys.executable, "-m", "http.server", str(url.port), "--
 PY
 ```
 
-在微信开发者工具中选择小游戏，导入打印的副本路径并选测试号。用本次端口检查 14 组清单可读，先在模拟器复验改动，再准备真机调试。仅本机试玩副本关闭域名校验。以下 Windows 步骤可跳过。
+在微信开发者工具中选择小游戏，导入打印的副本路径并选测试号。用本次端口检查 22 组清单可读，先在模拟器复验改动，再准备真机调试。仅本机试玩副本关闭域名校验。以下 Windows 步骤可跳过。
 
 ### 微信本机调试
 
@@ -122,7 +148,7 @@ Write-Host $play
 python -m http.server $port --bind 127.0.0.1 --directory $site
 ```
 
-保持服务运行，核对 `/remote/games/config.json` 等 14 组清单。在微信开发者工具中以小游戏导入 `$play`，选择适用的测试身份。确认没有导入上次目录。仅本机调试副本关闭域名校验。二维码和连接都需重新建立。首次安装与旧档复测分开，保留既有存档。真机调试和预览包只用于本轮验收，不上传发行版、不提交审核。
+保持服务运行，核对 `/remote/games/config.json` 等 22 组清单。在微信开发者工具中以小游戏导入 `$play`，选择适用的测试身份。确认没有导入上次目录。仅本机调试副本关闭域名校验。二维码和连接都需重新建立。首次安装与旧档复测分开，保留既有存档。真机调试和预览包只用于本轮验收，不上传发行版、不提交审核。
 
 **7E 复测顺序**
 
@@ -143,15 +169,6 @@ python -m http.server $port --bind 127.0.0.1 --directory $site
 - [A8 原画](art-source/A8/)包含扭蛋花园和里程碑宝箱两张图集。运行时使用 `textures/garden/wish_*` 和 `textures/milestones/` 各 12 张 PNG 及其 .meta。保留原有音频、字体和共享图标。
 - 庄园任务按累计进度一次领取。12 档宝箱按实际家具件数开放，依次为 4、9、14、19、23、28、31、34、37、41、45、60。旧存档 ID 中的数字不等于门槛。任务和宝箱共用限时到账反馈，切页或连续领取时检查数量、红点、奖励防重和最后一档长文案。
 - 公司 Mac 已完成两种竖屏 Web 抽测，覆盖连续开箱、最后一档、翻页、重复点击、任务、花园和扭蛋。自动回归与本机预览不代表用户已验收。Creator 日志有时记录打包子进程 SIGTERM，需同时核对构建结束标记、实际产物和浏览器运行情况。下一步先复核最新版 UI 和听感，按用户反馈继续迭代。
-
-### 公司接续提示词
-
-```text
-在公司电脑继续《猫咪整理屋 Cozy Cat Tidy》v0.0.5，全程中文。只用 release/wechatgame，继续 7E，暂不进入 7F。
-仓库 https://github.com/ziqiwang275-netizen/mengchong.git。先核对外层旧工程与内层 cat、根目录、远端、分支、提交和工作区。保护本地修改。已有仓库先 git fetch origin，安全切换或建立跟踪分支，再 git pull --ff-only origin release/wechatgame。无仓库则克隆指定分支。确认包含 7d683b8 及后续交接文档。不要重置、强制覆盖或强推。
-按最新版 PROJECT_HANDOFF.md 的「公司 Mac 环境」和「微信本机调试」接续，结合 README、策划案、美术规范和构建脚本核对实际环境与资源。运行全部回归、v7 压测，重建微信本机调试包并通过类型与资源检查。用独立临时档、单窗有声，在微信模拟器复听新混音，复验装箱、货架、传送带和六类 ASMR。保护中英文、无广告、存档、难度、奖励和既有美术。
-记录 Android 下载失败的脱敏路径、错误码和时序，区分分包和远程组。127.0.0.1 只供本机，未经确认不开放局域网、不转发、不上传资源、不部署。真机调试二维码准备好后提示我扫码，明确仍受阻的资源。区分自动化、Web、微信模拟器、Android 和 iOS 真机结果。不要自行提交、推送或发布。
-```
 
 ### 新配乐与拟音
 
