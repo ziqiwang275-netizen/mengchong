@@ -1457,6 +1457,47 @@ console.log('PASS panorama: twelve rooms, five portrait sizes, simulated capsule
     console.log('PASS stage 11: lazy rush music, no duplicate loads, late completion, track switch and pure ASMR');
 }
 
+// A browser may display the home page for a long time before the first gesture.
+{
+    const previous = SaveManager.instance.data;
+    const resources = modules.cc.resources;
+    try {
+        SaveManager.instance.data = { ...previous, bgmEnabled:true, asmrPureMode:false, sfxEnabled:true };
+        const requested = [];
+        modules.cc.resources = { load(path, type, done) { requested.push(path); } };
+        const music = new modules.AudioManager.AudioManager();
+        const unlocks = [];
+        music._bgmSource = { playOneShot(clip, gain) { unlocks.push([clip, gain]); } };
+        music.waitingForGesture = true;
+        music.preloadHomeAudio();
+        music.setBgmTrack('cozy');
+        music.setHidden(true);
+        music.setHidden(false);
+        music._clips.set('sfx_btn', 'button');
+        music.unlockWebAudio();
+        music.onFirstTouch();
+        assert.deepEqual(unlocks, [['button', 0]]);
+        music.updateMix(0.1);
+        assert.deepEqual(requested, ['audio/sfx_btn']);
+        music.setBgmTrack('rush');
+        music.updateMix(0.5);
+        music.refreshBgm();
+        assert.deepEqual(requested, ['audio/sfx_btn', 'audio/bgm_rush']);
+        music.dispose();
+        const stay = new modules.AudioManager.AudioManager();
+        stay._bgmSource = {};
+        stay.waitingForGesture = true;
+        stay.onFirstTouch();
+        stay.updateMix(0.3);
+        assert.deepEqual(requested, ['audio/sfx_btn', 'audio/bgm_rush', 'audio/bgm_cozy']);
+        stay.dispose();
+    } finally {
+        modules.cc.resources = resources;
+        SaveManager.instance.data = previous;
+    }
+    console.log('PASS browser startup: defer music until interaction and load only the current track');
+}
+
 // The first touch can precede a failed music download. No second tap is guaranteed.
 {
     const previous = SaveManager.instance.data;

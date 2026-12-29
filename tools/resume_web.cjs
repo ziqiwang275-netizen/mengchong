@@ -1,9 +1,11 @@
-// Cross-machine Web Mobile check. Only the ignored build directory is written.
+// Cross-machine Web Mobile check. --buzzogame exports a standalone package
+// instead of running the QA server. Only the ignored build directory is written.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
+const buzzogame = process.argv.includes('--buzzogame') ? require('./buzzogame.cjs') : null;
 const project = path.join(root, 'CozyCatTidy');
 const mac = process.platform === 'darwin';
 const creator = process.env.COCOS_CREATOR || (mac
@@ -36,7 +38,7 @@ check(python, path.join(__dirname, 'stress_test_v7.py'));
 // A fresh import catches missing metadata and cannot accidentally serve an old build.
 const builds = path.join(project, 'build');
 fs.mkdirSync(builds, { recursive: true });
-const work = fs.mkdtempSync(path.join(builds, 'resume-'));
+const work = fs.mkdtempSync(path.join(builds, buzzogame ? 'buzzogame-' : 'resume-'));
 const copy = path.join(work, 'CozyCatTidy');
 fs.mkdirSync(copy);
 for (const entry of ['assets', 'settings', 'package.json', 'tsconfig.json', 'build-config-web.json']) {
@@ -54,6 +56,8 @@ if (mac && require(path.join(copy, 'package.json')).creator?.version === '3.8.8'
 }
 const log = path.join(work, 'creator.log');
 const output = path.join(copy, 'build/web-mobile');
+if (buzzogame) console.log('BuzzoGame 隔离构建', work);
+const packages = buzzogame?.prepare(copy, creator);
 console.log('正在构建 Web Mobile，日志位于', log);
 const fd = fs.openSync(log, 'w');
 const build = spawnSync(creator, ['--project', copy, '--build', 'configPath=' + path.join(copy, 'build-config-web.json')],
@@ -70,4 +74,5 @@ require('./check_built_save.cjs')(output);
 if (mac && /:ERROR:(mach_port_rendezvous|shared_memory_switch)\.cc\(/.test(fs.readFileSync(log, 'utf8'))) {
     throw Error(`Creator 退出时仍有进程通信错误，请检查 ${log}`);
 }
-check(process.execPath, path.join(__dirname, 'preview_ui.cjs'), output);
+if (buzzogame) buzzogame.exportPackage(output, work, packages);
+else check(process.execPath, path.join(__dirname, 'preview_ui.cjs'), output);

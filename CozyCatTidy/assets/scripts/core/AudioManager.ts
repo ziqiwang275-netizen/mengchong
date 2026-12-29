@@ -98,6 +98,7 @@ export class AudioManager {
     public manor: ManorAudio;
     private hidden = false;
     private waitingForGesture = false;
+    private homeMusicDelay = 0;
     private context = 0;
     private musicRequested = false;
     private musicRetryIn = 0;
@@ -159,7 +160,9 @@ export class AudioManager {
 
     private preloadHomeAudio(): void {
         this.refreshBgm();
-        if (SaveManager.instance.data.sfxEnabled) this.loadClip('sfx_btn');
+        const save = SaveManager.instance.data;
+        if (save.sfxEnabled || (this.waitingForGesture && save.bgmEnabled && !save.asmrPureMode))
+            this.loadClip('sfx_btn');
     }
 
     public prepareLevel(mode: LevelMode): void {
@@ -246,6 +249,7 @@ export class AudioManager {
     }
 
     public refreshBgm(): void {
+        this.homeMusicDelay = 0;
         this.musicRetryIn = 0;
         const source = this._bgmSource;
         if (!source || this.hidden) return;
@@ -262,6 +266,9 @@ export class AudioManager {
             this.musicRequested = false;
             return;
         }
+        // Web audio starts on the first gesture. Keep the opening track off
+        // the critical path and choose the current track when input arrives.
+        if (this.waitingForGesture) return;
         this.loadClip(this._activeBgmName);
         // Keep the current music while the next scene loads, without a detour via the shop.
         const clip = this._clips.get(this._activeBgmName) || (this.musicRequested && source.playing ? source.clip : this._clips.get(tracks.cozy));
@@ -290,6 +297,10 @@ export class AudioManager {
     public updateMix(dt: number): void {
         const source = this._bgmSource;
         if (!source || this.hidden) return;
+        if (this.homeMusicDelay > 0) {
+            this.homeMusicDelay = Math.max(0, this.homeMusicDelay - dt);
+            if (!this.homeMusicDelay) this.refreshBgm();
+        }
         // A failed subpackage may return after the first touch. Retry the active
         // track once, even when no player has started. A new request supersedes it.
         if (this.musicRetryIn > 0) {
@@ -340,9 +351,20 @@ export class AudioManager {
         }
     }
 
+    // The native pointerdown precedes touchend even when Creator dispatches
+    // its own touch events together next frame. Prime WebKit at zero volume.
+    public unlockWebAudio(): void {
+        const button = this._clips.get('sfx_btn');
+        if (this.waitingForGesture && button) this._bgmSource?.playOneShot(button, 0);
+    }
+
     public onFirstTouch(): void {
+        // StartShop selects its track on touch end. Give a normal tap time
+        // to do that before fetching the home track on touch start.
+        const deferHome = this.waitingForGesture && this._activeBgmName === tracks.cozy;
         this.waitingForGesture = false;
-        this.refreshBgm();
+        if (deferHome) this.homeMusicDelay = 0.25;
+        else this.refreshBgm();
     }
 
     public updateManor(dt: number, zone: ManorZoneId | null, quiet: boolean): void {

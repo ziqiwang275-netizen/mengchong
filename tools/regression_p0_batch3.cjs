@@ -394,6 +394,115 @@ modules.UIHelper.createUINode = (name, parent) => ({
 });
 modules.ShopHomeView = {};
 const { GameApp } = load('GameApp');
+// Run the same protocol as the embedded player without opening a site or touching a save.
+{
+    const origin = 'https://preview.buzzogame.com';
+    const session = '00000000-0000-4000-8000-000000000001';
+    const location = new URL('https://preview-cozy-cat.buzzogame.com/cozy-cat/test/index.html?delivery=' + session);
+    const messages = [], listeners = new Map(), canvas = {focus: noop};
+    const parent = { postMessage(data, target) { assert.equal(target, origin); messages.push(data); } };
+    const window = { parent, addEventListener: (key,fn) => listeners.set(key,fn),
+        removeEventListener: key => listeners.delete(key), dispatchEvent: noop };
+    const context = { exports:{}, window, location, URL, navigator:{},
+        document:{ documentElement:{}, getElementById: () => canvas }, innerWidth:393, innerHeight:852, Event };
+    const source = fs.readFileSync(path.join(__dirname, '../CozyCatTidy/assets/scripts/core/BuzzoGame.ts'), 'utf8');
+    require('node:vm').runInNewContext(ts.transpileModule(source, { compilerOptions: {
+        target:ts.ScriptTarget.ES2020, module:ts.ModuleKind.CommonJS,
+    }}).outputText, context);
+    const { BuzzoGame } = context.exports;
+    let starts = 0, stops = 0, unlocks = 0, seq = 0, frozen = false;
+    const game = new GameApp();
+    const oldDirector = modules.cc.director, audio = modules.AudioManager.AudioManager.instance;
+    const oldHidden = audio.setHidden;
+    modules.cc.director = { pause: () => { frozen = true; }, resume: () => { frozen = false; } };
+    audio.setHidden = noop;
+    const hooks = { start(lang) { assert.equal(lang,'en'); starts++; game.createPage(); },
+        sync: () => game.syncSite(), unlockAudio: () => unlocks++, destroy: () => stops++ };
+    for (const url of ['https://unpaired.invalid/', 'http://cozy-cat.buzzogame.com/', 'http://cozy-cat.localhost/']) {
+        context.location = new URL(url);
+        assert.equal(BuzzoGame.connect(hooks), undefined);
+    }
+    const init = {language:'en', width:393, height:852, blocked:true, muted:true};
+    for (const [frame, host, other] of [
+        ['http://cozy-cat.localhost:3196', 'http://localhost:3196', 'http://localhost:3186'],
+        ['https://cozy-cat.buzzogame.com', 'https://buzzogame.com', origin],
+    ]) {
+        context.location = new URL(location.pathname + location.search, frame);
+        window.parent = { postMessage(data, target) { assert.equal(target, host); messages.push(data); } };
+        const probe = BuzzoGame.connect(hooks);
+        assert.equal(messages.shift().type, 'BRIDGE_READY');
+        listeners.get('message')({origin:other, source:window.parent,
+            data:{version:1,session,seq:1,type:'INIT',...init}});
+        assert.equal(starts,0);
+        assert.equal(messages.length,0);
+        probe.dispose(false);
+        assert.equal(listeners.size,0);
+    }
+    window.parent = parent;
+    context.location = location;
+    const bridge = game.site = BuzzoGame.connect(hooks);
+    assert.equal(messages.shift().type, 'BRIDGE_READY');
+    const receive = listeners.get('message');
+    const send = (data, extra={}) => receive({origin, source:parent,
+        data:{version:1,session,seq:seq+1,...data}, ...extra});
+    const command = (type, fields={}) => {
+        send({type,...fields});
+        const ack = messages.at(-1);
+        assert.equal(ack.type, 'ACK');
+        assert.equal(ack.replyTo, ++seq);
+        return ack.state;
+    };
+    send({type:'INIT',...init}, {source:{}});
+    send({type:'INIT',...init}, {origin:'https://buzzogame.com'});
+    assert.equal(starts,0);
+    command('INIT',init);
+    bridge.loaded(false);
+    assert(frozen && bridge.silent);
+    send({type:'RESUME', seq:1});
+    send({type:'RESUME', session:session.replace(/1$/, '2')});
+    assert(bridge.held);
+    command('RESUME');
+    command('SET_MUTED',{muted:false});
+    assert(!bridge.silent && !frozen);
+    const tap = () => listeners.get('pointerdown')({type:'pointerdown',isTrusted:true,isPrimary:true,target:canvas,button:0});
+    tap();
+    game.activeGame = {};
+    bridge.begin();
+    tap();
+    assert(!messages.some(m=>m.type==='PLAY_ACTIVITY'));
+    command('SET_ACTIVITY',{enabled:true});
+    tap();
+    command('SET_ACTIVITY',{enabled:false});
+    tap();
+    game.exitPrompt = {};
+    game.syncPause();
+    command('PAUSE',{reason:'menu'});
+    command('PAUSE',{reason:'background'});
+    assert.equal(command('RESUME').running,false);
+    assert(game.pausedAt !== null && bridge.silent);
+    game.exitPrompt = null;
+    game.syncPause();
+    assert.equal(game.pausedAt,null);
+    bridge.end('lose');
+    bridge.begin();
+    bridge.end('win');
+    bridge.begin();
+    bridge.end('abandoned');
+    bridge.begin();
+    assert(command('DESTROY').destroyed);
+    assert.equal(listeners.size,0);
+    assert.equal(stops,1);
+    assert.equal(starts,1);
+    assert.equal(unlocks,1);
+    assert(messages.every((m,i)=>m.seq===i+1 && m.session===session));
+    assert.deepEqual(messages.filter(m=>m.type!=='ACK').map(m=>m.result||m.type),[
+        'GAME_READY','FIRST_INTERACTION','GAME_START','PLAY_ACTIVITY','GAME_PAUSED','GAME_RESUMED',
+        'lose','GAME_START','win','GAME_START','abandoned','GAME_START',
+    ]);
+    audio.setHidden = oldHidden;
+    modules.cc.director = oldDirector;
+    console.log('PASS BuzzoGame: origin, window, session, replay, consent, pause overlap, rounds and exit');
+}
 const app = new GameApp();
 app.createPage();
 app.ensureAllLayers = noop;

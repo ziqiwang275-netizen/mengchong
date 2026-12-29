@@ -3,6 +3,7 @@ import { sys, Label, _decorator, BlockInputEvents, Camera, director, Game, game,
 import { readLayout } from './ui/MobileLayout';
 import { ActionGuide, guideAction } from './ui/ActionGuide';
 import { AssetManager } from './core/AssetManager';
+import { BuzzoGame } from './core/BuzzoGame';
 import { discardBundleLoads, LEVEL_LOAD_SECONDS, updateBundleLoads } from './core/ResourceLoader';
 import { AudioManager } from './core/AudioManager';
 import { REWARDED_ADS_ENABLED, CATS, DAILY_CHALLENGE_REWARDS, FURNITURE_LIST, getDailyChallengeLevel, getLevelConfig, getSpaCat, LEVELS, MODE_LABELS, openingBackdrop, stageArt, PARTY_CAT_ID, PARTY_LEVEL } from './core/GameConfig';
@@ -70,9 +71,26 @@ export class GameApp extends Component {
     private exitPrompt: Node | null = null;
     private activeGame: ActiveGameInstance | null = null;
     private session: GameplayCallbacks | null = null;
+    private site?: BuzzoGame;
+    private sitePaused = false;
 
     protected start(): void {
-        loadLanguage(sys.localStorage);
+        if (sys.isBrowser) {
+            this.site = BuzzoGame.connect({
+                start: language => this.startGame(language),
+                unlockAudio: () => AudioManager.instance.unlockWebAudio(),
+                sync: () => this.syncSite(),
+                destroy: () => {
+                    if (this.page) this.onHide();
+                },
+            });
+        }
+        if (!this.site) this.startGame();
+    }
+
+    private startGame(language?: 'en' | 'zh'): void {
+        // The host's initial locale is session-only, separate from device preferences.
+        loadLanguage(sys.localStorage, language);
         this.node.on(Node.EventType.TOUCH_START, this.guide.hold, this.guide, true);
         this.node.on(Node.EventType.TOUCH_END, this.guide.release, this.guide, true);
         this.node.on(Node.EventType.TOUCH_CANCEL, this.guide.release, this.guide, true);
@@ -96,6 +114,7 @@ export class GameApp extends Component {
         this.createPage();
         this.refreshLayout();
         AudioManager.instance.init(this.node);
+        if (this.site) this.syncSite();
 
         // Unlock web audio on first pointer interaction
         this.node.once(Node.EventType.TOUCH_START, () => {
@@ -108,6 +127,7 @@ export class GameApp extends Component {
     }
 
     protected onDestroy(): void {
+        this.site?.dispose();
         this.session = null;
         this.homeView = null;
         this.activeGame = null;
@@ -129,6 +149,7 @@ export class GameApp extends Component {
     private onHide(): void {
         if (this.hidden) return;
         this.hidden = true;
+        this.site?.background();
         if (this.activeGame && this.pausedAt === null) this.syncPause();
         else this.cancelGesture();
         // Stamp departure even after a long idle period with no purchases or moves.
@@ -145,13 +166,33 @@ export class GameApp extends Component {
         this.skipHiddenDelta = true;
         this.popupRoot?.walk(node => Tween.resumeAllByTarget(node));
         this.syncPause();
-        AudioManager.instance.setHidden(false);
+        AudioManager.instance.setHidden(!!this.site?.silent);
+    }
+
+    private syncSite(): void {
+        if (!this.site || !this.page) return;
+        AudioManager.instance.setHidden(this.hidden || this.site.silent);
+        // Let the first scene finish loading under a menu. Freeze animations
+        // and wall clocks together once the host has a frame to display.
+        const pause = this.site.ready && this.site.held;
+        if (pause === this.sitePaused) return;
+        this.sitePaused = pause;
+        if (pause) {
+            if (!this.activeGame || this.pausedAt !== null) this.cancelGesture();
+            this.syncPause();
+            director.pause();
+        } else {
+            this.skipHiddenDelta = true;
+            this.syncPause();
+            director.resume();
+        }
     }
 
     // A background interval can overlap an ad or exit prompt. Offset wall clocks only once.
     private syncPause(): void {
         if (!this.activeGame) return;
-        if (this.hidden || this.awaitingAd || this.exitPrompt) {
+        this.site?.pauseDialog(!!this.exitPrompt);
+        if (this.hidden || this.sitePaused || this.awaitingAd || this.exitPrompt) {
             if (this.pausedAt !== null) return;
             this.pausedAt = Date.now();
             this.cancelGesture();
@@ -194,7 +235,11 @@ export class GameApp extends Component {
     }
 
     protected update(dt: number): void {
-        if (this.hidden) return;
+        if (this.hidden || this.sitePaused || (this.site && !this.page)) return;
+        if (this.site && !this.site.ready && AssetManager.viewReady) {
+            this.site.loaded(AssetManager.viewFailed);
+            if (this.hidden || this.sitePaused) return;
+        }
         if (this.skipHiddenDelta) {
             this.skipHiddenDelta = false;
             dt = 0;
@@ -252,6 +297,7 @@ export class GameApp extends Component {
     }
 
     private beginView(): void {
+        this.site?.end('abandoned');
         this.exitPrompt = null;
         this.pausedAt = null;
         this.awaitingAd = false;
@@ -327,6 +373,7 @@ export class GameApp extends Component {
         t.previous.destroy();
         t.shield.destroy();
         this.transition = null;
+        if (this.activeGame) this.site?.begin();
     }
 
     public showHome(welcomeCatId?: string): void {
@@ -376,11 +423,16 @@ export class GameApp extends Component {
                 if (won || lost || this.session !== cbs) return;
                 won = true;
                 this.showWinPopup(level, bonusFish, adoptedCatId, delay);
+                this.site?.end('win');
             },
             onLose: (reason: string) => {
                 if (won || lost || this.session !== cbs) return;
                 lost = true;
-                this.showLosePopup(level, reason, () => { lost = false; });
+                this.site?.end('lose');
+                this.showLosePopup(level, reason, () => {
+                    lost = false;
+                    this.site?.begin();
+                });
                 this.ensureAllLayers();
             },
             onBackHome: () => {
@@ -424,6 +476,7 @@ export class GameApp extends Component {
             AudioManager.instance.setBgmTrack('nap');
             this.activeGame = new AsmrBonusGame(this.contentRoot!, level, cbs);
         }
+        if (!this.transition) this.site?.begin();
         this.ensureAllLayers();
     }
 

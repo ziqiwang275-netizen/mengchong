@@ -1542,7 +1542,11 @@ interface Preferences {
 }
 
 // Language belongs to the device, never to a progression save.
-export function loadLanguage(store: Preferences): void {
+export function loadLanguage(store: Preferences, initial?: Language): void {
+    if (initial) {
+        language = initial;
+        return;
+    }
     try { language = store.getItem(preferenceKey) === 'en' ? 'en' : 'zh'; }
     catch { language = 'zh'; }
 }
