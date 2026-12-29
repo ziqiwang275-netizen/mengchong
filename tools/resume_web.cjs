@@ -65,6 +65,7 @@ if (![0, 36].includes(build.status) || !/build Task \(web-mobile\) Finished/i.te
     throw Error(`Web Mobile 构建未确认完成，退出码 ${build.status}，请检查 ${log}`);
 }
 check(process.execPath, tsc, '-p', copy, '--noEmit', '--skipLibCheck', '--lib', 'es2020,dom');
+require('./check_built_save.cjs')(output);
 // A late helper can still write to the inherited descriptor after the CLI returns.
 if (mac && /:ERROR:(mach_port_rendezvous|shared_memory_switch)\.cc\(/.test(fs.readFileSync(log, 'utf8'))) {
     throw Error(`Creator 退出时仍有进程通信错误，请检查 ${log}`);

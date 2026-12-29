@@ -121,7 +121,7 @@ for (const archFirst of [false, true]) {
         assert.equal(save.data.fish, balance);
         assert.equal(save.data.unlockedCats.filter(id => id === 'cat_rose').length, 1);
     }
-    assert.deepEqual(calls, [[12, archFirst ? undefined : 'cat_rose'], [12, undefined]]);
+    assert.deepEqual(calls, [[12, archFirst ? undefined : 'cat_rose', 0.95], [12, undefined, 0.95]]);
 }
 console.log('PASS rose cat: first bloom, existing arch, replay, reload, no duplicate adoption');
 
@@ -156,7 +156,7 @@ for (const fireplaceFirst of [false, true]) {
         assert.equal(save.data.unlockedCats.filter(id => id === 'cat_owl').length, 1);
         if (!fireplaceFirst && pass === 0) build();
     }
-    assert.deepEqual(calls, [[12, fireplaceFirst ? undefined : 'cat_owl'], [12, undefined]]);
+    assert.deepEqual(calls, [[12, fireplaceFirst ? undefined : 'cat_owl', 0.95], [12, undefined, 0.95]]);
     assert.equal(save.data.fish, 830);
     assert.equal(save.data.furnitureStyleIndex.furn_fireplace, 2);
     assert.deepEqual(save.data.furniturePos.furn_fireplace, { x: 1210, y: -145 });
@@ -184,7 +184,7 @@ function cleanOrSpa(level, expectedId, newCat) {
     game.finishLevel(); // duplicate completion
     assert.deepEqual(counts, [3, 7, 7, 7]);
     assert.equal(game.completedWorkUnits, 24);
-    assert.deepEqual(calls, [[12, newCat ? expectedId : undefined]]);
+    assert.deepEqual(calls, [[12, newCat ? expectedId : undefined, 0.95]]);
     assert.equal(save.data.unlockedCats.filter(id => id === expectedId).length, 1);
 }
 for (const [level, id] of [[7, 'cat_calico'], [45, 'cat_melody']]) {
@@ -276,7 +276,7 @@ function galaxyCake(first) {
     assert.deepEqual(counts, [5, 5, 5, 1]);
     assert.equal(game.completedWorkUnits, 16);
     assert.equal(game.finishedCake, cake);
-    assert.deepEqual(calls, [[12, first ? 'cat_cosmos' : undefined]]);
+    assert.deepEqual(calls, [[12, first ? 'cat_cosmos' : undefined, 0.95]]);
 }
 for (const telescopeFirst of [true, false]) {
     reset();

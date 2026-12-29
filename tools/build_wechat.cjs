@@ -247,6 +247,7 @@ function build(web) {
     const check = spawnSync(process.execPath,[path.join(ts,'bin/tsc'),'-p',copy,'--noEmit','--skipLibCheck','--lib','es2020,dom'],{stdio:'inherit'});
     assert.equal(check.status,0,'TypeScript 检查失败');
     const out = path.join(copy,'build',target);
+    require('./check_built_save.cjs')(out);
     if (!web) prepareWechat(out, devtools);
     verify(out,groups,!web);
     console.log('完成',out);

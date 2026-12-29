@@ -1400,7 +1400,7 @@ export class AsmrBonusGame {
             }
         }
         if (this.toolDescLabel) this.toolDescLabel.string = tr(bonusMsg);
-        tween(this.root).delay(0.24).call(() => AudioManager.instance.playSfx('sfx_win', 0.78))
-            .delay(0.71).call(() => this.cbs.onWin(12, adoptedCatId)).start();
+        tween(this.root).delay(0.24).call(() => AudioManager.instance.playSfx('sfx_win', 0.78)).start();
+        this.cbs.onWin(12, adoptedCatId, 0.95);
     }
 }

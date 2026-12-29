@@ -1026,7 +1026,8 @@ console.log('PASS panorama: twelve rooms, five portrait sizes, simulated capsule
     });
     const hint = x => ({
         crate:{activeInHierarchy:true, position:{x,y:0}, enabled:true,
-            pauseSystemEvents(){this.enabled=false;},resumeSystemEvents(){this.enabled=true;}},
+            toggles:0,
+            pauseSystemEvents(){this.toggles++;this.enabled=false;},resumeSystemEvents(){this.toggles++;this.enabled=true;}},
         opacity:{opacity:255}, visibility:1, occluded:false,
     });
     const cat = visitor(200), other = visitor(300);
@@ -1039,6 +1040,9 @@ console.log('PASS panorama: twelve rooms, five portrait sizes, simulated capsule
     home.updateBuildMarkers(0, true);
     assert(!marker.crate.enabled && marker.opacity.opacity === 0);
     assert(adjacent.crate.enabled && adjacent.opacity.opacity === 255);
+    tick(600);
+    assert.equal(marker.crate.toggles,1);
+    assert.equal(adjacent.crate.toggles,1);
     cat.node.position.x = 200;
     tick(12);
     tick();
@@ -1161,8 +1165,9 @@ console.log('PASS panorama: twelve rooms, five portrait sizes, simulated capsule
     const cross = across.route(across.fit({x:-1300,y:-330},row[0]),across.fit({x:1290,y:-310},row[3]));
     assert(cross && cross.length>1);
     const order = [];
+    let depthReads = 0;
     const node = y => {
-        const n={position:{x:0,y},getSiblingIndex:()=>order.indexOf(n),
+        const n={position:{x:0,y},getSiblingIndex:()=>{depthReads++; return order.indexOf(n);},
             setSiblingIndex(i){order.splice(order.indexOf(n),1);order.splice(i,0,n);}};
         order.push(n);return n;
     };
@@ -1174,6 +1179,12 @@ console.log('PASS panorama: twelve rooms, five portrait sizes, simulated capsule
     kitty.position.y=base+PAWS+100;
     home.sortWorld();
     assert.deepEqual(order,[kitty,shelf]);
+    depthReads = 0;
+    for (let i=0; i<600; i++) {
+        kitty.position.y=base+PAWS+100-i/10;
+        home.sortWorld();
+    }
+    assert.equal(depthReads,0, 'no sibling lookups until the cat crosses furniture');
     kitty.position.y=base+PAWS-20;
     home.sortWorld();
     assert.deepEqual(order,[shelf,kitty]);
@@ -1488,6 +1499,62 @@ console.log('PASS panorama: twelve rooms, five portrait sizes, simulated capsule
     assert(source.playing && source.clip === 'tidy' && source.volume > 0.2);
     SaveManager.instance.data = previous;
     console.log('PASS music recovery: late failure, one retry, retarget, pure mode, hide and resume');
+}
+
+// A bundle can be ready even when an individual audio file never calls back.
+{
+    const previous = SaveManager.instance.data;
+    SaveManager.instance.data = { ...previous, bgmEnabled: true, asmrPureMode: false, sfxEnabled: true };
+    const requests = [];
+    modules.cc.resources = { load(path, type, done) { requests.push({path, done}); } };
+    const music = new modules.AudioManager.AudioManager();
+    const source = music._bgmSource = {volume:0, play(){this.playing=true;}, stop(){this.playing=false;}};
+    music.setBgmTrack('rush');
+    for (let i = 0; i < 280; i++) music.updateMix(0.05);
+    assert.equal(requests.length, 2, 'a stuck music file should retry once');
+    requests[0].done(null, 'stale');
+    assert(!source.clip);
+    requests[1].done(null, 'fresh');
+    assert.equal(source.clip, 'fresh');
+    music.loadClip('tray_gold');
+    for (let i = 0; i < 260; i++) music.updateMix(0.05);
+    music.loadClip('tray_gold');
+    assert.equal(requests.length, 4);
+    requests[3].done(null, 'latest bell');
+    requests[2].done(null, 'late bell');
+    assert.equal(music._clips.get('tray_gold'), 'latest bell');
+    music.setBgmTrack('nap');
+    music.dispose();
+    assert.equal(music._clips.size, 0);
+    requests[4].done(null, 'old scene');
+    assert(!music._clips.has('scene_nap'));
+    SaveManager.instance.data = previous;
+}
+
+// A failed ASMR loop must not trigger a new download for every touch sample.
+{
+    const prefs = SaveManager.instance.data;
+    const enabled = prefs.sfxEnabled;
+    prefs.sfxEnabled = true;
+    const music = new modules.AudioManager.AudioManager();
+    music._bgmSource = {};
+    music.voices.set('detail', {source:{}});
+    let attempts = 0;
+    modules.cc.resources = {load(path, type, done) {
+        attempts++;
+        done(Error('offline'));
+    }};
+    for (let i=0; i<120; i++) {
+        music.playStroke('wipe');
+        music.updateMix(1/120);
+    }
+    assert.equal(attempts, 1);
+    music.updateMix(0.3);
+    music.playStroke('wipe');
+    assert.equal(attempts, 2);
+    music.dispose();
+    prefs.sfxEnabled = enabled;
+    console.log('PASS bounded ASMR requests during continuous offline strokes');
 }
 
 // Exercise the production mixer with a manual clock and out-of-order Cocos loads.

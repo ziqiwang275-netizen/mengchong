@@ -221,7 +221,8 @@ export class BistroRushGame {
             this.cbs.onLose(fmt`还差 ${this.cfg.targetOrders - this.servedCount} 单就能打烊啦！`);
             return;
         }
-        // Fever countdown
+        // A slow frame can span the end of fever. Charge only its unprotected part.
+        const patienceDelta = Math.max(0, dt - this.feverTimeLeft);
         if (this.feverTimeLeft > 0) {
             this.feverTimeLeft -= dt;
             if (this.feverTimeLeft <= 0) {
@@ -235,36 +236,44 @@ export class BistroRushGame {
             this.updateFeverBar();
         }
 
-        // Update customers (patience pauses during Fever Time!)
+        let leftName = '';
+        let arrived = false;
         for (const c of this.customers) {
             if (!c.cat) {
                 if (c.respawnDelay > 0) {
                     c.respawnDelay -= dt;
                     if (c.respawnDelay <= 0) {
                         this.spawnCustomer(c);
-                        this.refreshOrderMatches();
+                        arrived = true;
                     }
                 }
                 continue;
             }
-            if (this.feverTimeLeft <= 0) {
-                c.patience -= dt;
+            if (patienceDelta > 0) {
+                c.patience -= patienceDelta;
                 if (c.patience <= 0) {
-                    const leftName = c.cat.name;
+                    leftName = c.cat.name;
                     c.cat = null;
                     c.recipe = [];
                     c.respawnDelay = 0.7;
                     this.combo = 0;
                     this.renderCustomerSlot(c);
                     if (c.index === 0) this.dismissGuide();
-                    this.reconcileTray();
-                    this.renderTray();
-                    this.trayTip(fmt`${leftName}已离开 · 请查看当前订单`);
                     continue;
                 }
             }
             this.drawPatienceBar(c);
         }
+        // Reconcile once against the final set of guests, even if several left together.
+        if (leftName) this.reconcileTray();
+        if (arrived && this.trayItems.length) {
+            const ready = this.exactOrder(this.customers, this.trayItems);
+            if (ready) return this.serveCustomer(ready);
+        }
+        if (leftName) {
+            this.renderTray();
+            this.trayTip(fmt`${leftName}已离开 · 请查看当前订单`);
+        } else if (arrived) this.refreshOrderMatches();
     }
 
     private refreshClock(): void {
@@ -707,11 +716,16 @@ export class BistroRushGame {
         return 'tray_plate';
     }
 
+    private exactOrder(customers: CustomerSlot[], tray: string[]): CustomerSlot | undefined {
+        return customers.filter(c => c.cat && c.recipe.length === tray.length
+            && this.remainingIndices(c.recipe, tray)).sort((a, b) => a.patience - b.patience)[0];
+    }
+
     private onPickIngredient(id: string): void {
         if (this.finished || this.waitingForAd) return;
         const proposed = [...this.trayItems, id];
-        const matches = this.customers.filter(c => c.cat && this.remainingIndices(c.recipe, proposed));
-        if (!matches.length) {
+        const exact = this.exactOrder(this.customers, proposed);
+        if (!exact && !this.customers.some(c => c.cat && this.remainingIndices(c.recipe, proposed))) {
             AudioManager.instance.playSfx('sfx_btn', 0.6);
             if (this.trayVisualNode) {
                 Tween.stopAllByTarget(this.trayVisualNode);
@@ -726,12 +740,10 @@ export class BistroRushGame {
         this.dismissGuide();
         this.tipTime = 0;
         this.trayItems = proposed;
-        const exact = matches.filter(c => c.recipe.length === proposed.length)
-            .sort((a, b) => a.patience - b.patience);
         // The last ingredient skips renderTray(true). Each accepted tap has
         // its own lift and landing, including the one that closes the order.
-        AudioManager.instance.playSfx(this.traySound(id), exact.length ? 0.76 : 1);
-        if (exact.length) this.serveCustomer(exact[0]);
+        AudioManager.instance.playSfx(this.traySound(id), exact ? 0.76 : 1);
+        if (exact) this.serveCustomer(exact);
         else this.renderTray(true);
     }
 
@@ -749,7 +761,6 @@ export class BistroRushGame {
         if (!instant) this.trayItems = [];
         this.tipTime = 0;
         this.servedCount += 1;
-        SaveManager.instance.recordRushOrderServed(1);
 
         const now = Date.now();
         if (now - this.lastServeTime < 6500) {
@@ -788,9 +799,10 @@ export class BistroRushGame {
             const propNames: Record<string, string> = { undo: '撤销', shuffle: '洗牌', magnet: '魔法打包' };
             const drop = propPool[Math.floor(Math.random() * propPool.length)];
             SaveManager.instance.data.props[drop] += 1;
-            SaveManager.instance.save();
             propDropTxt = ` · ${propNames[drop]} ×1`;
         }
+        // One write includes the instant-serve cost, any golden drop and both task counters.
+        SaveManager.instance.recordRushOrderServed(1);
 
         spawnSparkles(this.fxLayer, slot.x, slot.y + 85, wasGolden || this.feverTimeLeft > 0 ? 12 : 7, '#FFD452');
         const msg = wasGolden
@@ -861,8 +873,8 @@ export class BistroRushGame {
                 this.trayMessage.string = fmt`全部送达 · 本局小费 +${this.tipBonusFish} 鱼干`;
                 this.trayMessage.color = COLORS.leafInk;
             }
-            tween(this.root).delay(0.40).call(AudioManager.instance.delayedEffect('sfx_win'))
-                .delay(0.45).call(() => this.cbs.onWin(this.tipBonusFish)).start();
+            tween(this.root).delay(0.40).call(AudioManager.instance.delayedEffect('sfx_win')).start();
+            this.cbs.onWin(this.tipBonusFish, undefined, 0.85);
         }
     }
 
@@ -874,7 +886,6 @@ export class BistroRushGame {
         const props = SaveManager.instance.data.props;
         if (props.magnet > 0) {
             props.magnet--;
-            SaveManager.instance.save();
             this.serveCustomer(target, true);
         } else if (!REWARDED_ADS_ENABLED) {
             this.trayTip('速送已用完，按订单配餐吧');

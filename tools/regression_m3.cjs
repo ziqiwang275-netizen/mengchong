@@ -360,6 +360,47 @@ function kitchen() {
 }
 console.log('PASS order multiplicity, wrong pick, consecutive serve, expiry, rush and ad callbacks');
 {
+    const g = kitchen();
+    const before = { ...save };
+    const writes = [];
+    save.data = { props: { undo: 0, shuffle: 0, magnet: 1 }, served: 0 };
+    save.save = () => writes.push(JSON.stringify(save.data));
+    save.recordRushOrderServed = n => { save.data.served += n; save.save(); };
+    g.customers[1].isGolden = true;
+    g.useInstantServeProp();
+    assert.equal(writes.length, 1, 'save instant delivery, golden drop and order count together');
+    const result = JSON.parse(writes[0]);
+    assert.equal(result.served, 1);
+    assert.equal(Object.values(result.props).reduce((a,b) => a+b), 1);
+    Object.assign(save, before);
+}
+{
+    const g = kitchen();
+    g.onPickIngredient('tuna_can');
+    g.onPickIngredient('milk');
+    g.customers[0] = { cat: null, recipe: [], respawnDelay: 0.1 };
+    g.spawnCustomer = slot => Object.assign(slot, customer(['milk', 'tuna_can'], 26));
+    g.ingredientHints = new Map();
+    g.update(0.2);
+    assert.equal(g.servedCount, 1, 'a new order already complete on the tray must be served');
+    assert.deepEqual(g.trayItems, []);
+    assert(!g.customers[0].cat);
+    g.update(0.1);
+    assert.equal(g.servedCount, 1);
+}
+{
+    const g = kitchen();
+    g.customers = [customer(['milk', 'pudding', 'tuna_can'], 0.1),
+        customer(['milk', 'milk'], 0.1), customer(['pudding', 'pudding'], 10)];
+    g.onPickIngredient('milk');
+    g.onPickIngredient('pudding');
+    g.update(0.2);
+    assert.deepEqual(g.trayItems, ['pudding'], 'simultaneous departures must retain usable ingredients');
+    g.feverTimeLeft = 0.15;
+    g.update(0.2);
+    assert(Math.abs(g.customers[2].patience - 9.75) < 1e-6, 'only time outside fever costs patience');
+}
+{
     const audio = modules.AudioManager.AudioManager.instance;
     const heard = [];
     audio.playSfx = name => heard.push(name);
@@ -423,7 +464,7 @@ console.log('PASS order multiplicity, wrong pick, consecutive serve, expiry, rus
     g.onPickIngredient('milk');
     g.serveCustomer(g.customers[0], true);
     assert.equal(g.servedCount, 1);
-    assert.deepEqual(wins, []);
+    assert.deepEqual(wins, [2], 'save the final order before the receipt fades');
     assert.deepEqual(sounds, ['tray_bottle','tray_bottle','tray_serve']);
     pending.forEach(callback => callback());
     assert.deepEqual(sounds.slice(3), ['sfx_win']);
@@ -452,7 +493,7 @@ console.log('PASS order multiplicity, wrong pick, consecutive serve, expiry, rus
             if (n === 3) assert.equal(rush.feverTimeLeft, 8);
         }
         assert.equal(Object.values(save.data.props).reduce((a, b) => a + b), 1);
-        assert.deepEqual(results, []);
+        assert.equal(results.length, 1);
         pending.forEach(callback => callback());
         // First two base tips 2, then 4, plus 5 per combo, 15 golden, 5 per order after the third.
         assert.deepEqual(results, [4 + (target - 2) * 4 + target * 5 + 15 + (target - 3) * 5]);

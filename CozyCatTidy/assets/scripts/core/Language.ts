@@ -629,6 +629,9 @@ const english: Record<string, string> = {
     // Results
     "正在回庄园…": "Heading home…",
     "正在准备关卡…": "Getting ready…",
+    "存档读取失败，请重新进入": "Save unavailable. Reopen the game.",
+    "本次进度暂不保存": "Progress won’t save this session.",
+    "进度未保存，正在重试": "Save failed. Retrying…",
     "关卡加载失败，请稍后重试": "Couldn’t load the level. Try again soon.",
     "今日挑战完成！": "Daily challenge complete!",
     "出餐完成！": "All served!",

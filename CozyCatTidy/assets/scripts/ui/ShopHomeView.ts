@@ -285,6 +285,7 @@ export class ShopHomeView {
     private goalBadge: Node;
     private buildMarkers = new Map<FurnitureDef, {
         crate: Node; price: Label; opacity: UIOpacity; visibility: number; occluded: boolean;
+        eventsPaused?: boolean;
     }>();
 
     private get openingHeight(): number {
@@ -348,6 +349,8 @@ export class ShopHomeView {
 
     // Scenery roots (including lazy mounts) and cats are siblings. Hints live
     // above this layer so an occluded body never buries a wish or its tap target.
+    private depthOrderReady = false;
+
     private sortWorld(): void {
         for (const entry of this.depths) {
             const f = entry.piece;
@@ -369,6 +372,10 @@ export class ShopHomeView {
                 : cat.node.scale ? 54 * cat.node.scale.y : PAWS);
             entry.base = base == null ? feet : Math.min(feet, base - 1);
         }
+        // Moving within the same depth interval needs no native sibling lookups.
+        if (this.depthOrderReady && !this.depths.some((entry, i) =>
+            i > 0 && entry.base > this.depths[i - 1].base)) return;
+        this.depthOrderReady = true;
         this.depths.sort((a, b) => b.base - a.base);
         this.depths.forEach(({ node }, index) => {
             if (node.getSiblingIndex() !== index) node.setSiblingIndex(index);
@@ -814,7 +821,10 @@ export class ShopHomeView {
     private updateBuildMarkers(dt: number, firstFrame = false): void {
         for (const marker of this.buildMarkers.values()) {
             const { crate, opacity } = marker;
-            if (!crate.activeInHierarchy) continue;
+            if (!crate.activeInHierarchy) {
+                marker.eventsPaused = undefined;
+                continue;
+            }
             // Leave a little more clearance on exit so a breathing cat won't flicker the price.
             const margin = marker.occluded ? 16 : 6;
             marker.occluded = false;
@@ -834,8 +844,10 @@ export class ShopHomeView {
                 opacity.opacity = Math.round(255 * t * t * (3 - 2 * t));
             }
             // Transparent UI still takes touches in Creator. Preserve a gesture already in progress.
-            if (!this.activeTouches.size) {
-                if (t < 0.5) crate.pauseSystemEvents(false);
+            const pause = t < 0.5;
+            if (!this.activeTouches.size && (firstFrame || marker.eventsPaused !== pause)) {
+                marker.eventsPaused = pause;
+                if (pause) crate.pauseSystemEvents(false);
                 else crate.resumeSystemEvents(false);
             }
         }
@@ -2030,6 +2042,7 @@ export class ShopHomeView {
         this.lastMapX = NaN;
         this.shopBindings.clear();
         this.scenery.length = 0;
+        this.depthOrderReady = false;
         this.depths.length = 0;
         this.bases.clear();
         this.buildMarkers.clear();
@@ -2115,24 +2128,13 @@ export class ShopHomeView {
                     const id = pettedCat.def.id;
                     const before = save.catAffection[id] || 0;
                     const resting = pettedCat.resting;
-                    if (fulfilledWish) {
-                        AudioManager.instance.playSfx('sfx_win', 0.75);
-                        AudioManager.instance.manor.pet(resting, true);
-                        const bonusFish = 10;
-                        const aff = SaveManager.instance.recordWishFulfilled(pettedCat.def.id, bonusFish);
-                        SaveManager.instance.recordPet();
-                        this.refreshCurrency();
-                        pettedCat.reactToPet(true);
-                        this.showPetReward(pettedCat.def, bonusFish, save.catAffection[id] - before, aff, fulfilledWish, resting);
-                    } else {
-                        AudioManager.instance.manor.pet(resting, false);
-                        SaveManager.instance.addFish(1);
-                        SaveManager.instance.recordPet();
-                        const aff = SaveManager.instance.addCatAffection(pettedCat.def.id, 2);
-                        this.refreshCurrency();
-                        pettedCat.reactToPet(false);
-                        this.showPetReward(pettedCat.def, 1, save.catAffection[id] - before, aff, null, resting);
-                    }
+                    const wish = !!fulfilledWish;
+                    if (wish) AudioManager.instance.playSfx('sfx_win', 0.75);
+                    AudioManager.instance.manor.pet(resting, wish);
+                    const aff = SaveManager.instance.recordPet(id, wish);
+                    this.refreshCurrency();
+                    pettedCat.reactToPet(wish);
+                    this.showPetReward(pettedCat.def, wish ? 10 : 1, save.catAffection[id] - before, aff, fulfilledWish, resting);
                     return true;
                 },
                 cat.zone === 'shop'

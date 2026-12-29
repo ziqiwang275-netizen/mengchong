@@ -107,10 +107,104 @@ const { partyGoal, partyGuests, showFirstParty } = load('ui/CakeParty');
 load('ui/RenovationGoal');
 const reload = () => { save.data = save.load(); };
 const reset = () => { raw = undefined; reload(); };
+{
+    const storage = modules.cc.sys.localStorage;
+    const { getItem, setItem } = storage;
+    const clock = Date.now;
+    try {
+        const old = raw = JSON.stringify({ fish: 207, maxUnlockedLevel: 8 });
+        storage.getItem = () => { throw Error('read unavailable'); };
+        reload();
+        storage.getItem = getItem;
+        save.save();
+        assert.equal(raw, old, 'a temporary read failure must not reset a profile');
+        for (const broken of ['{', 'false', 'null', '[]']) {
+            raw = broken;
+            reload();
+            save.save();
+            assert.equal(raw, broken);
+        }
+        raw = old;
+        reload();
+        let now = clock(), attempts = 0;
+        Date.now = () => now;
+        storage.setItem = () => { attempts++; throw Error('write unavailable'); };
+        save.addFish(7);
+        assert.equal(raw, old);
+        assert.equal(save.storageIssue, 'write');
+        for (let i = 0; i < 5; i++) { now += 1000; save.flushIfDue(); }
+        assert.equal(attempts, 2);
+        storage.setItem = setItem;
+        now += 1000;
+        save.flushIfDue();
+        assert.equal(save.storageIssue, null);
+        reload();
+        assert.equal(save.data.fish, 214);
+        assert.equal(save.data.maxUnlockedLevel, 8);
+        raw = JSON.stringify({fish:'75', stars: -1, props:{undo:'0', magnet:-5},
+            catAffection:{cat_orange:'22'}, totalPets:null, lastOnlineTimestamp:'bad'});
+        reload();
+        assert.equal(save.data.fish, 75);
+        assert.equal(save.data.stars, 0);
+        assert.equal(save.data.props.undo, 0);
+        assert.equal(save.data.props.magnet, 0);
+        assert.equal(save.data.catAffection.cat_orange, 22);
+        assert(Number.isFinite(save.data.lastOnlineTimestamp));
+    } finally {
+        Object.assign(storage, { getItem, setItem });
+        Date.now = clock;
+        reset();
+    }
+    console.log('PASS protected saves, write retry and numeric recovery');
+}
+{
+    raw = JSON.stringify({ fish: 207, maxUnlockedLevel: 8, completedLevels: [1, 2, 2, 3, null, -1],
+        gardenPlots: [null, {cropId: 'crop_berry', progress: 1}, {cropId: 'crop_catnip', progress: 1}],
+        ownedFurniture: null, unlockedCats: null, claimedTasks: null, claimedChests: null, furniturePos: null });
+    reload();
+    assert.deepEqual(save.data.completedLevels, [1, 2, 3]);
+    assert.equal(save.data.maxUnlockedLevel, 8);
+    assert.equal(save.getReadyGardenCount(), 1);
+    assert.equal(save.data.fish, 207);
+    assert.deepEqual(save.data.ownedFurniture, ['furn_counter']);
+    assert.deepEqual(save.data.unlockedCats, ['cat_orange']);
+    assert.equal(save.getNextClaimableChest(), null);
+    assert.equal(save.data.gardenPlots.length, 4);
+    const before = writes;
+    save.recordPet('cat_orange', false);
+    save.recordPet('cat_orange', true);
+    assert.equal(writes - before, 2);
+    reload();
+    assert.equal(save.data.fish, 218);
+    assert.equal(save.data.totalPets, 2);
+    assert.equal(save.data.totalWishesFulfilled, 1);
+    assert.equal(save.data.catAffection.cat_orange, 22);
+    assert.equal(save.data.gardenPlots[1].progress, 1);
+}
 const win = n => save.completeLevel(n, getLevelConfig(n).rewardFish + (n === 15 ? 12 : 0));
 const fill = (except = 15) => {
     for (let i = 1; i <= 15; i++) if (i !== except) assert(!win(i).firstParty);
 };
+{
+    const purchases = [
+        [140, () => save.buyHat('hat_beret'), d => d.ownedHats.includes('hat_beret')],
+        [280, () => save.buyOrEquipTheme('theme_sakura'), d => d.activeThemeId === 'theme_sakura'],
+        [45, () => save.plantCrop(1, 'crop_berry'), d => d.gardenPlots[1].cropId === 'crop_berry'],
+        [90, () => save.buyOrEquipRoomFinish('shop','wall','sweet_pink'), d => d.roomWallStyle.shop === 'sweet_pink'],
+        [95, () => save.buyOrEquipRoomFinish('shop','floor','cream_tile'), d => d.roomFloorStyle.shop === 'cream_tile'],
+    ];
+    for (const [cost, buy, received] of purchases) {
+        reset();
+        save.data.fish = cost - 1;
+        const before = writes;
+        assert(!buy() && writes === before && !received(save.data));
+        save.data.fish++;
+        assert(buy());
+        assert.equal(writes - before, 1, 'payment and ownership must share one save');
+        reload();
+        assert(received(save.data) && save.data.fish === 0);
+    }
+}
 reset();
 fill();
 save.buyFurniture('furn_rug');
@@ -298,6 +392,7 @@ modules.UIHelper.createUINode = (name, parent) => ({
         return { circle: noop, fill: noop, roundRect: noop, stroke: noop };
     },
 });
+modules.ShopHomeView = {};
 const { GameApp } = load('GameApp');
 const app = new GameApp();
 app.createPage();
@@ -379,6 +474,31 @@ app.showLosePopup(daily, '超时');
 app.showOfflineRewardPopup(12);
 assert.deepEqual([...blocked], ['WinMask', 'TransitionShield', 'LoseMask', 'OfflineMask']);
 console.log('PASS once-only settlement, milestone, daily replay and modal blocker components');
+
+// Closing the game during the finishing animation must not roll back a win.
+for (const [id, delay] of [[3, 0.95], [4, 1.19], [6, 0.85], [7, 0.95]]) {
+    reset();
+    const play = new GameApp();
+    play.createPage();
+    play.ensureAllLayers = noop;
+    save.data.currentLevel = save.data.maxUnlockedLevel = id;
+    play.startLevel(id);
+    events.length = labels.length = 0;
+    const start = writes;
+    play.session.onWin(12, undefined, delay);
+    play.session.onWin(12, undefined, delay);
+    reload();
+    assert.equal(save.data.currentLevel, id + 1);
+    assert.equal(save.data.fish, 50 + getLevelConfig(id).rewardFish + 12);
+    assert.equal(writes, start + 1);
+    assert(!labels.length, 'preserve the finishing animation before presenting results');
+    const pending = events.filter(e => e.time === delay);
+    assert.equal(pending.length, 1);
+    if (id === 6) play.session = null;
+    pending[0].fn();
+    assert.equal(labels.length > 0, id !== 6, 'only the winning session can present the result');
+    assert.equal(writes, start + 1);
+}
 
 {
     const play = new GameApp();
@@ -693,8 +813,10 @@ assert.equal(stale, 0);
 app.startLevel(5);
 AssetManager.loadSpriteFrame('slow', () => applied++);
 for (let i = 0; i < 35 && app.transition; ++i) app.update(0.05);
-assert(!app.transition && app.page.active);
+assert(app.transition && !app.page.active, 'do not run the Web timer with a blank board');
 requests.get('slow/spriteFrame')(null, { addRef: noop });
+for (let i = 0; i < 4; ++i) app.update(0.05);
+assert(!app.transition && app.page.active);
 assert.equal(applied, 2);
 console.log('PASS navigation: single entry, delayed assets, old callbacks, timer pause, timeout and cleanup');
 
@@ -730,7 +852,28 @@ console.log('PASS navigation: single entry, delayed assets, old callbacks, timer
         AssetManager.beginView();
         pending.shift()(null, { load: () => assert.fail('retired view downloaded an image') });
         assert(AssetManager.viewReady && !AssetManager.viewFailed);
-        AssetManager.splitBuild = true;
+        // Simulate a request which never returns, then a late response after retry.
+        const loading = new GameApp();
+        loading.createPage();
+        let expired = 0;
+        withBundle('one', b => { assert.equal(b, null); expired++; });
+        loading.update(5);
+        loading.onHide();
+        loading.update(600);
+        loading.onShow();
+        loading.update(600);
+        loading.update(6.9);
+        assert.equal(expired, 0, 'background and resume delta must not use the download budget');
+        loading.update(0.2);
+        assert.equal(expired, 1, 'expire after 12 foreground seconds');
+        const afterTimeout = [];
+        withBundle('two', b => afterTimeout.push(b));
+        assert.equal(pending.length, 2);
+        pending.shift()(null, {});
+        withBundle('one', b => afterTimeout.push(b));
+        assert.equal(pending.length, 1);
+        pending.shift()(null, recovered);
+        assert.deepEqual(afterTimeout, [recovered, recovered]);
         const simulated = new GameApp();
         simulated.createPage();
         simulated.ensureAllLayers = noop;
@@ -747,6 +890,12 @@ console.log('PASS navigation: single entry, delayed assets, old callbacks, timer
         for (let n=0; n<40; n++) simulated.update(0.05);
         assert(simulated.transition && !simulated.page.active);
         pending.shift()(Error('offline'));
+        for (let n=0; n<20; n++) simulated.update(0.05);
+        assert.equal(pending.length, 0, 'no immediate retry burst');
+        assert(!returned && simulated.transition);
+        for (let n=0; n<6; n++) simulated.update(0.05);
+        assert.equal(pending.length, 1);
+        pending.shift()(Error('still offline'));
         for (let n=0; n<4; n++) simulated.update(0.05);
         assert.equal(returned, 1);
         assert.equal(released, 0);
@@ -754,13 +903,157 @@ console.log('PASS navigation: single entry, delayed assets, old callbacks, timer
         assert.equal(released, 1);
         assert(!simulated.transition && !simulated.session && !simulated.activeGame);
         assert.equal(writes, initialWrites);
+
+        // Two files in one bundle fail while hidden. Only one foreground retry.
+        const resume = new GameApp();
+        resume.createPage();
+        resume.ensureAllLayers = noop;
+        resume.activeGame = { destroy: noop };
+        resume.startLevel(1);
+        let delivered = 0;
+        for (const key of ['one','two']) AssetManager.loadSpriteFrame(key, sf => { assert(sf); delivered++; });
+        resume.onHide();
+        pending.shift()(Error('radio suspended'));
+        resume.update(900);
+        resume.onShow();
+        resume.update(900);
+        assert(!pending.length && !delivered && resume.transition);
+        resume.update(1.3);
+        assert.equal(pending.length, 1);
+        pending.shift()(null, modules.cc.resources);
+        for (const key of ['one','two']) requests.get(key+'/spriteFrame')(null, { addRef:noop });
+        for (let n=0; n<4; n++) resume.update(0.05);
+        assert.equal(delivered, 2);
+        assert(resume.activeGame && !resume.transition);
     } finally {
         delete routes.one;
         delete routes.two;
         delete modules.cc.assetManager;
-        AssetManager.splitBuild = false;
     }
+    const retry = new GameApp();
+    retry.createPage();
+    retry.ensureAllLayers = noop;
+    retry.activeGame = { destroy: noop };
+    retry.showHome = () => AssetManager.beginView();
+    reset();
+    win(1);
+    const preLoadWrites = writes;
+    retry.startLevel(2);
+    AssetManager.loadSpriteFrame('stuck', () => assert.fail('retired board'));
+    const late = requests.get('stuck/spriteFrame');
+    for (let i = 0; i < 250 && retry.transition; i++) retry.update(0.05);
+    assert(!retry.transition && !retry.activeGame && save.needsFirstRug);
+    assert.equal(writes, preLoadWrites);
+    retry.activeGame = {destroy: noop};
+    retry.startLevel(2);
+    let current = 0;
+    AssetManager.loadSpriteFrame('stuck', () => current++);
+    late(null, {addRef: () => assert.fail('stale frame')});
+    assert(!AssetManager.viewReady && !current);
+    requests.get('stuck/spriteFrame')(null, {addRef: noop});
+    for (let i = 0; i < 4; i++) retry.update(0.05);
+    assert.equal(current, 1);
+    assert(!save.needsFirstRug && !retry.transition);
     console.log('PASS split loading: coalescing, retry, stale view, slow board, safe return and no charges');
+}
+
+// Outside board entry, stalled home and late-rendered sprites have a finite lifetime too.
+{
+    const screen = new GameApp();
+    screen.createPage();
+    AssetManager.beginView();
+    let applied = 0;
+    AssetManager.loadSpriteFrame('late-art', sf => { assert(sf); applied++; });
+    const late = requests.get('late-art/spriteFrame');
+    screen.update(12.1);
+    screen.update(1.3);
+    const fresh = requests.get('late-art/spriteFrame');
+    assert.notEqual(late, fresh);
+    late(null, {addRef: () => assert.fail('superseded image')});
+    fresh(null, {addRef: noop});
+    assert.equal(applied, 1);
+    let failures = 0;
+    AssetManager.loadSpriteFrame('lost-art', sf => { assert.equal(sf, null); failures++; });
+    for (let i=0; i<60; i++) screen.update(1);
+    assert.equal(failures, 1);
+    assert(AssetManager.viewReady);
+    AssetManager.beginView();
+    console.log('PASS foreground deadlines, interrupted bundles, bounded image retries and stale responses');
+}
+
+// Real page lifecycle and game callbacks with no renderer or native network.
+{
+    const cycle = new GameApp();
+    cycle.createPage();
+    cycle.ensureAllLayers = noop;
+    let homes = 0, boards = 0, ticks = 0, refs = 0;
+    modules.ShopHomeView.ShopHomeView = class {
+        constructor(root, actions) { this.actions = actions; }
+        presentWelcome() {}
+        update() {}
+        refreshDay() {}
+        refreshVisit() {}
+        cancelGesture() {}
+        stopPendingReactions() {}
+        destroy() { homes++; }
+    };
+    const move = () => {
+        const { previous, shield } = cycle.transition;
+        for (let i=0; i<4; i++) cycle.update(0.05);
+        assert(!cycle.transition && !previous.isValid && !shield.isValid);
+        assert(AssetManager.viewReady && refs <= 2);
+    };
+    const art = key => {
+        AssetManager.loadSpriteFrame(key, noop);
+        requests.get(key+'/spriteFrame')(null, {
+            isValid:true, addRef(){refs++;}, decRef(){refs--;},
+        });
+        requests.delete(key+'/spriteFrame');
+    };
+    const clock = Date.now;
+    let now = clock();
+    Date.now = () => now;
+    try {
+        reset();
+        save.data.maxUnlockedLevel = save.data.currentLevel = 61;
+        save.data.firstRugGuideSkipped = true;
+        cycle.showHome();
+        const initialFish = save.data.fish;
+        for (let i=0; i<500; i++) {
+            const menu = cycle.homeView.actions;
+            menu.onPlayLevel([1, 4, 6, 7, 61][i%5]);
+            const current = cycle.session;
+            cycle.activeGame.destroy = () => { boards++; };
+            cycle.activeGame.update = dt => { ticks += dt; };
+            art('board'+i);
+            move();
+            cycle.onHide();
+            now += 60000;
+            cycle.update(60);
+            cycle.onShow();
+            cycle.update(60);
+            cycle.update(0.5);
+            current.onBackHome();
+            art('home'+i);
+            move();
+            current.onWin(100);
+            menu.onPlayLevel(1);
+            assert(!cycle.transition && cycle.homeView && !cycle.session, 'retired menu started a new board');
+        }
+        assert.deepEqual([homes,boards,ticks],[500,500,250]);
+        const before = writes;
+        for (let i=0; i<4*3600; i++) {
+            now += 1000;
+            cycle.update(1);
+        }
+        assert.equal(writes - before, 240);
+        assert.equal(save.data.fish, initialFish);
+        assert.equal(save.data.completedLevels.length, 0);
+        assert.equal(save.load().lastOnlineTimestamp, now);
+        AssetManager.dispose();
+        assert.equal(refs, 0);
+    } finally { Date.now = clock; }
+    console.log('PASS 500 round trips and suspensions, 4 simulated hours, reference balance and heartbeat');
 }
 
 // Replay navigation follows the level just played, independently of the saved home level.
@@ -837,6 +1130,25 @@ for (let i = 0; i < 30; ++i) {
 }
 assert.equal(AssetManager.pending.size, 0);
 console.log('PASS 30 simulated views: only the current and adjacent frames retained');
+const lateFrame = { isValid: true, addRef() { refs++; }, decRef() { refs--; } };
+AssetManager.loadSpriteFrame('abandoned', () => assert.fail('retired view'));
+AssetManager.beginView();
+requests.get('abandoned/spriteFrame')(null, lateFrame);
+assert.equal(refs, 1, 'an orphan must not pin its frame');
+for (let i = 0; i < 200; i++) {
+    AssetManager.loadSpriteFrame('stalled' + i, () => assert.fail('stalled view'));
+    AssetManager.beginView();
+    assert(AssetManager.pending.size <= 1);
+}
+AssetManager.loadSpriteFrame('active', noop);
+requests.get('active/spriteFrame')(null, lateFrame);
+assert.equal(refs, 1);
+AssetManager.dispose();
+AssetManager.dispose();
+requests.get('stalled199/spriteFrame')(null, lateFrame);
+assert.equal(AssetManager.pending.size, 0);
+assert.equal(refs, 0);
+console.log('PASS 200 stalled views, late callbacks and scene disposal');
 
 modules.cc.Layers = { Enum: { UI_2D: 1 } };
 modules.cc.Node.EventType = { TOUCH_START: 'down', TOUCH_MOVE: 'move', TOUCH_CANCEL: 'cancel', TOUCH_END: 'up' };

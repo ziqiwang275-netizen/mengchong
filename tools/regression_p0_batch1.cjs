@@ -604,6 +604,7 @@ console.log('PASS 12 packing boards through final hint and seal trigger');
     events.get('move')(finger);
     events.get('end')(finger);
     assert.deepEqual(heard, ['box_tape']);
+    assert.deepEqual(wins, [18], 'save the sealed box before the sticker animation');
     settle();
     assert.deepEqual(heard, ['box_tape','box_clasp','sfx_win']);
     assert.deepEqual(wins, [18]);
@@ -706,7 +707,8 @@ for (const level of [daily, config.getLevelConfig(62)]) {
     const g = new TightOpening(node('parent'), level, {});
     assert(g.illustrated && g.rotatingArt.backdrop.startsWith('textures/a'));
     for (const item of config.ITEMS) assert.equal(g.displayItem(item.id).texture, 'textures/a5/goods_' + item.id);
-    assert.equal(g.slots[g.cfg.cols].lockCount, 2, 'unchanged daily/endless cabinet');
+    assert.equal(g.slots[g.cfg.cols].lockCount, 0, 'daily/endless cabinet must leave the only opening playable');
+    assert.equal(g.slots.filter(s => s.lockCount === 2).length, 1);
 }
 const fixedShelf = id => config.getLevelConfig(id).shelf;
 assert.equal(fixedShelf(5).timeLimit, 170);
@@ -884,7 +886,11 @@ for (const [id, itemTypes] of shelfCycle) {
     if (id === 80) {
         save.data.winStreak = 3;
         g.applySelectedBuff({ id: 'extra_time', name: 'extra time' });
+        const source = g.slots.find(s => !g.blocked(s) && s.layers[0].some(Boolean));
+        g.press = { id: 1, slot: source, pos: source.layers[0].findIndex(Boolean) };
+        g.draggingNode = node('Lift');
         settle();
+        assert(!g.press && !g.draggingNode, 'opening auto-pack changed the board during a drag');
         assert.equal(g.timeLeft, 235);
         assert.equal(g.remainingTriples, itemTypes * 2 - 2);
         save.data.winStreak = 0;
@@ -931,6 +937,7 @@ for (const [id, itemTypes] of shelfCycle) {
     last.mysteryMask = [false, false, false];
     g.uiPosToLocal = e => new Vec(e.x, e.y);
     const from = pointer(g, src.x, src.y), to = pointer(g, dst.x, dst.y);
+    const beforeBonus = g.extraBonusFish;
     const before = g.captureSnapshot();
     g.update(6.7);
     assert(!g.conveyorWarning.active);
@@ -947,7 +954,10 @@ for (const [id, itemTypes] of shelfCycle) {
     assert.equal(g.conveyorTimer, 6.8);
     g.onTouchEnd(to);
     assert.equal(dst.layers[0][1], 'jam_jar');
+    assert.equal(g.extraBonusFish, beforeBonus + 2);
     g.useUndo();
+    assert.equal(g.extraBonusFish, beforeBonus, 'undo must reverse a mystery reward');
+    assert(!g.rewardPill.active);
     assert.deepEqual(g.captureSnapshot(), before);
     g.executeMove(last.index, 0, dst.index, 1);
     assert.equal(g.history.length, 1);
@@ -960,6 +970,107 @@ for (const [id, itemTypes] of shelfCycle) {
 }
 console.log('PASS generated shelves: obstacles, streak, props, warning, drag pause, undo and mystery rotation');
 
+{
+    const previous = save.data;
+    save.data = save.createDefault();
+    const g = new ShelfSortGame(node('parent'), config.getLevelConfig(10), {});
+    g.pausedByBuffModal = false;
+    g.cfg = { ...g.cfg, hasOrders: true, hasCatPaw: false };
+    g.goldenItemIds.clear();
+    g.currentOrderItem = 'milk';
+    g.feverEnergy = 50;
+    const [a, b] = g.slots;
+    a.layers = [['milk', 'milk', 'milk']];
+    b.layers = [['jam_jar', null, null]];
+    g.checkSlotMatch(a);
+    assert.equal(g.feverTimeLeft, 8, 'VIP energy crossing 100 must start fever immediately');
+    for (const slot of g.slots) {
+        slot.layers = [['milk', null, null]];
+        slot.mysteryMask = [false, false, false];
+        slot.taped = slot.pawBlocked = false;
+        slot.lockCount = 0;
+    }
+    save.data.props.shuffle = 1;
+    g.useShuffle();
+    assert.equal(save.data.props.shuffle, 1, 'identical visible items cannot be shuffled');
+    b.layers[0][0] = 'jam_jar';
+    const random = Math.random;
+    try {
+        Math.random = () => 0.99999; // Fisher-Yates keeps every product in place.
+        g.useShuffle();
+        assert.equal(save.data.props.shuffle, 0);
+        assert.equal(b.layers[0][0], 'milk', 'a paid shuffle must change the board');
+        assert.equal(g.slots.filter(s => s.layers[0][0] === 'jam_jar').length, 1);
+        save.data.props.shuffle = 1;
+        g.feedbackTime += 1;
+        a.layers[0] = ['milk', 'milk', 'jam_jar'];
+        g.useShuffle();
+        assert.deepEqual(a.layers[0], ['milk', 'jam_jar', 'milk']);
+    } finally { Math.random = random; }
+    assert.equal(save.data.props.shuffle, 0);
+    const assets = modules.AssetManager.AssetManager;
+    const originalLoad = assets.loadSpriteFrame;
+    const portrait = { isValid: true };
+    const pending = [];
+    g.mascotCatNode = { isValid: true, getComponent: () => portrait };
+    assets.loadSpriteFrame = (path, done) => pending.push({path, done});
+    try {
+        for (const cat of ['cat_orange', 'cat_calico']) {
+            save.data.unlockedCats = [cat];
+            g.pickNextOrder();
+        }
+        const cats = pending.filter(r => r.path.startsWith('textures/cats/'));
+        assert.equal(cats.length, 2);
+        cats[1].done('current');
+        cats[0].done('old');
+        assert.equal(portrait.spriteFrame, 'current', 'a delayed VIP portrait must not replace the next customer');
+    } finally { assets.loadSpriteFrame = originalLoad; }
+    save.data = previous;
+}
+
+{
+    const previous = save.data;
+    save.data = save.createDefault();
+    const g = new ShelfSortGame(node('parent'), config.getLevelConfig(14), {});
+    g.pausedByBuffModal = false;
+    for (const slot of g.slots) {
+        slot.layers = [[null, null, null]];
+        slot.mysteryMask = [false, false, false];
+        slot.taped = slot.pawBlocked = false;
+        slot.lockCount = 0;
+    }
+    const [a, b] = g.slots;
+    a.layers = [['milk','milk','jam_jar']];
+    b.layers = [['milk','jam_jar','jam_jar']];
+    b.lockCount = 1;
+    g.checkWinOrDeadlock();
+    assert.equal(b.lockCount, 0, 'mixed leftovers cannot unlock the final cabinet');
+    b.lockCount = 1;
+    a.layers.push(['milk','milk','milk']);
+    g.checkWinOrDeadlock();
+    assert.equal(b.lockCount, 1, 'reachable deeper layers still count');
+    for (const slot of g.slots) slot.layers = [['milk','jam_jar','tuna_can']];
+    b.layers[0][0] = null;
+    g.checkWinOrDeadlock();
+    assert.equal(b.lockCount, 0, 'the last empty space is locked');
+    b.layers[0][0] = 'milk';
+    g.history = [g.captureSnapshot()];
+    const count = save.data.props.shuffle;
+    g.useShuffle();
+    g.shiftConveyorRow();
+    assert.equal(save.data.props.shuffle, count);
+    assert.equal(g.history.length, 1, 'keep last undo on a full board');
+    save.data = previous;
+    console.log('PASS inaccessible triples, locked vacancy and full-board undo');
+}
+for (const level of config.LEVELS.filter(l => l.packing)) {
+    const g = packing(level.id);
+    const rotate = g.rotateMatrix.bind(g);
+    let rotations = 0;
+    g.rotateMatrix = shape => { rotations++; return rotate(shape); };
+    assert(g.solveBoard(false));
+    assert(rotations <= 4 * g.pieces.length, 'compute rotations once per piece');
+}
 const shelf = ShelfSortGame.prototype;
 for (const fn of ['generateAndBuildBoard','spawnTutorialHand','bindGlobalTouch','applyWinStreakOpeningBoost',
     'checkWinOrDeadlock','updateFeverBar']) shelf[fn] = noop;

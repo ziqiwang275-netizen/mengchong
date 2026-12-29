@@ -3,6 +3,7 @@ import { sys, Label, _decorator, BlockInputEvents, Camera, director, Game, game,
 import { readLayout } from './ui/MobileLayout';
 import { ActionGuide, guideAction } from './ui/ActionGuide';
 import { AssetManager } from './core/AssetManager';
+import { discardBundleLoads, LEVEL_LOAD_SECONDS, updateBundleLoads } from './core/ResourceLoader';
 import { AudioManager } from './core/AudioManager';
 import { REWARDED_ADS_ENABLED, CATS, DAILY_CHALLENGE_REWARDS, FURNITURE_LIST, getDailyChallengeLevel, getLevelConfig, getSpaCat, LEVELS, MODE_LABELS, openingBackdrop, stageArt, PARTY_CAT_ID, PARTY_LEVEL } from './core/GameConfig';
 import { SaveManager } from './core/SaveManager';
@@ -64,6 +65,7 @@ export class GameApp extends Component {
     private awaitingAd = false;
     private pendingOfflineFish = 0;
     private visitCheck = 0;
+    private storageWarned = false;
     private pausedAt: number | null = null;
     private exitPrompt: Node | null = null;
     private activeGame: ActiveGameInstance | null = null;
@@ -106,6 +108,10 @@ export class GameApp extends Component {
     }
 
     protected onDestroy(): void {
+        this.session = null;
+        this.homeView = null;
+        this.activeGame = null;
+        this.transition = null;
         this.guide.reset();
         this.node.off(Node.EventType.TOUCH_START, this.guide.hold, this.guide, true);
         this.node.off(Node.EventType.TOUCH_END, this.guide.release, this.guide, true);
@@ -116,6 +122,8 @@ export class GameApp extends Component {
         game.off(Game.EVENT_HIDE, this.onHide, this);
         game.off(Game.EVENT_SHOW, this.onShow, this);
         AudioManager.instance.dispose();
+        AssetManager.dispose();
+        discardBundleLoads();
     }
 
     private onHide(): void {
@@ -196,9 +204,21 @@ export class GameApp extends Component {
         if (this.visitCheck <= 0) {
             this.visitCheck = 1;
             const save = SaveManager.instance;
-            if (Date.now() - save.data.lastOnlineTimestamp >= 60000) save.save();
+            save.flushIfDue();
+            const issue = save.storageIssue;
+            if (!issue) this.storageWarned = false;
+            else if (!this.storageWarned && !this.transition && this.page) {
+                this.storageWarned = true;
+                if (issue === 'read') {
+                    spawnFloatText(this.page, '存档读取失败，请重新进入', 0, 90, COLORS.textDark, 26, '本次进度暂不保存');
+                } else {
+                    spawnFloatText(this.page, '进度未保存，正在重试', 0, 90);
+                }
+            }
             this.homeView?.refreshDay();
         }
+        AssetManager.updateLoads(dt);
+        updateBundleLoads(dt);
         AudioManager.instance.updateMix(dt);
         if (this.transition) {
             this.advanceTransition(dt);
@@ -268,12 +288,12 @@ export class GameApp extends Component {
         // Only wait for the incoming view. A missing resource must never lock navigation.
         if (!this.page.active) {
             t.waiting += dt;
-            const splitLevel = AssetManager.splitBuild && !!this.activeGame;
-            if (splitLevel && (AssetManager.viewFailed || (!AssetManager.viewReady && t.waiting >= 12))) {
+            if (this.activeGame && (AssetManager.viewFailed || (!AssetManager.viewReady && t.waiting >= LEVEL_LOAD_SECONDS))) {
                 // The incoming board has never been active. Retire it without a
                 // loss, a timer tick or a second transition over the old page.
                 this.session = null;
-                this.activeGame!.destroy();
+                AssetManager.discardPendingView();
+                this.activeGame.destroy();
                 this.activeGame = null;
                 this.page.destroy();
                 this.createPage();
@@ -285,7 +305,7 @@ export class GameApp extends Component {
                 t.fade = this.page.addComponent(UIOpacity);
                 t.fade.opacity = 0;
                 this.transition = t;
-            } else if (!AssetManager.viewReady && t.waiting < (splitLevel ? 12 : 1.5)) {
+            } else if (!AssetManager.viewReady && t.waiting < (this.activeGame ? LEVEL_LOAD_SECONDS : 1.5)) {
                 if (t.waiting > 0.35 && !t.shield.children.length) {
                     const note = createUINode('Loading', t.shield);
                     drawRoundedPanel(note, 250, 68, 32, COLORS.cream, COLORS.binding, 2);
@@ -295,6 +315,8 @@ export class GameApp extends Component {
             }
             t.shield.destroyAllChildren();
             this.page.active = true;
+            // Failed downloads must not dismiss the first-rug invitation.
+            if (this.activeGame) SaveManager.instance.skipFirstRug();
             this.homeView?.presentWelcome();
         }
         t.progress = Math.min(1, t.progress + Math.min(dt, 0.05) / 0.16);
@@ -311,17 +333,27 @@ export class GameApp extends Component {
         if (this.transition) return;
         this.beginView();
         AudioManager.instance.setBgmTrack(welcomeCatId ? 'welcome' : 'cozy');
+        const page = this.page;
+        const canUseHome = () => this.page === page && !!this.homeView && !this.transition && !this.hidden;
         this.homeView = new ShopHomeView(this.contentRoot!, {
             onSwitchLanguage: () => {
-                if (this.transition || !this.homeView) return;
+                if (!canUseHome() || !this.homeView) return;
                 this.returnLocation = this.homeView.location;
                 setLanguage(isEnglish() ? 'zh' : 'en', sys.localStorage);
                 this.showHome();
                 this.homeView.openSettingsToolsModal();
             },
-            onPlayLevel: (levelId: number) => this.startLevel(levelId),
-            onPlayDailyChallenge: () => this.startLevelDef(getDailyChallengeLevel()),
-            onWatchAd: (desc, onReward) => this.showSimulatedAdModal(desc, onReward),
+            onPlayLevel: (levelId: number) => {
+                if (canUseHome()) this.startLevel(levelId);
+            },
+            onPlayDailyChallenge: () => {
+                if (canUseHome()) this.startLevelDef(getDailyChallengeLevel());
+            },
+            onWatchAd: (desc, onReward) => {
+                if (canUseHome()) this.showSimulatedAdModal(desc, () => {
+                    if (canUseHome()) onReward();
+                });
+            },
         }, welcomeCatId || SaveManager.instance.needsFirstRug ? undefined : this.returnLocation, this.rugDraft);
         if (welcomeCatId) this.homeView.welcomeCat(welcomeCatId);
         this.ensureAllLayers();
@@ -335,17 +367,15 @@ export class GameApp extends Component {
     public startLevelDef(level: LevelDef): void {
         if (this.transition || (!level.isDailyChallenge && !SaveManager.instance.canPlayLevel(level.id))) return;
         if (this.homeView) this.returnLocation = this.homeView.location;
-        // Leaving a pending invitation to play is an explicit skip. Closing the shop is not.
-        SaveManager.instance.skipFirstRug();
         this.beginView();
+        if (!this.transition) SaveManager.instance.skipFirstRug();
         let won = false;
         let lost = false;
         const cbs: GameplayCallbacks = {
-            onWin: (bonusFish: number, adoptedCatId?: string) => {
+            onWin: (bonusFish, adoptedCatId, delay) => {
                 if (won || lost || this.session !== cbs) return;
                 won = true;
-                this.showWinPopup(level, bonusFish, adoptedCatId);
-                this.ensureAllLayers();
+                this.showWinPopup(level, bonusFish, adoptedCatId, delay);
             },
             onLose: (reason: string) => {
                 if (won || lost || this.session !== cbs) return;
@@ -397,9 +427,20 @@ export class GameApp extends Component {
         this.ensureAllLayers();
     }
 
-    private showWinPopup(level: LevelDef, bonusFish: number, adoptedCatId?: string): void {
-        if (!this.popupRoot) return;
-        AudioManager.instance.clearEffects('popup');
+    private showWinPopup(level: LevelDef, bonusFish: number, adoptedCatId?: string, delay = 0): void {
+        // Persist on the winning action. Only the visual reveal waits for the board animation.
+        const session = this.session;
+        const result = this.settleWin(level, bonusFish, adoptedCatId);
+        const present = () => {
+            if (session !== this.session) return;
+            this.drawWinPopup(level, bonusFish, result);
+            this.ensureAllLayers();
+        };
+        if (delay > 0 && this.contentRoot) tween(this.contentRoot).delay(delay).call(present).start();
+        else present();
+    }
+
+    private settleWin(level: LevelDef, bonusFish: number, adoptedCatId?: string) {
         let totalFish = 0;
         let streakBonus = 0;
         let zoneBonus = 0;
@@ -407,7 +448,7 @@ export class GameApp extends Component {
         let earnedStars = 0;
         let earnedGems = 0;
         let firstToday = false;
-        const cake = this.activeGame instanceof AsmrBonusGame ? this.activeGame.finishedCake : undefined;
+        let firstParty = false;
         const replay = !level.isDailyChallenge && SaveManager.instance.data.completedLevels.includes(level.id);
 
         if (level.isDailyChallenge) {
@@ -428,15 +469,26 @@ export class GameApp extends Component {
             earnedGems = res.earnedGems;
             totalFish = baseAndBonus + streakBonus + zoneBonus;
             if (res.newPartyCat) adoptedCatId = PARTY_CAT_ID;
-            if (res.firstParty) {
-                showFirstParty(this.popupRoot, {
-                    cake, newCatId: adoptedCatId, fish: totalFish, stars: earnedStars, gems: earnedGems,
-                    home: () => this.showHome(adoptedCatId),
-                    next: () => this.startLevel(PARTY_LEVEL + 1),
-                    double: onReward => this.showSimulatedAdModal(fmt`再领 ${totalFish} 鱼干`, onReward),
-                });
-                return;
-            }
+            firstParty = res.firstParty;
+        }
+        return { totalFish, streakBonus, zoneBonus, gardenMatured, earnedStars, earnedGems,
+            firstToday, firstParty, replay, adoptedCatId };
+    }
+
+    private drawWinPopup(level: LevelDef, bonusFish: number, payout: ReturnType<GameApp['settleWin']>): void {
+        if (!this.popupRoot) return;
+        AudioManager.instance.clearEffects('popup');
+        const { totalFish, streakBonus, zoneBonus, gardenMatured, earnedStars, earnedGems,
+            firstToday, firstParty, replay, adoptedCatId } = payout;
+        const cake = this.activeGame instanceof AsmrBonusGame ? this.activeGame.finishedCake : undefined;
+        if (firstParty) {
+            showFirstParty(this.popupRoot, {
+                cake, newCatId: adoptedCatId, fish: totalFish, stars: earnedStars, gems: earnedGems,
+                home: () => this.showHome(adoptedCatId),
+                next: () => this.startLevel(PARTY_LEVEL + 1),
+                double: onReward => this.showSimulatedAdModal(fmt`再领 ${totalFish} 鱼干`, onReward),
+            });
+            return;
         }
         const curStreak = SaveManager.instance.data.winStreak;
         const firstRug = !level.isDailyChallenge && level.id === 1 && SaveManager.instance.needsFirstRug;

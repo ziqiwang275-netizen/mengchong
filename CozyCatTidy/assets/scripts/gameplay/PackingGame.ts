@@ -1053,6 +1053,11 @@ export class PackingGame {
             this.sealTouch = null;
             this.sealCompleted = true;
             this.finished = true;
+            const speedBonus = this.cfg.timeLimit > 0 && this.timeLeft > this.cfg.timeLimit * 0.45 ? 12 : 0;
+            const insBonus = this.cfg.insulatedCell ? 6 : 0;
+            const sealBonus = 8;
+            SaveManager.instance.recordMatch(2);
+            this.cbs.onWin(10 + sealBonus + speedBonus + insBonus, undefined, 1.19);
             if (seam.isValid) seam.destroy();
 
             AudioManager.instance.playSfx('box_tape');
@@ -1090,15 +1095,8 @@ export class PackingGame {
                             spawnSparkles(overlay, sticker.position.x, sticker.position.y, 12, '#FFD452');
                         })
                         .to(0.12, { scale: Vec3.ONE }, { easing: 'quadOut' }).start();
-                    SaveManager.instance.recordMatch(2);
-
-                    const speedBonus = this.cfg.timeLimit > 0 && this.timeLeft > this.cfg.timeLimit * 0.45 ? 12 : 0;
-                    const insBonus = this.cfg.insulatedCell ? 6 : 0;
-                    const sealBonus = 8;
-                    const totalBonus = 10 + sealBonus + speedBonus + insBonus;
                     this.showPackingTip(fmt`猫爪封箱 · 额外 +${sealBonus + speedBonus + insBonus} 鱼干`);
-                    tween(this.root).delay(0.29).call(playWin)
-                        .delay(0.66).call(() => this.cbs.onWin(totalBonus)).start();
+                    tween(this.root).delay(0.29).call(playWin).start();
                 })
                 .start();
         };
@@ -1312,10 +1310,12 @@ export class PackingGame {
             return list;
         };
 
+        // A piece's orientations are identical across all search branches.
+        const rotations = sorted.map(piece => uniqueRotations(piece.def.shape));
         const backtrack = (idx: number): boolean => {
             if (idx >= sorted.length) return true;
             const piece = sorted[idx];
-            for (const rot of uniqueRotations(piece.def.shape)) {
+            for (const rot of rotations[idx]) {
                 const rh = rot.length;
                 const rw = rot[0].length;
                 for (let r = 0; r <= this.cfg.gridRows - rh; r++) {

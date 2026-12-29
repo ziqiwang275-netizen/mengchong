@@ -506,7 +506,8 @@ export function createSpriteNode(
         sp.color = c;
     }
     AssetManager.loadSpriteFrame(texturePath, sf => {
-        if (sf && n.isValid && sp.isValid) {
+        // The default art may arrive after a VIP portrait or a later puzzle stage.
+        if (sf && n.isValid && sp.isValid && !sp.spriteFrame) {
             sp.spriteFrame = sf;
         }
     });

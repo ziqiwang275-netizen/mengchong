@@ -51,6 +51,13 @@ export class SaveManager {
     public static readonly spinCost = 3;
     private static _instance: SaveManager | null = null;
     public data: SaveData;
+    private readBlocked = false;
+    private retryAt = 0;
+    private retryDelay = 2000;
+
+    public get storageIssue(): 'read' | 'write' | null {
+        return this.readBlocked ? 'read' : this.retryAt ? 'write' : null;
+    }
 
     public static get instance(): SaveManager {
         if (!this._instance) {
@@ -123,14 +130,33 @@ export class SaveManager {
 
     private load(): SaveData {
         try {
+            this.readBlocked = false;
+            this.retryAt = 0;
+            this.retryDelay = 2000;
             const raw = sys.localStorage.getItem(SAVE_KEY);
-            if (!raw) return this.createDefault();
+            if (raw == null || raw === '') return this.createDefault();
             const parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Error('Invalid save');
             const def = this.createDefault();
-            const completedLevels = Array.isArray(parsed.completedLevels) ? parsed.completedLevels : [];
+            // Keep the rest of a returning player's progress if one collection is damaged.
+            // Creator's loose spread transform treats a Set as one array element.
+            const ids = (value: unknown, fallback: string[] = []): string[] => {
+                if (!Array.isArray(value)) return fallback;
+                const unique = Array.from(new Set<string>(value.filter(id => typeof id === 'string' && id)));
+                return unique.length || !value.length ? unique : fallback;
+            };
+            const completedLevels: number[] = Array.isArray(parsed.completedLevels)
+                ? Array.from(new Set<number>(parsed.completedLevels.filter(validLevel))) : [];
+            const gardenPlots = Array.isArray(parsed.gardenPlots) ? def.gardenPlots.map((_, i) => {
+                const plot = parsed.gardenPlots[i];
+                const crop = GARDEN_CROPS.find(c => c.id === plot?.cropId);
+                if (!crop) return { cropId: null, progress: 0 };
+                const progress = Number.isSafeInteger(plot.progress) ? plot.progress : 0;
+                return { cropId: crop.id, progress: Math.max(0, Math.min(progress, crop.levelsToGrow)) };
+            }) : def.gardenPlots;
             const frontier = unlockedThrough(validLevel(parsed.maxUnlockedLevel)
                 ? parsed.maxUnlockedLevel : parsed.currentLevel, completedLevels);
-            return {
+            const restored: SaveData = {
                 ...def,
                 ...parsed,
                 currentLevel: frontier,
@@ -142,15 +168,42 @@ export class SaveManager {
                 props: { ...def.props, ...(parsed.props || {}) },
                 roomWallStyle: { ...def.roomWallStyle, ...(parsed.roomWallStyle || {}) },
                 roomFloorStyle: { ...def.roomFloorStyle, ...(parsed.roomFloorStyle || {}) },
-                ownedRoomFinishes: Array.isArray(parsed.ownedRoomFinishes) ? parsed.ownedRoomFinishes : [],
-                ownedWallDecor: Array.isArray(parsed.ownedWallDecor) ? parsed.ownedWallDecor : [],
-                viewedZoneStories: Array.isArray(parsed.viewedZoneStories) ? parsed.viewedZoneStories : [],
+                claimedTasks: ids(parsed.claimedTasks),
+                claimedChests: ids(parsed.claimedChests),
+                unlockedCats: ids(parsed.unlockedCats, def.unlockedCats),
+                ownedFurniture: ids(parsed.ownedFurniture, def.ownedFurniture),
+                ownedHats: ids(parsed.ownedHats),
+                ownedThemes: ids(parsed.ownedThemes, def.ownedThemes),
+                furnitureStyleIndex: { ...def.furnitureStyleIndex, ...parsed.furnitureStyleIndex },
+                furniturePos: { ...parsed.furniturePos },
+                catEquippedHat: { ...parsed.catEquippedHat },
+                ownedRoomFinishes: ids(parsed.ownedRoomFinishes),
+                ownedWallDecor: ids(parsed.ownedWallDecor),
+                viewedZoneStories: ids(parsed.viewedZoneStories),
                 catAffection: { ...def.catAffection, ...(parsed.catAffection || {}) },
-                gardenPlots: Array.isArray(parsed.gardenPlots) && parsed.gardenPlots.length === 4
-                    ? parsed.gardenPlots
-                    : def.gardenPlots,
+                gardenPlots,
             };
+            // Recover integer strings from old saves without concatenating future rewards.
+            const count = (value: unknown): number => {
+                const n = typeof value === 'string' && /^[0-9]+$/.test(value) ? Number(value) : value;
+                return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : 0;
+            };
+            for (const key of ['fish', 'stars', 'gems', 'winStreak', 'bestWinStreak', 'totalMatches',
+                'totalPets', 'totalHarvests', 'totalWishesFulfilled', 'totalGachaSpins',
+                'totalRushOrdersServed', 'checkInDaysClaimed'] as const) {
+                restored[key] = count(restored[key]);
+            }
+            for (const key of ['undo', 'magnet', 'extraSlot', 'shuffle'] as const) {
+                restored.props[key] = count(restored.props[key]);
+            }
+            for (const id of Object.keys(restored.catAffection)) {
+                restored.catAffection[id] = count(restored.catAffection[id]);
+            }
+            restored.lastOnlineTimestamp = count(restored.lastOnlineTimestamp) || def.lastOnlineTimestamp;
+            return restored;
         } catch {
+            // A fallback session must never overwrite a profile we could not read.
+            this.readBlocked = true;
             return this.createDefault();
         }
     }
@@ -177,12 +230,22 @@ export class SaveManager {
         this.save();
     }
 
+    public flushIfDue(): void {
+        if (Date.now() >= (this.retryAt || this.data.lastOnlineTimestamp + 60000)) this.save();
+    }
+
     public save(): void {
+        if (this.readBlocked) return;
+        const now = Date.now();
+        this.data.lastOnlineTimestamp = now;
         try {
-            this.data.lastOnlineTimestamp = Date.now();
             sys.localStorage.setItem(SAVE_KEY, JSON.stringify(this.data));
+            this.retryAt = 0;
+            this.retryDelay = 2000;
         } catch {
-            // Ignore storage errors
+            // Retry the latest state without replaying an award or purchase.
+            this.retryAt = now + this.retryDelay;
+            this.retryDelay = Math.min(30000, this.retryDelay * 2);
         }
     }
 
@@ -191,9 +254,15 @@ export class SaveManager {
         this.save();
     }
 
-    public spendFish(amount: number): boolean {
+    // Purchases persist the debit and the item together, never a debit alone.
+    private debitFish(amount: number): boolean {
         if (this.data.fish < amount) return false;
         this.data.fish -= amount;
+        return true;
+    }
+
+    public spendFish(amount: number): boolean {
+        if (!this.debitFish(amount)) return false;
         this.save();
         return true;
     }
@@ -334,9 +403,11 @@ export class SaveManager {
         this.save();
     }
 
-    public recordPet(): void {
+    public recordPet(catId: string, fulfilledWish: boolean) {
         this.data.totalPets += 1;
-        this.save();
+        if (fulfilledWish) return this.recordWishFulfilled(catId, 10);
+        this.data.fish += 1;
+        return this.addCatAffection(catId, 2);
     }
 
     public getWinStreakTier(): number {
@@ -410,9 +481,14 @@ export class SaveManager {
         this.save();
     }
 
-    public unlockCat(catId: string): boolean {
-        if (this.data.unlockedCats.indexOf(catId) !== -1) return false;
+    private addCat(catId: string): boolean {
+        if (this.data.unlockedCats.includes(catId)) return false;
         this.data.unlockedCats.push(catId);
+        return true;
+    }
+
+    public unlockCat(catId: string): boolean {
+        if (!this.addCat(catId)) return false;
         this.save();
         return true;
     }
@@ -422,8 +498,7 @@ export class SaveManager {
         if (!def) return { ok: false };
         if (this.data.ownedFurniture.indexOf(furnId) !== -1) return { ok: true };
         // Store payment together with ownership and style, even if the game closes during construction.
-        if (this.data.fish < def.cost) return { ok: false };
-        this.data.fish -= def.cost;
+        if (!this.debitFish(def.cost)) return { ok: false };
 
         const prevCount = this.data.ownedFurniture.length;
         this.data.ownedFurniture.push(furnId);
@@ -431,7 +506,7 @@ export class SaveManager {
         const newCount = this.data.ownedFurniture.length;
 
         let unlockedCat: string | undefined;
-        if (def.attractCatId && this.unlockCat(def.attractCatId)) {
+        if (def.attractCatId && this.addCat(def.attractCatId)) {
             unlockedCat = def.attractCatId;
         }
 
@@ -455,7 +530,7 @@ export class SaveManager {
             this.data.furnitureStyleIndex[furnId] = 0;
         }
         let unlockedCat: string | undefined;
-        if (def.attractCatId && this.unlockCat(def.attractCatId)) {
+        if (def.attractCatId && this.addCat(def.attractCatId)) {
             unlockedCat = def.attractCatId;
         }
         this.save();
@@ -482,7 +557,7 @@ export class SaveManager {
         const def = CAT_HATS.find(h => h.id === hatId);
         if (!def) return false;
         if (this.data.ownedHats.indexOf(hatId) !== -1) return true;
-        if (!this.spendFish(def.cost)) return false;
+        if (!this.debitFish(def.cost)) return false;
         this.data.ownedHats.push(hatId);
         this.save();
         return true;
@@ -502,7 +577,7 @@ export class SaveManager {
         const def = ROOM_THEMES.find(t => t.id === themeId);
         if (!def) return false;
         if (this.data.ownedThemes.indexOf(themeId) === -1) {
-            if (!this.spendFish(def.cost)) return false;
+            if (!this.debitFish(def.cost)) return false;
             this.data.ownedThemes.push(themeId);
         }
         this.data.activeThemeId = themeId;
@@ -515,7 +590,7 @@ export class SaveManager {
         const plot = this.data.gardenPlots[plotIndex];
         const crop = GARDEN_CROPS.find(c => c.id === cropId);
         if (!plot || !crop || plot.cropId !== null) return false;
-        if (!this.spendFish(crop.seedCost)) return false;
+        if (!this.debitFish(crop.seedCost)) return false;
         plot.cropId = cropId;
         plot.progress = 0;
         this.save();
@@ -557,7 +632,7 @@ export class SaveManager {
         if (!def) return false;
         const key = `${zoneId}_${kind}_${styleId}`;
         if (styleId !== 'default' && this.data.ownedRoomFinishes.indexOf(key) === -1) {
-            if (!this.spendFish(def.cost)) return false;
+            if (!this.debitFish(def.cost)) return false;
             this.data.ownedRoomFinishes.push(key);
         }
         if (kind === 'wall') {

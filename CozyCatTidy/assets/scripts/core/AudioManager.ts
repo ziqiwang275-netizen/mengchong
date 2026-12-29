@@ -1,5 +1,5 @@
 import { AudioClip, AudioSource, Node, sys } from 'cc';
-import { withBundle } from './ResourceLoader';
+import { LEVEL_LOAD_SECONDS, withBundle } from './ResourceLoader';
 import { bundleIndex } from './BundleIndex';
 import { SaveManager } from './SaveManager';
 import { ManorAudio } from './ManorAudio';
@@ -90,7 +90,8 @@ export class AudioManager {
     private _bgmSource: AudioSource | null = null;
     private voices = new Map<Layer, Voice>();
     private _clips = new Map<string, AudioClip>();
-    private loading = new Set<string>();
+    private strokeRetry = new Map<string, number>();
+    private loading = new Map<string, { remaining: number; expire: () => void }>();
     private _activeBgmName: typeof tracks[Track] = tracks.cozy;
     private roomTrack: 'cozy' | 'stars' = 'cozy';
     private roomChangeTime = 0;
@@ -149,6 +150,10 @@ export class AudioManager {
         this.hidden = true;
         this.musicRequested = false;
         this.voices.clear();
+        this.loading.clear();
+        this._clips.clear();
+        this.strokeRetry.clear();
+        if (AudioManager._instance === this) AudioManager._instance = null;
         this._bgmSource = null; // The host owns and destroys the audio nodes.
     }
 
@@ -189,19 +194,24 @@ export class AudioManager {
     // pending cue on that layer can still be relevant when the file arrives.
     private loadClip(name: string, allowRetry = true): void {
         if (this._clips.has(name) || this.loading.has(name)) return;
-        this.loading.add(name);
         const done = (err: Error | null, clip?: AudioClip) => {
+            if (this.loading.get(name) !== request) return;
             this.loading.delete(name);
             const voice = this.voices.get(layerOf(name));
             const cue = voice?.pending;
             if (voice && cue?.name === name) voice.pending = undefined;
             if (err || !clip) {
-                if (name !== this._activeBgmName) return;
+                if (name !== this._activeBgmName) {
+                    // Continuous scrubbing can produce many samples per frame while offline.
+                    if (name.startsWith('asmr_loop_')) this.strokeRetry.set(name, 1.25);
+                    return;
+                }
                 if (name === tracks.welcome) this.setBgmTrack(this.roomTrack);
                 else if (allowRetry && !this.hidden && SaveManager.instance.data.bgmEnabled
                     && !SaveManager.instance.data.asmrPureMode) this.musicRetryIn = 1.25;
                 return;
             }
+            this.strokeRetry.delete(name);
             this._clips.set(name, clip);
             if (name === this._activeBgmName || (name === 'bgm_cozy' && !this._clips.has(this._activeBgmName))) {
                 this.refreshBgm();
@@ -209,9 +219,15 @@ export class AudioManager {
                 this.playCue(voice, cue, clip);
             }
         };
+        // Bundle discovery has its own timeout. Time the file separately, using
+        // foreground time so a suspended game doesn't expire all clips on resume.
+        const request = { remaining: Infinity, expire: () => done(new Error('Audio file timed out')) };
+        this.loading.set(name, request);
         const path = `audio/${name}`;
         withBundle(path, bundle => {
+            if (this.loading.get(name) !== request) return;
             if (!bundle) return done(new Error('Audio bundle unavailable'));
+            request.remaining = LEVEL_LOAD_SECONDS;
             bundle.load(path, AudioClip, done);
         });
     }
@@ -279,6 +295,13 @@ export class AudioManager {
         if (this.musicRetryIn > 0) {
             this.musicRetryIn = Math.max(0, this.musicRetryIn - dt);
             if (!this.musicRetryIn) this.loadClip(this._activeBgmName, false);
+        }
+        if (this.strokeRetry.size) this.strokeRetry.forEach((remaining, name) => {
+            if (remaining <= dt) this.strokeRetry.delete(name);
+            else this.strokeRetry.set(name, remaining - dt);
+        });
+        for (const request of this.loading.values()) {
+            if ((request.remaining -= dt) <= 0) request.expire();
         }
         if (!this.musicRequested || (this.waitingForGesture && !source.playing)) return;
         const step = Math.min(dt, 0.08);
@@ -382,6 +405,7 @@ export class AudioManager {
         const voice = this.voices.get('detail');
         if (!voice || this.hidden || !SaveManager.instance.data.sfxEnabled) return;
         const name = 'asmr_loop_' + texture;
+        if (this.strokeRetry.has(name)) return;
         const cue = voice.pending ?? voice.last;
         if (cue?.name === name) {
             cue.time = Date.now();

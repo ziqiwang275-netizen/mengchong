@@ -92,10 +92,11 @@ interface BoardSnapshot {
         lockCount: number;
     }[];
     movesCount: number;
+    extraBonusFish: number;
 }
 
 export interface GameplayCallbacks {
-    onWin: (bonusFish: number, adoptedCatId?: string) => void;
+    onWin: (bonusFish: number, adoptedCatId?: string, revealDelay?: number) => void;
     onLose: (reason: string) => void;
     onBackHome: () => void;
     onWatchAd: (desc: string, onReward: () => void, onCancel?: () => void) => void;
@@ -149,6 +150,7 @@ export class ShelfSortGame {
     private conveyorTimer = 0;
 
     private currentOrderItem: string | null = null;
+    private currentOrderCat: string | null = null;
     private orderTimeLeft = 0;
     private readonly ORDER_DURATION = 28;
     private orderStreak = 0;
@@ -402,6 +404,7 @@ export class ShelfSortGame {
                 lockCount: s.lockCount,
             })),
             movesCount: this.movesCount,
+            extraBonusFish: this.extraBonusFish,
         };
     }
 
@@ -691,6 +694,8 @@ export class ShelfSortGame {
             .delay(0.45)
             .call(() => {
                 if (this.finished) return;
+                // A player can already be dragging one of the products being removed.
+                this.cancelGesture();
                 this.showNotice(fmt`${SaveManager.instance.data.winStreak} 连胜，开局清除 ${autoClears} 组`);
                 for (let k = 0; k < autoClears; k++) {
                     if (this.remainingTriples <= 2) break;
@@ -995,11 +1000,8 @@ export class ShelfSortGame {
         // Locked Glass Cabinet slots (unlock automatically after completing N matches!)
         if (this.cfg.hasLockedCabinet && this.slots.length >= 6) {
             // Layer promotion can leave just one untaped cubby with room for a move.
-            let reserved: SlotData | undefined;
-            if (!this.level.isDailyChallenge && this.level.id >= 1 && this.level.id <= LEVELS.length) {
-                const open = this.slots.filter(s => !s.taped && s.layers[0].includes(null));
-                if (open.length === 1) reserved = open[0];
-            }
+            const open = this.slots.filter(s => !s.taped && s.layers[0].includes(null));
+            const reserved = open.length === 1 ? open[0] : undefined;
             const cabinet = this.slots.find(s =>
                 s.index >= cols && !s.taped && s !== reserved && s.layers[0].some(x => x !== null));
             if (cabinet) cabinet.lockCount = 2;
@@ -1705,7 +1707,8 @@ export class ShelfSortGame {
         } else {
             const baseGain = this.activeBuff === 'fever_master' ? 50 : 34;
             const goldGain = isGolden ? 20 : 0;
-            this.feverEnergy = Math.min(100, this.feverEnergy + baseGain + goldGain);
+            const vipGain = this.cfg.hasOrders && this.currentOrderItem === matchedId ? 20 : 0;
+            this.feverEnergy = Math.min(100, this.feverEnergy + baseGain + goldGain + vipGain);
             this.updateFeverBar();
             if (this.feverEnergy >= 100 && this.remainingTriples > 0) {
                 this.triggerFeverTime();
@@ -1727,10 +1730,6 @@ export class ShelfSortGame {
             const streakAdd = (this.orderStreak - 1) * 6;
             const ordReward = baseOrd + streakAdd;
             this.orderBonusFish += ordReward;
-            if (this.feverTimeLeft <= 0) {
-                this.feverEnergy = Math.min(100, this.feverEnergy + 20);
-                this.updateFeverBar();
-            }
             this.showReward(ordReward);
             if (this.vipCheck) {
                 this.vipCheck.string = tr(this.orderStreak > 1 ? fmt`✓ ${this.orderStreak} 连单` : '✓ 已送达');
@@ -1791,6 +1790,7 @@ export class ShelfSortGame {
         const available = Object.keys(counts).filter(id => counts[id] >= 3);
         if (available.length === 0) {
             this.currentOrderItem = null;
+            this.currentOrderCat = null;
             this.orderTimeLeft = 0;
             this.updateOrderTimerBar();
             if (this.orderLabel) this.orderLabel.string = tr('全部 VIP 订单已完成喵~');
@@ -1804,10 +1804,11 @@ export class ShelfSortGame {
         const unlocked = SaveManager.instance.data.unlockedCats;
         const catId = unlocked[Math.floor(Math.random() * unlocked.length)] || 'cat_orange';
         const catDef = CATS.find(c => c.id === catId) || CATS[0];
+        this.currentOrderCat = catDef.id;
         if (this.mascotCatNode && this.mascotCatNode.isValid) {
             const sp = this.mascotCatNode.getComponent(Sprite);
             AssetManager.loadSpriteFrame(catDef.texture, sf => {
-                if (sf && sp && sp.isValid) sp.spriteFrame = sf;
+                if (sf && sp?.isValid && this.currentOrderCat === catDef.id) sp.spriteFrame = sf;
             });
         }
 
@@ -1841,7 +1842,7 @@ export class ShelfSortGame {
 
     private shiftConveyorRow(): void {
         const cols = this.cfg.cols;
-        if (cols < 2) return;
+        if (cols < 2 || !this.hasUnlockedSpace()) return;
         const rowSlots = this.slots.slice(0, cols);
         if (rowSlots.some(s => s.taped || s.pawBlocked || s.lockCount > 0)) return;
 
@@ -1939,6 +1940,29 @@ export class ShelfSortGame {
         this.packTone = 0;
     }
 
+    // Tape and paws can be removed by tapping. Glass requires an actual match.
+    private hasUnlockedSpace(): boolean {
+        return this.slots.some(s => !s.lockCount && s.layers[0].includes(null));
+    }
+
+    private needsCabinetRescue(): boolean {
+        if (!this.slots.some(s => s.lockCount > 0)) return false;
+        if (!this.hasUnlockedSpace() && this.slots.some(s => s.layers[0].includes(null))) return true;
+        const counts = new Map<string, number>();
+        for (const slot of this.slots) {
+            if (slot.lockCount > 0) continue;
+            for (const layer of slot.layers) {
+                for (const id of layer) {
+                    if (!id) continue;
+                    const n = (counts.get(id) || 0) + 1;
+                    if (n === 3) return false;
+                    counts.set(id, n);
+                }
+            }
+        }
+        return true;
+    }
+
     private checkWinOrDeadlock(): void {
         if (this.finished) return;
         const leftCount = this.countRemainingItems();
@@ -1957,15 +1981,7 @@ export class ShelfSortGame {
             return;
         }
 
-        // Anti-softlock safety: if unlocked slots hold < 3 items, auto-pop any remaining locked cabinets!
-        let unlockedItems = 0;
-        for (const s of this.slots) {
-            if (s.lockCount > 0) continue;
-            for (const l of s.layers) {
-                for (const id of l) if (id) unlockedItems++;
-            }
-        }
-        if (unlockedItems < 3 && this.slots.some(s => s.lockCount > 0)) {
+        if (this.needsCabinetRescue()) {
             for (const s of this.slots) {
                 if (s.lockCount > 0) {
                     s.lockCount = 0;
@@ -1978,19 +1994,16 @@ export class ShelfSortGame {
         }
         this.playShelfSounds();
 
-        const hasAnyEmpty = this.slots.some(s => !s.taped && !s.pawBlocked && s.lockCount === 0 && s.layers[0].some(x => x === null));
-        const hasTapRescue = this.slots.some(s => s.taped || s.pawBlocked);
-        if (!hasAnyEmpty && !hasTapRescue) {
+        if (!this.hasUnlockedSpace()) {
             const p = SaveManager.instance.data.props;
             const rescueKey = !this.extraSlotAdded && (p.extraSlot > 0 || REWARDED_ADS_ENABLED) ? 'extraSlot'
                 : p.magnet > 0 || REWARDED_ADS_ENABLED ? 'magnet'
-                : this.history.length && p.undo > 0 ? 'undo'
-                : p.shuffle > 0 ? 'shuffle' : null;
+                : this.history.length && p.undo > 0 ? 'undo' : null;
             if (!rescueKey) {
                 this.showNotice('货架已满，可返回庄园重新挑战', 4, 'full');
                 return;
             }
-            const names = { extraSlot: '加收纳筐', magnet: '魔法打包', undo: '撤销', shuffle: '逗猫洗牌' };
+            const names = { extraSlot: '加收纳筐', magnet: '魔法打包', undo: '撤销' };
             this.showNotice(tr('货架已满，试试') + tr(names[rescueKey]), 4, 'full');
             const rescueBtn = this.propButtons[rescueKey];
             if (rescueBtn && rescueBtn.isValid) {
@@ -2055,6 +2068,11 @@ export class ShelfSortGame {
                 this.renderSlot(this.slots[i]);
             }
             this.movesCount = snap.movesCount;
+            if (this.extraBonusFish !== snap.extraBonusFish) {
+                this.extraBonusFish = snap.extraBonusFish;
+                this.rewardPill.active = false;
+                this.rewardTime = this.mergeUntil = 0;
+            }
             AudioManager.instance.playSfx('sfx_pickup');
             this.syncRemainingTriples();
         });
@@ -2101,6 +2119,12 @@ export class ShelfSortGame {
     }
 
     private useShuffle(): void {
+        // A shuffle only permutes occupied positions and breaks pre-matches.
+        // On a full board it cannot help and would erase the last undo.
+        if (!this.hasUnlockedSpace()) {
+            this.checkWinOrDeadlock();
+            return;
+        }
         const coords: { slot: SlotData; pos: number }[] = [];
         const items: string[] = [];
         for (const s of this.slots) {
@@ -2112,7 +2136,8 @@ export class ShelfSortGame {
                 }
             }
         }
-        if (items.length < 2) {
+        const revealsMystery = coords.some(({ slot, pos }) => slot.mysteryMask[pos]);
+        if (items.length < 2 || (!revealsMystery && items.every(id => id === items[0]))) {
             this.showNotice('商品太少，暂时无需洗牌');
             return;
         }
@@ -2121,6 +2146,7 @@ export class ShelfSortGame {
             this.history = [];
             this.selected = null;
             this.setSlotHighlight(null);
+            const original = items.slice();
             for (let i = items.length - 1; i > 0; i--) {
                 const j = Math.floor(Math.random() * (i + 1));
                 [items[i], items[j]] = [items[j], items[i]];
@@ -2130,6 +2156,17 @@ export class ShelfSortGame {
                 c.slot.mysteryMask[c.pos] = false; // Shuffle reveals mysteries as a nice tactical perk!
             });
             this.breakPreMatchesAllLayers(true);
+            // Duplicate items or triple prevention can restore the original layout.
+            // Swap within a mixed shelf first. If all shelves are uniform, swapping
+            // across two different ones cannot form a new triple.
+            if (!revealsMystery && coords.every(({ slot, pos }, i) => slot.layers[0][pos] === original[i])) {
+                const mixed = coords.findIndex(({ slot }, i) =>
+                    i > 0 && slot === coords[i - 1].slot && original[i] !== original[i - 1]);
+                const i = mixed > 0 ? mixed : original.findIndex(id => id !== original[0]);
+                const j = mixed > 0 ? i - 1 : 0;
+                coords[i].slot.layers[0][coords[i].pos] = original[j];
+                coords[j].slot.layers[0][coords[j].pos] = original[i];
+            }
             this.slots.forEach(s => this.renderSlot(s));
             AudioManager.instance.playSfx('sfx_meow');
             this.showNotice('已重新排布并拆开盲盒');
