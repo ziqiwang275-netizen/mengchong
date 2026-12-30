@@ -28,6 +28,16 @@
 - 60 个精选关卡包括 25 关货架分拣、10 关甜品出餐、12 关空间装箱和 13 关 ASMR 彩蛋。第 61 关起进入无限模式。
 - 经营系统包括繁华等级、离线收益、签到、每日挑战、任务、宝箱、星愿扭蛋、花圃和头饰。支持中英文切换，激励广告入口已隐藏。
 
+## BuzzoGame 网站交付 V1
+
+网站首发版为 Beta v0.1.0。`tools/buzzogame.cjs` 在核对来源后、启动 Creator 前，仅将隔离网站工程的 `package.json.version` 设为 `0.1.0`。导出时复核并读取该版本生成 `release.json.gameVersion`。微信构建使用的原工程版本保留为 `0.0.5`。资源目录仍使用运行包 SHA-256 的前 12 位。
+
+在 `release/buzzogame` 的仓库根目录运行 `node tools/resume_web.cjs --buzzogame`。固定构建环境为 Windows、Creator 3.8.8、Node 24.22.3、Python 3.12.14、Creator 自带 TypeScript 5.8.2 和 cwebp 1.4.0。通过当前终端的 `COCOS_CREATOR`、`TYPESCRIPT_PATH`、`PYTHON`、`CWEBP_PATH` 指定已有工具。Windows 的 Creator 自带 cwebp 1.0.2 不符合网站基线，需将 `CWEBP_PATH` 指向已核验的 1.4.0 可执行文件。编码参数为 `-quiet -lossless -exact -m 3`。更换环境或工具后须重新独立构建两次并逐文件复核。
+
+构建只处理 `CozyCatTidy/build/buzzogame-*/` 下的新副本。以命令成功结束时打印的子目录为交付根。干净提交输出到 `delivery/`。有本地修改时输出到 `LOCAL-UNCOMMITTED/`，清单中的 commit 仅指示基线，禁止将该目录作为正式来源交付。提交后须用干净工作区重建，平台独立审核来源及素材许可。
+
+交付根仅含 `release.json`、`files.json` 和 `game-assets/cozy-cat/<version>/`。本地静态服务只指向版本目录，入口为 `index.html`。清单按目录逐层排序、递归，版本取平台整包 SHA-256 前 12 位。每次完整构建，保留旧包，平台按文件摘要核对增量。构建不会上传或发布。
+
 ## 运行和检查
 
 仅微信本机模拟器调试时在仓库根目录运行 `node tools/build_wechat.cjs --devtools`，按[微信本机调试](PROJECT_HANDOFF.md#微信本机调试)准备隔离存档和本机资源服务。手机无法直接访问电脑的回环地址。 真机和微信上传包禁止使用该参数。

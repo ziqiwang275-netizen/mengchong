@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-module.exports = function checkBuiltSave(out) {
+module.exports = function checkBuiltSave(out, buzzogame = false) {
     let raw;
     const modules = new Map();
     const cc = {
@@ -65,6 +65,40 @@ module.exports = function checkBuiltSave(out) {
     storage.setItem = setItem;
     retry.save();
     assert.equal(new SaveManager().data.fish, 3801);
+    if (buzzogame) {
+        for (const value of ['', '{', 'null', '[]', '{}', '{"futureProfile":{"fish":753}}']) {
+            raw = value;
+            const blocked = new SaveManager();
+            assert.equal(blocked.storageIssue, 'read');
+            blocked.addFish(5);
+            blocked.save();
+            assert.equal(raw, value, '不能覆盖无法识别的存档');
+        }
+        raw = JSON.stringify({ fish: '75', stars: -1, props: { undo: '2' }, currentLevel: 3 });
+        const old = new SaveManager();
+        assert.equal(old.data.fish, 75);
+        assert.equal(old.data.stars, 0);
+        assert.equal(old.data.props.undo, 2);
+        assert.equal(old.data.maxUnlockedLevel, 3);
+        const fields = {
+            ...inventory, currentLevel: 61, maxUnlockedLevel: 61, fish: 310, stars: 5, gems: 22,
+            props: { undo: 1, magnet: 0, extraSlot: 3, shuffle: 2 }, catAffection: { cat_orange: 33 },
+            furniturePos: { furn_rug: { x: 0, y: -174 } }, furnitureStyleIndex: { furn_counter: 0, furn_rug: 1 },
+            roomWallStyle: { shop: 'sweet_pink' }, roomFloorStyle: { shop: 'cream_tile' },
+            ownedRoomFinishes: ['shop_wall_sweet_pink', 'shop_floor_cream_tile'], ownedWallDecor: ids(cfg.WALL_DECORS),
+            gardenPlots: [{ cropId: 'crop_catnip', progress: 1 }, ...Array.from({ length: 3 }, () => ({ cropId: null, progress: 0 }))],
+            checkInDaysClaimed: 2, lastCheckInDate: '2026-12-28',
+            winStreak: 3, bestWinStreak: 6, bgmEnabled: false, sfxEnabled: true, asmrPureMode: true,
+            packingHintConfirmed: true, firstPartySeen: true, firstRugGuideSkipped: true,
+        };
+        raw = JSON.stringify(fields);
+        new SaveManager().save();
+        const data = new SaveManager().data;
+        for (const key of Object.keys(fields)) {
+            assert.deepEqual(JSON.parse(JSON.stringify(data[key])), fields[key], key);
+        }
+        console.log('PASS BuzzoGame v3: legacy, invalid, unknown and full inventory saves');
+    }
     console.log('PASS Creator save reload: furniture, cats, levels, tasks, chests, hats and storage failures');
 
     // Run the emitted loader as well, with an isolated fake native queue.

@@ -27,7 +27,8 @@ function check(command, ...args) {
 if (Number(process.versions.node.split('.')[0]) < 18) throw Error('请使用 Node.js 18 或更新版本');
 if (!fs.existsSync(creator)) throw Error('请将 COCOS_CREATOR 指向 Cocos Creator 3.8.8 的可执行文件');
 if (!fs.existsSync(tsc)) throw Error('请将 TYPESCRIPT_PATH 指向 Creator 自带的 typescript 目录');
-console.log('Cozy Cat Tidy v' + require('../CozyCatTidy/package.json').version, 'Creator', creator, 'Node', process.version);
+const source = buzzogame?.inspectSource(creator);
+console.log('Cozy Cat Tidy v' + (source?.gameVersion ?? require('../CozyCatTidy/package.json').version), 'Creator', creator, 'Node', process.version);
 check(python, '-c', 'import sys; print(sys.version); sys.exit(0 if sys.version_info[0] == 3 else "Python 3 required")');
 for (const file of fs.readdirSync(__dirname).filter(f => /^regression.*\.cjs$/.test(f)).sort()) {
     console.log(file);
@@ -42,7 +43,9 @@ const work = fs.mkdtempSync(path.join(builds, buzzogame ? 'buzzogame-' : 'resume
 const copy = path.join(work, 'CozyCatTidy');
 fs.mkdirSync(copy);
 for (const entry of ['assets', 'settings', 'package.json', 'tsconfig.json', 'build-config-web.json']) {
-    fs.cpSync(path.join(project, entry), path.join(copy, entry), { recursive: true });
+    fs.cpSync(path.join(project, entry), path.join(copy, entry), {
+        recursive: true, ...(buzzogame && { filter: file => path.basename(file) !== '.DS_Store' }),
+    });
 }
 // Only the disposable CLI project loads this extension, never the working editor or the game.
 if (mac && require(path.join(copy, 'package.json')).creator?.version === '3.8.8') {
@@ -57,7 +60,7 @@ if (mac && require(path.join(copy, 'package.json')).creator?.version === '3.8.8'
 const log = path.join(work, 'creator.log');
 const output = path.join(copy, 'build/web-mobile');
 if (buzzogame) console.log('BuzzoGame 隔离构建', work);
-const packages = buzzogame?.prepare(copy, creator);
+const packages = buzzogame?.prepare(copy, source);
 console.log('正在构建 Web Mobile，日志位于', log);
 const fd = fs.openSync(log, 'w');
 const build = spawnSync(creator, ['--project', copy, '--build', 'configPath=' + path.join(copy, 'build-config-web.json')],
@@ -68,11 +71,12 @@ if (![0, 36].includes(build.status) || !/build Task \(web-mobile\) Finished/i.te
     || !fs.existsSync(path.join(output, 'index.html'))) {
     throw Error(`Web Mobile 构建未确认完成，退出码 ${build.status}，请检查 ${log}`);
 }
+buzzogame?.checkBuild(output, log);
 check(process.execPath, tsc, '-p', copy, '--noEmit', '--skipLibCheck', '--lib', 'es2020,dom');
-require('./check_built_save.cjs')(output);
+require('./check_built_save.cjs')(output, !!buzzogame);
 // A late helper can still write to the inherited descriptor after the CLI returns.
 if (mac && /:ERROR:(mach_port_rendezvous|shared_memory_switch)\.cc\(/.test(fs.readFileSync(log, 'utf8'))) {
     throw Error(`Creator 退出时仍有进程通信错误，请检查 ${log}`);
 }
-if (buzzogame) buzzogame.exportPackage(output, work, packages);
+if (buzzogame) buzzogame.exportPackage(output, work, packages, source);
 else check(process.execPath, path.join(__dirname, 'preview_ui.cjs'), output);
