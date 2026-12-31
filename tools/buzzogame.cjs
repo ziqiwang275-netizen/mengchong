@@ -145,6 +145,14 @@ function prepare(copy, { source: origin, encoder }) {
     const manifest = path.join(copy, 'package.json');
     write(manifest, { ...read(manifest), version: websiteVersion });
     assert.equal(read(manifest).version, websiteVersion);
+    // Keep the first shop pose stable behind the platform cover. The original
+    // loader and retry timers still tick, and all visible art must be ready.
+    const app = path.join(copy, 'assets/scripts/GameApp.ts');
+    const appCode = fs.readFileSync(app, 'utf8');
+    const update = 'this.homeView.update(dt, !!this.popupRoot?.children.length);';
+    assert.equal(appCode.split(update).length, 2, '请核对首屏更新路径');
+    fs.writeFileSync(app, appCode.replace(update,
+        'this.homeView.update(this.site && !this.site.ready ? 0 : dt, !!this.popupRoot?.children.length);'));
     // Only this disposable Web project rejects opaque/future saves. Reuse the
     // existing readBlocked error path, including its player-facing warning.
     const save = path.join(copy, 'assets/scripts/core/SaveManager.ts');
@@ -221,7 +229,7 @@ function prepare(copy, { source: origin, encoder }) {
     return groups;
 }
 
-function prepareEntry(output) {
+function prepareEntry(output, groups) {
     // Creator 3.8.8 cancels every touch. In a cross-origin WebKit frame the
     // first native tap must finish for Web Audio to receive user activation.
     // Change only this export's touch handler. Fail closed on engine changes.
@@ -239,11 +247,18 @@ function prepareEntry(output) {
         assert(fs.existsSync(path.join(output, href)), href);
         hints.push('<link rel="preload" href="' + href + '" as="' + as + '"' + (cors ? ' crossorigin' : '') + '>');
     }
-    for (const file of ['index.js', 'application.js', 'cocos-js/cc.js']) preload(file, 'script', false);
-    for (const file of ['src/settings.json', 'src/effect.bin']) preload(file, 'fetch', true);
+    for (const file of ['index.js', 'application.js', 'cocos-js/cc.js', 'src/chunks/bundle.js']) preload(file, 'script', false);
+    for (const file of ['src/import-map.json', 'src/settings.json', 'src/effect.bin']) preload(file, 'fetch', true);
     for (const name of ['internal', 'resources', 'main']) {
         preload('assets/' + name + '/index.js', 'script', true);
         preload('assets/' + name + '/config.json', 'fetch', true);
+    }
+    // Let the browser fetch the shared shop art during engine initialization
+    // and splash. No game session, sounds or future levels are prefetched.
+    for (const item of groups.get('resources')) {
+        if (!/^textures\/shopHome\/(room|counter|play|mission|pill|boards|orangeSit)$/.test(item.key)) continue;
+        const {uuid, dest} = item;
+        preload('assets/resources/native/' + uuid.slice(0, 2) + '/' + uuid + path.extname(dest), 'image', true);
     }
     const page = path.join(output, 'index.html');
     const html = fs.readFileSync(page, 'utf8')
@@ -332,7 +347,7 @@ function exportPackage(output, work, groups, build) {
     // Keep Creator branding, but don't hold the first scene for two seconds.
     cfg.splashScreen.totalTime = 400;
     write(settings, cfg);
-    prepareEntry(output);
+    prepareEntry(output, groups);
     // Match the site's packageIndex traversal and digest. Keep metadata outside the served directory.
     const { entries, sha256, version, totalBytes } = packageIndex(output);
     const { source, webpVersion } = build;
