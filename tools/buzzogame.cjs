@@ -247,7 +247,12 @@ function prepareEntry(output, groups) {
         assert(fs.existsSync(path.join(output, href)), href);
         hints.push('<link rel="preload" href="' + href + '" as="' + as + '"' + (cors ? ' crossorigin' : '') + '>');
     }
-    for (const file of ['index.js', 'application.js', 'cocos-js/cc.js', 'src/chunks/bundle.js']) preload(file, 'script', false);
+    // Fetch the parser-blocking loader and engine before the shop images.
+    for (const file of ['src/polyfills.bundle.js', 'src/system.bundle.js', 'cocos-js/cc.js']) {
+        assert(fs.existsSync(path.join(output, file)));
+        hints.push('<link rel="preload" href="' + file + '" as="script" fetchpriority="high">');
+    }
+    for (const file of ['index.js', 'application.js', 'src/chunks/bundle.js']) preload(file, 'script', false);
     for (const file of ['src/import-map.json', 'src/settings.json', 'src/effect.bin']) preload(file, 'fetch', true);
     for (const name of ['internal', 'resources', 'main']) {
         preload('assets/' + name + '/index.js', 'script', true);
