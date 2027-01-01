@@ -136,7 +136,41 @@ function canConvert(file) {
     return false;
 }
 
-function prepare(copy, { source: origin, encoder }) {
+// Web build copy only. Preserve exact alpha, dimensions and fully transparent RGB.
+async function webPixels(png) {
+    const sharp = require('sharp')
+    assert.equal(sharp.versions.sharp, '0.34.5')
+    const { data, info: { width, height } } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject:true })
+    const pixels = Buffer.from(data)
+    for (let i=0; i<data.length; i+=4) {
+        if (!data[i+3]) continue
+        for (let j=i; j<i+3; j++) pixels[j] = Math.min(255, (data[j]+2) & ~3)
+    }
+    const encoded = await sharp(pixels, {raw:{width,height,channels:4}}).png().toBuffer()
+    async function check(file) {
+        const out = await sharp(file).ensureAlpha().raw().toBuffer({resolveWithObject:true})
+        assert.equal(out.info.width,width)
+        assert.equal(out.info.height,height)
+        assert(out.data.equals(pixels),'Unexpected encoder pixel changes')
+        let error=0, count=0
+        for (let i=0; i<data.length; i+=4) {
+            assert.equal(out.data[i+3],data[i+3])
+            if (!data[i+3]) continue
+            for (let j=i; j<i+3; j++) {
+                const diff = Math.abs(out.data[j]-data[j])
+                assert(diff<=2)
+                error += diff*diff
+                count++
+            }
+        }
+        const psnr = 10*Math.log10(255*255*count/error)
+        assert(psnr>=46,'RGB quality check failed')
+        console.log('Web RGB',path.basename(png),width,height,'PSNR',psnr.toFixed(2))
+    }
+    return { encoded, check }
+}
+
+async function prepare(copy, { source: origin, encoder }) {
     const build = fs.realpathSync(path.resolve(__dirname, '../CozyCatTidy/build'));
     assert.match(path.relative(build, fs.realpathSync(copy)).split(path.sep).join('/'),
         /^buzzogame-[\w-]+\/CozyCatTidy$/, '只能处理隔离构建副本');
@@ -205,8 +239,14 @@ function prepare(copy, { source: origin, encoder }) {
         if (canConvert(original)) {
             const webp = dest.slice(0, -4) + '.webp';
             assert(!fs.existsSync(webp), '同名 WebP 已存在 ' + rel);
-            const result = spawnSync(encoder, [...webpArgs, original, '-o', webp], { windowsHide: true });
+            const opening = /^textures\/(shopHome\/(counter|play|mission|orangeSit|orangeHi|orangeLook|sign)|cats\/cat_orange|furniture\/furn_rug_s0|a5\/cedar)$/.test(key);
+            const rgb = opening ? await webPixels(original) : null;
+            const input = rgb ? webp + '.input.png' : original;
+            if (rgb) fs.writeFileSync(input, rgb.encoded, {flag:'wx'});
+            const result = spawnSync(encoder, [...webpArgs, input, '-o', webp], { windowsHide:true });
+            if (rgb) fs.unlinkSync(input);
             assert.equal(result.status, 0, rel + ': ' + result.stderr);
+            if (rgb) await rgb.check(webp);
             const gain = fs.statSync(original).size - fs.statSync(webp).size;
             if (gain > 0) {
                 dest = webp;
@@ -225,7 +265,7 @@ function prepare(copy, { source: origin, encoder }) {
     }
     fs.writeFileSync(path.join(assets, 'scripts/core/BundleIndex.ts'),
         'export const bundleIndex: Record<string,string> = ' + JSON.stringify(index) + ';\n');
-    console.log('WebP 无损转换', converted, '节省 MiB', mib(saved));
+    console.log('WebP 转换（含首屏 RGB 量化）', converted, '节省 MiB', mib(saved));
     return groups;
 }
 

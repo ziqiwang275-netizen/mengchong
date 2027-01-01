@@ -60,7 +60,8 @@ if (mac && require(path.join(copy, 'package.json')).creator?.version === '3.8.8'
 const log = path.join(work, 'creator.log');
 const output = path.join(copy, 'build/web-mobile');
 if (buzzogame) console.log('BuzzoGame 隔离构建', work);
-const packages = buzzogame?.prepare(copy, source);
+async function buildWeb() {
+const packages = await buzzogame?.prepare(copy, source);
 console.log('正在构建 Web Mobile，日志位于', log);
 const fd = fs.openSync(log, 'w');
 const build = spawnSync(creator, ['--project', copy, '--build', 'configPath=' + path.join(copy, 'build-config-web.json')],
@@ -80,3 +81,5 @@ if (mac && /:ERROR:(mach_port_rendezvous|shared_memory_switch)\.cc\(/.test(fs.re
 }
 if (buzzogame) buzzogame.exportPackage(output, work, packages, source);
 else check(process.execPath, path.join(__dirname, 'preview_ui.cjs'), output);
+}
+buildWeb().catch(error => { console.error(error); process.exitCode = 1; });
