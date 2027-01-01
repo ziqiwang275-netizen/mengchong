@@ -1,0 +1,23 @@
+{
+  "event": "push",
+  "repository": "ziqiwang275-netizen/mengchong",
+  "ref": "refs/heads/release/buzzogame",
+  "stage": "preview",
+  "slug": "cozy-cat",
+  "gameVersion": "0.1.0",
+  "nodeVersion": "24.22.3",
+  "creatorVersion": "3.8.8",
+  "webpVersion": "1.4.0",
+  "webpArgs": [
+    "-quiet",
+    "-lossless",
+    "-exact",
+    "-m",
+    "3"
+  ],
+  "command": [
+    "node",
+    "tools/resume_web.cjs",
+    "--buzzogame"
+  ]
+}
